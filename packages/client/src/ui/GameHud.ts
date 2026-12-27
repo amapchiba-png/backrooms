@@ -317,27 +317,41 @@ export class GameHud {
     emptyBtn.addEventListener('click', () => this.callbacks.onSelectHandItem(null));
     this.quickBarEl.appendChild(emptyBtn);
 
-    if (mh) {
-      const activeBtn = document.createElement('button');
-      activeBtn.type = 'button';
-      activeBtn.className = 'quick-slot-btn active';
-      const def = ITEM_DEFINITIONS[mh.typeId];
-      activeBtn.style.borderColor = def.accentColor;
-      activeBtn.innerHTML = `<img src="${getItemIconDataUrl(mh.typeId)}" alt="${def.shortName}" /><span>${def.shortName}</span>`;
-      activeBtn.addEventListener('click', () => this.callbacks.onSelectHandItem(mh.instanceId));
-      this.quickBarEl.appendChild(activeBtn);
+    // 同じ種類のアイテムは1つのアイコンにまとめ、複数ある時は下に「*個数」を表示
+    const grouped = new Map<string, { instanceId: string; count: number; isHeld: boolean }>();
+    const allCarried = [
+      ...(mh ? [mh] : []),
+      ...(this.inventory.basketDroppedInWorld ? [] : this.inventory.basket),
+      ...this.inventory.items,
+    ];
+
+    for (const item of allCarried) {
+      const existing = grouped.get(item.typeId);
+      if (existing) {
+        existing.count += 1;
+        if (mh?.instanceId === item.instanceId) {
+          existing.isHeld = true;
+          existing.instanceId = item.instanceId;
+        }
+      } else {
+        grouped.set(item.typeId, {
+          instanceId: item.instanceId,
+          count: 1,
+          isHeld: mh?.instanceId === item.instanceId,
+        });
+      }
     }
 
-    // Show items from both Basket and Bag for quick equip
-    const quickCandidates = [...this.inventory.basket, ...this.inventory.items].slice(0, 8);
-    for (const item of quickCandidates) {
-      const def = ITEM_DEFINITIONS[item.typeId];
+    for (const [typeId, entry] of grouped) {
+      const def = ITEM_DEFINITIONS[typeId as keyof typeof ITEM_DEFINITIONS];
+      if (!def) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'quick-slot-btn';
+      btn.className = `quick-slot-btn ${entry.isHeld ? 'active' : ''}`;
       btn.style.borderColor = def.accentColor;
-      btn.innerHTML = `<img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" /><span>${def.shortName}</span>`;
-      btn.addEventListener('click', () => this.callbacks.onSelectHandItem(item.instanceId));
+      const countHtml = entry.count > 1 ? `<span class="qs-count">*${entry.count}</span>` : '';
+      btn.innerHTML = `<img src="${getItemIconDataUrl(def.id)}" alt="${def.shortName}" /><span class="qs-name">${def.shortName}</span>${countHtml}`;
+      btn.addEventListener('click', () => this.callbacks.onSelectHandItem(entry.instanceId));
       this.quickBarEl.appendChild(btn);
     }
   }
