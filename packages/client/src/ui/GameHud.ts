@@ -1,6 +1,7 @@
 import {
   FLASHLIGHT_MAX_SECONDS,
   ITEM_DEFINITIONS,
+  type ItemTypeId,
   type LevelDefinition,
 } from '@backrooms/shared';
 import type { LevelHintMode } from '../core/SettingsManager';
@@ -9,13 +10,18 @@ import { getItemIconDataUrl } from '../inventory/ItemArt';
 
 export interface GameHudCallbacks {
   onOpenBag: () => void;
+  onOpenShop: () => void;
   onOpenSettings: () => void;
   onExitToMenu: () => void;
   onToggleFlashlight: () => void;
   onUseMainHand: () => void;
-  onSelectHandItem: (instanceId: string | null) => void;
+  onUseSubHand: () => void;
+  onUseCombined: () => void;
+  onSelectHandItem: (instanceId: string | null, hand: 'main' | 'sub') => void;
   onInspectWorldBasket: () => void;
   onOpenKeypad: () => void;
+  onUseHeadphones: () => void;
+  onRemoveHeadphones: () => void;
   onMoveVector: (x: number, y: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onSprintChange: (sprinting: boolean) => void;
@@ -36,21 +42,26 @@ export class GameHud {
   private readonly onlineBadgeEl: HTMLSpanElement;
   private readonly flashlightBadgeEl: HTMLSpanElement;
   private readonly handPreviewEl: HTMLDivElement;
+  private readonly useButtonsWrapEl: HTMLDivElement;
   private readonly quickBarEl: HTMLDivElement;
+  private readonly equipTargetBtn: HTMLButtonElement;
+  private readonly headphoneRowEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
   private readonly dangerVignetteEl: HTMLDivElement;
   private readonly flashlightBtn: HTMLButtonElement;
-  private readonly useBtn: HTMLButtonElement;
   private readonly sprintBtn: HTMLButtonElement;
   private readonly worldBasketBtn: HTMLButtonElement;
   private readonly keypadBtn: HTMLButtonElement;
-  private readonly fpHandEl: HTMLDivElement;
+  private readonly fpStageEl: HTMLDivElement;
+  private readonly paperOverlayEl: HTMLDivElement;
   private readonly resultOverlayEl: HTMLDivElement;
 
   private hintMode: LevelHintMode = 'full';
   private lastLevelDef: LevelDefinition | null = null;
   private lastStepIndex = 0;
   private lastTotalSteps = 1;
+  private equipTargetHand: 'main' | 'sub' = 'main';
+  private headphonesWorn = false;
 
   private toastTimer: number | null = null;
   private sprintActive = false;
@@ -74,6 +85,17 @@ export class GameHud {
     this.root.innerHTML = `
       <div class="danger-vignette" data-danger></div>
       <div class="look-touch-zone" data-look-zone></div>
+
+      <!-- 紙＋ペン両手持ち時に画面の大部分を覆う紙（歩ける） -->
+      <div class="fp-paper-fullscreen hidden" data-paper-overlay>
+        <div class="fp-paper-sheet">
+          <div class="fp-paper-title">📄 紙 ＋ ペン を両手に装備中</div>
+          <div class="fp-paper-sub">壁の前まで歩いて「まとめて使用」を押すと、好きな画像ファイルを壁に貼れます！</div>
+        </div>
+      </div>
+
+      <!-- 一人称の手＋アイテム描画（両手・片手・サイズ別） -->
+      <div class="fp-stage" data-fp-stage></div>
 
       <div class="hud-top-left">
         <div class="hud-level-title" data-level-title>Level 0</div>
@@ -99,6 +121,7 @@ export class GameHud {
 
       <div class="hud-top-right">
         <button class="btn btn-accent hud-btn" data-action="bag">🎒 カバン</button>
+        <button class="btn btn-secondary hud-btn" data-action="shop">🏪 売店</button>
         <button class="btn btn-secondary hud-btn" data-action="settings">⚙️</button>
         <button class="btn btn-secondary hud-btn" data-action="exit">🚪 退出</button>
       </div>
@@ -110,22 +133,28 @@ export class GameHud {
       </div>
       <div class="hud-toast hidden" data-toast></div>
 
-      <div class="fp-held-hand" data-fp-hand></div>
-
       <div class="hud-bottom-left">
         <div class="joystick-base" data-joy-base>
           <div class="joystick-knob" data-joy-knob></div>
         </div>
-        <button class="btn btn-secondary hud-sprint-btn" data-action="sprint">🏃 ダッシュ</button>
+        <div class="hud-left-btns">
+          <button class="btn btn-secondary hud-sprint-btn" data-action="sprint">🏃 ダッシュ</button>
+          <div class="hud-headphone-row" data-headphone-row></div>
+        </div>
       </div>
 
       <div class="hud-bottom-right">
         <div class="hud-hand-row">
           <div class="hud-hand-preview" data-hand-preview></div>
           <div class="hud-action-col">
-            <button class="btn btn-primary hud-use-btn" data-action="use">使用する</button>
-            <button class="btn btn-secondary hud-fl-btn" data-action="flashlight">🔦 ライト</button>
+            <div class="hud-use-buttons" data-use-buttons></div>
+            <button class="btn btn-secondary btn-small hud-fl-btn" data-action="flashlight">🔦 ライト</button>
           </div>
+        </div>
+        <div class="hud-quick-header">
+          <button type="button" class="btn btn-small btn-secondary" data-action="toggle-target-hand">
+            装備先: メインハンド(右)
+          </button>
         </div>
         <div class="hud-quick-bar" data-quick-bar></div>
       </div>
@@ -143,21 +172,27 @@ export class GameHud {
     this.onlineBadgeEl = this.root.querySelector('[data-online-badge]')!;
     this.flashlightBadgeEl = this.root.querySelector('[data-flashlight-badge]')!;
     this.handPreviewEl = this.root.querySelector('[data-hand-preview]')!;
+    this.useButtonsWrapEl = this.root.querySelector('[data-use-buttons]')!;
     this.quickBarEl = this.root.querySelector('[data-quick-bar]')!;
+    this.equipTargetBtn = this.root.querySelector('[data-action="toggle-target-hand"]')!;
+    this.headphoneRowEl = this.root.querySelector('[data-headphone-row]')!;
     this.toastEl = this.root.querySelector('[data-toast]')!;
     this.dangerVignetteEl = this.root.querySelector('[data-danger]')!;
     this.flashlightBtn = this.root.querySelector('[data-action="flashlight"]')!;
-    this.useBtn = this.root.querySelector('[data-action="use"]')!;
     this.sprintBtn = this.root.querySelector('[data-action="sprint"]')!;
     this.worldBasketBtn = this.root.querySelector('[data-action="inspect-basket"]')!;
     this.keypadBtn = this.root.querySelector('[data-action="open-keypad"]')!;
-    this.fpHandEl = this.root.querySelector('[data-fp-hand]')!;
+    this.fpStageEl = this.root.querySelector('[data-fp-stage]')!;
+    this.paperOverlayEl = this.root.querySelector('[data-paper-overlay]')!;
     this.resultOverlayEl = this.root.querySelector('[data-result-overlay]')!;
     this.joyBaseEl = this.root.querySelector('[data-joy-base]')!;
     this.joyKnobEl = this.root.querySelector('[data-joy-knob]')!;
 
     this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => {
       this.callbacks.onOpenBag();
+    });
+    this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenShop();
     });
     this.root.querySelector('[data-action="settings"]')?.addEventListener('click', () => {
       this.callbacks.onOpenSettings();
@@ -174,13 +209,16 @@ export class GameHud {
     this.flashlightBtn.addEventListener('click', () => {
       this.callbacks.onToggleFlashlight();
     });
-    this.useBtn.addEventListener('click', () => {
-      this.callbacks.onUseMainHand();
-    });
     this.sprintBtn.addEventListener('click', () => {
       this.sprintActive = !this.sprintActive;
       this.sprintBtn.classList.toggle('active', this.sprintActive);
       this.callbacks.onSprintChange(this.sprintActive);
+    });
+    this.equipTargetBtn.addEventListener('click', () => {
+      this.equipTargetHand = this.equipTargetHand === 'main' ? 'sub' : 'main';
+      this.equipTargetBtn.textContent =
+        this.equipTargetHand === 'main' ? '装備先: メインハンド(右)' : '装備先: サブハンド(左)';
+      this.renderQuickHandBar();
     });
 
     this.setupTouchJoystick();
@@ -202,6 +240,11 @@ export class GameHud {
     this.sprintBtn.classList.remove('active');
     this.callbacks.onSprintChange(false);
     this.callbacks.onMoveVector(0, 0);
+  }
+
+  setHeadphonesWorn(worn: boolean): void {
+    this.headphonesWorn = worn;
+    this.renderHeadphoneControls();
   }
 
   setHintMode(mode: LevelHintMode): void {
@@ -272,64 +315,183 @@ export class GameHud {
     this.dangerVignetteEl.style.opacity = dangerAlpha.toFixed(2);
   }
 
+  private getItemSizeClass(typeId: ItemTypeId): 'small' | 'medium' | 'large' {
+    const def = ITEM_DEFINITIONS[typeId];
+    if (def.twoHanded) return 'large';
+    const area = def.width * def.height;
+    if (area <= 4) return 'small';
+    return 'medium';
+  }
+
+  private renderHeadphoneControls(): void {
+    this.headphoneRowEl.innerHTML = '';
+    if (!this.inventory.headphonesOwned) return;
+
+    if (this.headphonesWorn) {
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'btn btn-danger btn-small';
+      removeBtn.textContent = '🎧 ヘッドホンを外す';
+      removeBtn.addEventListener('click', () => this.callbacks.onRemoveHeadphones());
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-accent btn-small';
+      editBtn.textContent = '🎵 曲設定';
+      editBtn.addEventListener('click', () => this.callbacks.onUseHeadphones());
+
+      this.headphoneRowEl.append(removeBtn, editBtn);
+    } else {
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.className = 'btn btn-accent btn-small';
+      useBtn.textContent = '🎧 ヘッドホンを使用';
+      useBtn.addEventListener('click', () => this.callbacks.onUseHeadphones());
+      this.headphoneRowEl.appendChild(useBtn);
+    }
+  }
+
   renderQuickHandBar(): void {
     const mh = this.inventory.mainHand;
-    if (mh) {
+    const sh = this.inventory.subHand;
+    const isTwoHanded = this.inventory.isHoldingTwoHanded();
+    const isPaperPen = this.inventory.isHoldingPaperAndPen();
+
+    // 紙＋ペン両手持ちのときは画面の大部分を紙が覆う（歩ける）
+    this.paperOverlayEl.classList.toggle('hidden', !isPaperPen);
+
+    // 1. Hand Summary Preview
+    const mhText = mh ? ITEM_DEFINITIONS[mh.typeId].shortName : '空(ライト)';
+    const shText = isTwoHanded ? '両手持ち' : sh ? ITEM_DEFINITIONS[sh.typeId].shortName : '空';
+    this.handPreviewEl.innerHTML = `
+      <div class="hp-dual">
+        <div><span class="hp-label">右(メイン):</span> <strong>${mhText}</strong></div>
+        <div><span class="hp-label">左(サブ):</span> <strong>${shText}</strong></div>
+      </div>
+    `;
+
+    // 2. Dynamic Use Buttons (両手持ち / メインのみ / サブのみ / 両手に別々で「まとめて使用」)
+    this.useButtonsWrapEl.innerHTML = '';
+    if (isTwoHanded && mh) {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-primary btn-small';
+      btn.textContent = '使用する';
+      btn.addEventListener('click', () => this.callbacks.onUseMainHand());
+      this.useButtonsWrapEl.appendChild(btn);
+    } else if (mh && sh) {
+      const mBtn = document.createElement('button');
+      mBtn.className = 'btn btn-primary btn-small';
+      mBtn.textContent = 'メインハンドを使用';
+      mBtn.addEventListener('click', () => this.callbacks.onUseMainHand());
+
+      const sBtn = document.createElement('button');
+      sBtn.className = 'btn btn-secondary btn-small';
+      sBtn.textContent = 'サブハンドを使用';
+      sBtn.addEventListener('click', () => this.callbacks.onUseSubHand());
+
+      const cBtn = document.createElement('button');
+      cBtn.className = 'btn btn-accent btn-small';
+      cBtn.textContent = isPaperPen ? '🖼 まとめて使用（壁に貼る）' : 'まとめて使用';
+      cBtn.addEventListener('click', () => this.callbacks.onUseCombined());
+
+      this.useButtonsWrapEl.append(mBtn, sBtn, cBtn);
+    } else if (mh) {
+      const mBtn = document.createElement('button');
+      mBtn.className = 'btn btn-primary btn-small';
+      mBtn.textContent = 'メインハンドを使用';
+      mBtn.addEventListener('click', () => this.callbacks.onUseMainHand());
+      this.useButtonsWrapEl.appendChild(mBtn);
+    } else if (sh) {
+      const sBtn = document.createElement('button');
+      sBtn.className = 'btn btn-secondary btn-small';
+      sBtn.textContent = 'サブハンドを使用';
+      sBtn.addEventListener('click', () => this.callbacks.onUseSubHand());
+      this.useButtonsWrapEl.appendChild(sBtn);
+    }
+
+    // 3. First-person Held Hands Viewmodel（大きさ別の持ち方＋実際の大きさ比）
+    this.fpStageEl.innerHTML = '';
+    if (isTwoHanded && mh) {
       const def = ITEM_DEFINITIONS[mh.typeId];
-      this.handPreviewEl.innerHTML = `
-        <img src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" />
-        <div>
-          <div class="hp-label">メインハンド</div>
-          <div class="hp-name">${def.shortName}</div>
-        </div>
-      `;
-      this.useBtn.disabled = false;
-      // 手にメインハンドのアイテムを持つ一人称描画！
-      this.fpHandEl.innerHTML = `
-        <div class="fp-arm">
-          <img class="fp-item-img" src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" draggable="false" />
-          <div class="fp-fist"></div>
+      this.fpStageEl.innerHTML = `
+        <div class="fp-two-handed">
+          <div class="fp-fist fp-fist-left"></div>
+          <img class="fp-item-img fp-size-large" src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" draggable="false" />
+          <div class="fp-fist fp-fist-right"></div>
         </div>
       `;
     } else {
-      this.handPreviewEl.innerHTML = `
-        <div class="hp-empty">🔦</div>
-        <div>
-          <div class="hp-label">メインハンド</div>
-          <div class="hp-name">空（ライト可）</div>
-        </div>
-      `;
-      this.useBtn.disabled = true;
-      this.fpHandEl.innerHTML = `
-        <div class="fp-arm fp-arm-flashlight">
-          <div class="fp-flashlight-body"></div>
-          <div class="fp-fist"></div>
-        </div>
-      `;
+      let html = '';
+      // Left hand (Sub Hand)
+      if (sh) {
+        const def = ITEM_DEFINITIONS[sh.typeId];
+        const sz = this.getItemSizeClass(sh.typeId);
+        html += `
+          <div class="fp-hand-left">
+            <div class="fp-arm fp-arm-${sz}">
+              <img class="fp-item-img fp-size-${sz}" src="${getItemIconDataUrl(sh.typeId)}" alt="${def.name}" draggable="false" />
+              <div class="fp-fist"></div>
+            </div>
+          </div>
+        `;
+      }
+      // Right hand (Main Hand or Flashlight)
+      if (mh) {
+        const def = ITEM_DEFINITIONS[mh.typeId];
+        const sz = this.getItemSizeClass(mh.typeId);
+        html += `
+          <div class="fp-hand-right">
+            <div class="fp-arm fp-arm-${sz}">
+              <img class="fp-item-img fp-size-${sz}" src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" draggable="false" />
+              <div class="fp-fist"></div>
+            </div>
+          </div>
+        `;
+      } else {
+        html += `
+          <div class="fp-hand-right">
+            <div class="fp-arm fp-arm-flashlight">
+              <div class="fp-flashlight-body"></div>
+              <div class="fp-fist"></div>
+            </div>
+          </div>
+        `;
+      }
+      this.fpStageEl.innerHTML = html;
     }
 
+    // 4. Headphone controls
+    this.renderHeadphoneControls();
+
+    // 5. Grouped Quick-Select Bar (*個数表示)
     this.quickBarEl.innerHTML = '';
 
     const emptyBtn = document.createElement('button');
     emptyBtn.type = 'button';
-    emptyBtn.className = `quick-slot-btn ${mh === null ? 'active' : ''}`;
-    emptyBtn.innerHTML = `<span class="qs-emoji">🔦</span><span>空手</span>`;
-    emptyBtn.addEventListener('click', () => this.callbacks.onSelectHandItem(null));
+    const targetEmpty = this.equipTargetHand === 'main' ? mh === null : sh === null;
+    emptyBtn.className = `quick-slot-btn ${targetEmpty ? 'active' : ''}`;
+    emptyBtn.innerHTML = `<span class="qs-emoji">🔦</span><span class="qs-name">空手</span>`;
+    emptyBtn.addEventListener('click', () =>
+      this.callbacks.onSelectHandItem(null, this.equipTargetHand),
+    );
     this.quickBarEl.appendChild(emptyBtn);
 
-    // 同じ種類のアイテムは1つのアイコンにまとめ、複数ある時は下に「*個数」を表示
     const grouped = new Map<string, { instanceId: string; count: number; isHeld: boolean }>();
     const allCarried = [
       ...(mh ? [mh] : []),
+      ...(sh ? [sh] : []),
       ...(this.inventory.basketDroppedInWorld ? [] : this.inventory.basket),
       ...this.inventory.items,
     ];
 
     for (const item of allCarried) {
+      const heldInTarget =
+        (this.equipTargetHand === 'main' && mh?.instanceId === item.instanceId) ||
+        (this.equipTargetHand === 'sub' && sh?.instanceId === item.instanceId);
       const existing = grouped.get(item.typeId);
       if (existing) {
         existing.count += 1;
-        if (mh?.instanceId === item.instanceId) {
+        if (heldInTarget) {
           existing.isHeld = true;
           existing.instanceId = item.instanceId;
         }
@@ -337,13 +499,13 @@ export class GameHud {
         grouped.set(item.typeId, {
           instanceId: item.instanceId,
           count: 1,
-          isHeld: mh?.instanceId === item.instanceId,
+          isHeld: heldInTarget,
         });
       }
     }
 
     for (const [typeId, entry] of grouped) {
-      const def = ITEM_DEFINITIONS[typeId as keyof typeof ITEM_DEFINITIONS];
+      const def = ITEM_DEFINITIONS[typeId as ItemTypeId];
       if (!def) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -351,7 +513,9 @@ export class GameHud {
       btn.style.borderColor = def.accentColor;
       const countHtml = entry.count > 1 ? `<span class="qs-count">*${entry.count}</span>` : '';
       btn.innerHTML = `<img src="${getItemIconDataUrl(def.id)}" alt="${def.shortName}" /><span class="qs-name">${def.shortName}</span>${countHtml}`;
-      btn.addEventListener('click', () => this.callbacks.onSelectHandItem(entry.instanceId));
+      btn.addEventListener('click', () =>
+        this.callbacks.onSelectHandItem(entry.instanceId, this.equipTargetHand),
+      );
       this.quickBarEl.appendChild(btn);
     }
   }
@@ -431,7 +595,7 @@ export class GameHud {
   private setupTouchLook(): void {
     const zone = this.root.querySelector('[data-look-zone]') as HTMLDivElement;
     zone.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return; // Mouse drag-look is handled globally on window
+      if (e.pointerType === 'mouse') return;
       this.lookPointerId = e.pointerId;
       this.lookLastX = e.clientX;
       this.lookLastY = e.clientY;

@@ -4,8 +4,9 @@ export interface GameSettings {
   iconScale: number; // 0.75 to 1.4
   hintMode: LevelHintMode;
   masterVolume: number; // 0 to 1
-  bgmVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
+  /** ヘッドホンの音楽：ゲーム音 = headphoneRatio : 1 (1〜10、デフォルト9で9:1) */
+  headphoneRatio: number;
 }
 
 const SETTINGS_STORAGE_KEY = 'backrooms_settings_v1';
@@ -13,9 +14,9 @@ const SETTINGS_STORAGE_KEY = 'backrooms_settings_v1';
 const DEFAULT_SETTINGS: GameSettings = {
   iconScale: 1.0,
   hintMode: 'full',
-  masterVolume: 0.8,
-  bgmVolume: 0.55,
-  sfxVolume: 0.75,
+  masterVolume: 0.85,
+  sfxVolume: 0.8,
+  headphoneRatio: 9,
 };
 
 type SettingsListener = (settings: GameSettings) => void;
@@ -45,8 +46,8 @@ export class SettingsManager {
     };
     this.settings.iconScale = Math.max(0.75, Math.min(1.4, this.settings.iconScale));
     this.settings.masterVolume = Math.max(0, Math.min(1, this.settings.masterVolume));
-    this.settings.bgmVolume = Math.max(0, Math.min(1, this.settings.bgmVolume));
     this.settings.sfxVolume = Math.max(0, Math.min(1, this.settings.sfxVolume));
+    this.settings.headphoneRatio = Math.max(1, Math.min(10, Math.round(this.settings.headphoneRatio)));
 
     this.applyCssVars();
     this.save();

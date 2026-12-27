@@ -1,5 +1,6 @@
 import {
   getLevelDefinition,
+  ITEM_DEFINITIONS,
   type ItemTypeId,
   type LevelDefinition,
   type LevelId,
@@ -459,6 +460,17 @@ export class LevelManager {
   }
 
   /**
+   * アイテムの実際のグリッド大きさに沿ったリアルな3Dワールド上の2Dスプライトサイズを返す
+   */
+  private getRealisticWorldScale(typeId: ItemTypeId): { sx: number; sy: number } {
+    const def = ITEM_DEFINITIONS[typeId];
+    const area = def.width * def.height;
+    if (area <= 4) return { sx: 0.48, sy: 0.48 }; // 電池・ペン・消しゴム
+    if (area <= 15) return { sx: 0.78, sy: 0.78 }; // 飲料・無線機・紙
+    return { sx: 1.15, sy: 1.15 }; // ウーパールーパー・小さいカバン
+  }
+
+  /**
    * プレイヤーから地面へアイテムを落とす（2Dスプライトとして3D空間に出現）
    */
   dropItemInWorld(typeId: ItemTypeId, dropPos: THREE.Vector3): void {
@@ -467,8 +479,9 @@ export class LevelManager {
     const tex = getItemSpriteTexture(typeId);
     const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
     const sprite = new THREE.Sprite(mat);
-    sprite.scale.set(0.95, 0.95, 1);
-    const baseY = 0.72;
+    const { sx, sy } = this.getRealisticWorldScale(typeId);
+    sprite.scale.set(sx, sy, 1);
+    const baseY = 0.55 + sy * 0.25;
     sprite.position.set(pos.x, baseY, pos.z);
     this.root.add(sprite);
 
@@ -641,6 +654,50 @@ export class LevelManager {
     return candidates.slice(0, count);
   }
 
+  /**
+   * 紙＋ペンで選択した画像ファイルを目の前の3D壁に貼る！
+   */
+  addWallImageAtRay(camera: THREE.PerspectiveCamera, imageUrl: string): boolean {
+    if (!this.currentLevel) return false;
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    raycaster.far = 6.0;
+    const hits = raycaster.intersectObjects(this.wallMeshes, false);
+    if (hits.length === 0) return false;
+
+    const hit = hits[0];
+    const normal = hit.face ? hit.face.normal.clone() : new THREE.Vector3(0, 0, 1);
+    const pos = hit.point.clone().addScaledVector(normal, 0.045);
+
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load(imageUrl);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const geo = new THREE.PlaneGeometry(1.75, 1.35);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      side: THREE.DoubleSide,
+    });
+    this.disposables.push(tex, geo, mat);
+
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(pos.x, Math.max(0.9, Math.min(2.4, pos.y)), pos.z);
+    mesh.lookAt(pos.x + normal.x, mesh.position.y + normal.y, pos.z + normal.z);
+    this.root.add(mesh);
+
+    this.mountedNotes.push({
+      data: {
+        id: `img_${Date.now().toString(36)}`,
+        levelId: this.currentLevel,
+        text: '画像ポスター',
+        pos: [mesh.position.x, mesh.position.y, mesh.position.z],
+        normal: [normal.x, normal.y, normal.z],
+      },
+      mesh,
+    });
+    return true;
+  }
+
   addWallNoteAtRay(camera: THREE.PerspectiveCamera, text: string): boolean {
     if (!this.currentLevel) return false;
     const raycaster = new THREE.Raycaster();
@@ -806,8 +863,9 @@ export class LevelManager {
       const tex = getItemSpriteTexture(typeId);
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
       const sprite = new THREE.Sprite(mat);
-      sprite.scale.set(0.95, 0.95, 1);
-      const baseY = 0.85;
+      const { sx, sy } = this.getRealisticWorldScale(typeId);
+      sprite.scale.set(sx, sy, 1);
+      const baseY = 0.6 + sy * 0.25;
       sprite.position.set(cell.gx * CELL_SIZE, baseY, cell.gz * CELL_SIZE);
       this.root.add(sprite);
 

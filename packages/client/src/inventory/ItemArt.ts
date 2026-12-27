@@ -345,6 +345,43 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       ctx.restore();
       break;
     }
+
+    case 'paper': {
+      // Crisp white sheet of paper with folded corner & lines
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2.5 * s;
+      ctx.beginPath();
+      ctx.moveTo(14 * s, 8 * s);
+      ctx.lineTo(40 * s, 8 * s);
+      ctx.lineTo(50 * s, 18 * s);
+      ctx.lineTo(50 * s, 56 * s);
+      ctx.lineTo(14 * s, 56 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Folded corner
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.moveTo(40 * s, 8 * s);
+      ctx.lineTo(40 * s, 18 * s);
+      ctx.lineTo(50 * s, 18 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Lines
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2 * s;
+      for (let y = 26; y <= 46; y += 7) {
+        ctx.beginPath();
+        ctx.moveTo(20 * s, y * s);
+        ctx.lineTo(44 * s, y * s);
+        ctx.stroke();
+      }
+      break;
+    }
   }
 
   return canvas;

@@ -41,6 +41,7 @@ export class BagModal {
   private mainGridEl!: HTMLDivElement;
   private smallGridEl!: HTMLDivElement;
   private handSlotEl!: HTMLDivElement;
+  private subHandSlotEl!: HTMLDivElement;
   private basketWrapEl!: HTMLDivElement;
   private basketToggleBtn!: HTMLButtonElement;
   private basketPanelEl!: HTMLDivElement;
@@ -68,8 +69,12 @@ export class BagModal {
 
         <div class="bag-top-bar">
           <div class="hand-panel">
-            <div class="section-label">メインハンド（大きさ無関係）</div>
+            <div class="section-label">メインハンド（右手・大きさ無関係）</div>
             <div class="hand-slot" data-hand-slot></div>
+          </div>
+          <div class="hand-panel">
+            <div class="section-label">サブハンド（左手・大きさ無関係）</div>
+            <div class="hand-slot" data-subhand-slot></div>
           </div>
           <div class="flashlight-panel">
             <div class="section-label">懐中電灯（空手時のみ使用可）</div>
@@ -117,6 +122,7 @@ export class BagModal {
     this.mainGridEl = this.root.querySelector('[data-bag="main"]')!;
     this.smallGridEl = this.root.querySelector('[data-bag="small"]')!;
     this.handSlotEl = this.root.querySelector('[data-hand-slot]')!;
+    this.subHandSlotEl = this.root.querySelector('[data-subhand-slot]')!;
     this.basketWrapEl = this.root.querySelector('[data-basket-wrap]')!;
     this.basketToggleBtn = this.root.querySelector('[data-action="toggle-basket"]')!;
     this.basketPanelEl = this.root.querySelector('[data-basket-panel]')!;
@@ -200,6 +206,29 @@ export class BagModal {
       this.handSlotEl.appendChild(chip);
     } else {
       this.handSlotEl.innerHTML = `<div class="hand-empty">空（懐中電灯が使える状態）<br/>ここにドロップで装備</div>`;
+    }
+
+    this.subHandSlotEl.innerHTML = '';
+    if (this.inventory.subHand) {
+      const sh = this.inventory.subHand;
+      const def = ITEM_DEFINITIONS[sh.typeId];
+      const chip = document.createElement('div');
+      chip.className = `hand-item-chip ${this.selectedId === sh.instanceId ? 'selected' : ''}`;
+      chip.style.borderColor = def.accentColor;
+      chip.style.background = def.bgColor;
+      chip.innerHTML = `
+        <img src="${getItemIconDataUrl(sh.typeId)}" alt="${def.name}" draggable="false" />
+        <div>
+          <div class="chip-name">${def.name}</div>
+          <div class="chip-size">${def.width}×${def.height}（長押しで移動）</div>
+        </div>
+      `;
+      this.attachItemPointerHandlers(chip, sh);
+      this.subHandSlotEl.appendChild(chip);
+    } else if (this.inventory.isHoldingTwoHanded()) {
+      this.subHandSlotEl.innerHTML = `<div class="hand-empty">両手持ちアイテムを所持中</div>`;
+    } else {
+      this.subHandSlotEl.innerHTML = `<div class="hand-empty">空（紙＋ペン等を同時持ち可）<br/>ここにドロップで装備</div>`;
     }
 
     // Main Bag 24x24
@@ -301,22 +330,25 @@ export class BagModal {
 
     const def = ITEM_DEFINITIONS[selected.typeId];
     const inHand = this.inventory.mainHand?.instanceId === selected.instanceId;
+    const inSubHand = this.inventory.subHand?.instanceId === selected.instanceId;
     const inBasket = this.inventory.isInBasket(selected.instanceId);
     const { w, h } = this.inventory.getItemSize(selected.typeId, selected.rotated);
     const locLabel = inHand
       ? 'メインハンド所持中'
-      : inBasket
-        ? 'アイテムのかご内'
-        : selected.bag === 'main'
-          ? 'メインカバン'
-          : '小さいカバン';
+      : inSubHand
+        ? 'サブハンド所持中'
+        : inBasket
+          ? 'アイテムのかご内'
+          : selected.bag === 'main'
+            ? 'メインカバン'
+            : '小さいカバン';
 
     this.infoPanelEl.innerHTML = `
       <div class="info-header">
         <img class="info-icon" src="${getItemIconDataUrl(selected.typeId)}" alt="${def.name}" />
         <div>
           <h3>${def.name}</h3>
-          <div class="info-meta">サイズ: ${w}×${h} ｜ ${locLabel}</div>
+          <div class="info-meta">サイズ: ${w}×${h} ${def.twoHanded ? '（両手持ち）' : ''} ｜ ${locLabel}</div>
         </div>
       </div>
       <p class="info-desc">${def.description}</p>
@@ -324,8 +356,15 @@ export class BagModal {
         <button class="btn btn-primary" data-item-action="use">使用する</button>
         ${
           inHand
-            ? `<button class="btn btn-secondary" data-item-action="unequip">カバンに戻す</button>`
+            ? `<button class="btn btn-secondary" data-item-action="unequip">メインハンドから戻す</button>`
             : `<button class="btn btn-accent" data-item-action="equip">メインハンドに持つ</button>`
+        }
+        ${
+          inSubHand
+            ? `<button class="btn btn-secondary" data-item-action="unequip-sub">サブハンドから戻す</button>`
+            : !def.twoHanded
+              ? `<button class="btn btn-secondary" data-item-action="equip-sub">サブハンドに持つ</button>`
+              : ''
         }
         ${
           !this.inventory.basketDroppedInWorld
@@ -334,7 +373,7 @@ export class BagModal {
               : `<button class="btn btn-secondary" data-item-action="to-basket">🧺 かごに入れる</button>`
             : ''
         }
-        ${!inHand && !inBasket ? `<button class="btn btn-secondary" data-item-action="rotate">回転 (${h}×${w})</button>` : ''}
+        ${!inHand && !inSubHand && !inBasket ? `<button class="btn btn-secondary" data-item-action="rotate">回転 (${h}×${w})</button>` : ''}
         <button class="btn btn-secondary" data-item-action="drop-world">⬇ 地面に落とす</button>
         <button class="btn btn-danger" data-item-action="discard">🗑 捨てる（消去）</button>
       </div>
@@ -350,8 +389,20 @@ export class BagModal {
       }
       this.render();
     });
+    this.infoPanelEl.querySelector('[data-item-action="equip-sub"]')?.addEventListener('click', () => {
+      if (!this.inventory.equipToSubHand(selected.instanceId)) {
+        alert('サブハンドのアイテムを戻す空きスペースがカバンにありません。');
+      }
+      this.render();
+    });
     this.infoPanelEl.querySelector('[data-item-action="unequip"]')?.addEventListener('click', () => {
       if (!this.inventory.unequipMainHand()) {
+        alert('カバンにもかごにも空きスペースがありません。');
+      }
+      this.render();
+    });
+    this.infoPanelEl.querySelector('[data-item-action="unequip-sub"]')?.addEventListener('click', () => {
+      if (!this.inventory.unequipSubHand()) {
         alert('カバンにもかごにも空きスペースがありません。');
       }
       this.render();
@@ -526,6 +577,18 @@ export class BagModal {
       e.clientY <= handRect.bottom
     ) {
       this.inventory.equipToMainHand(item.instanceId);
+      this.render();
+      return;
+    }
+
+    const subRect = this.subHandSlotEl.getBoundingClientRect();
+    if (
+      e.clientX >= subRect.left &&
+      e.clientX <= subRect.right &&
+      e.clientY >= subRect.top &&
+      e.clientY <= subRect.bottom
+    ) {
+      this.inventory.equipToSubHand(item.instanceId);
       this.render();
       return;
     }

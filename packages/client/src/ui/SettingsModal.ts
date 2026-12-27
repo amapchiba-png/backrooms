@@ -11,13 +11,12 @@ export class SettingsModal {
   private readonly iconScaleVal: HTMLSpanElement;
   private readonly hintModeSelect: HTMLSelectElement;
   private readonly masterVolInput: HTMLInputElement;
-  private readonly bgmVolInput: HTMLInputElement;
   private readonly sfxVolInput: HTMLInputElement;
+  private readonly hpRatioInput: HTMLInputElement;
   private readonly masterVolVal: HTMLSpanElement;
-  private readonly bgmVolVal: HTMLSpanElement;
   private readonly sfxVolVal: HTMLSpanElement;
+  private readonly hpRatioVal: HTMLSpanElement;
   private readonly playlistListEl: HTMLDivElement;
-  private readonly playToggleBtn: HTMLButtonElement;
   private readonly fileInput: HTMLInputElement;
 
   constructor(settings: SettingsManager, playlist: MusicPlaylist, onClose: () => void) {
@@ -30,7 +29,7 @@ export class SettingsModal {
     this.root.innerHTML = `
       <div class="modal-card settings-modal-card">
         <div class="modal-header">
-          <h2>⚙️ 設定 & 音楽プレイリスト</h2>
+          <h2>⚙️ 設定</h2>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
         </div>
 
@@ -51,29 +50,29 @@ export class SettingsModal {
         </div>
 
         <div class="settings-section">
-          <h3>🔊 音量調整</h3>
+          <h3>🔊 音量</h3>
           <div class="setting-row">
-            <label>全体音量: <strong data-master-val>80%</strong></label>
+            <label>全体音量: <strong data-master-val>85%</strong></label>
             <input type="range" min="0" max="1" step="0.05" data-master-vol />
           </div>
           <div class="setting-row">
-            <label>BGM 音量: <strong data-bgm-val>55%</strong></label>
-            <input type="range" min="0" max="1" step="0.05" data-bgm-vol />
+            <label>効果音 (SE) 音量: <strong data-sfx-val>80%</strong></label>
+            <input type="range" min="0" max="1" step="0.05" data-sfx-vol />
           </div>
           <div class="setting-row">
-            <label>効果音 (SE) 音量: <strong data-sfx-val>75%</strong></label>
-            <input type="range" min="0" max="1" step="0.05" data-sfx-vol />
+            <label>ヘッドホン音楽の比率（対 ゲーム音 1）: <strong data-hp-ratio-val>9 : 1</strong></label>
+            <input type="range" min="1" max="10" step="1" data-hp-ratio />
+            <small class="setting-hint">※レベル固有の音楽はそのレベルにいる間は消せません。ヘッドホン装着時は「設定した比率(1〜10) : ゲーム音 1」で流れます。</small>
           </div>
         </div>
 
         <div class="settings-section">
-          <h3>🎵 音楽プレイリスト（ファイル追加・順番変更可）</h3>
+          <h3>🎧 ヘッドホンの音楽（売店でヘッドホン購入後に使用可）</h3>
           <div class="playlist-controls">
             <button class="btn btn-secondary btn-small" data-action="prev">⏮ 前</button>
-            <button class="btn btn-primary btn-small" data-action="play">▶ 再生</button>
             <button class="btn btn-secondary btn-small" data-action="next">⏭ 次</button>
             <label class="btn btn-accent btn-small file-upload-btn">
-              ＋ 音楽ファイルを追加
+              ＋ ヘッドホン用音楽ファイルを追加
               <input type="file" accept="audio/*" multiple data-audio-upload hidden />
             </label>
           </div>
@@ -86,19 +85,17 @@ export class SettingsModal {
     this.iconScaleVal = this.root.querySelector('[data-icon-scale-val]')!;
     this.hintModeSelect = this.root.querySelector('[data-hint-mode]')!;
     this.masterVolInput = this.root.querySelector('[data-master-vol]')!;
-    this.bgmVolInput = this.root.querySelector('[data-bgm-vol]')!;
     this.sfxVolInput = this.root.querySelector('[data-sfx-vol]')!;
+    this.hpRatioInput = this.root.querySelector('[data-hp-ratio]')!;
     this.masterVolVal = this.root.querySelector('[data-master-val]')!;
-    this.bgmVolVal = this.root.querySelector('[data-bgm-val]')!;
     this.sfxVolVal = this.root.querySelector('[data-sfx-val]')!;
+    this.hpRatioVal = this.root.querySelector('[data-hp-ratio-val]')!;
     this.playlistListEl = this.root.querySelector('[data-playlist-list]')!;
-    this.playToggleBtn = this.root.querySelector('[data-action="play"]')!;
     this.fileInput = this.root.querySelector('[data-audio-upload]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
     this.root.querySelector('[data-action="prev"]')?.addEventListener('click', () => this.playlist.prev());
     this.root.querySelector('[data-action="next"]')?.addEventListener('click', () => this.playlist.next());
-    this.playToggleBtn.addEventListener('click', () => this.playlist.togglePlay());
 
     this.fileInput.addEventListener('change', () => {
       if (this.fileInput.files && this.fileInput.files.length > 0) {
@@ -118,12 +115,12 @@ export class SettingsModal {
       this.settings.update({ masterVolume: parseFloat(this.masterVolInput.value) });
       this.syncUi();
     });
-    this.bgmVolInput.addEventListener('input', () => {
-      this.settings.update({ bgmVolume: parseFloat(this.bgmVolInput.value) });
-      this.syncUi();
-    });
     this.sfxVolInput.addEventListener('input', () => {
       this.settings.update({ sfxVolume: parseFloat(this.sfxVolInput.value) });
+      this.syncUi();
+    });
+    this.hpRatioInput.addEventListener('input', () => {
+      this.settings.update({ headphoneRatio: parseInt(this.hpRatioInput.value, 10) });
       this.syncUi();
     });
 
@@ -150,27 +147,26 @@ export class SettingsModal {
     this.hintModeSelect.value = s.hintMode;
     this.masterVolInput.value = String(s.masterVolume);
     this.masterVolVal.textContent = `${Math.round(s.masterVolume * 100)}%`;
-    this.bgmVolInput.value = String(s.bgmVolume);
-    this.bgmVolVal.textContent = `${Math.round(s.bgmVolume * 100)}%`;
     this.sfxVolInput.value = String(s.sfxVolume);
     this.sfxVolVal.textContent = `${Math.round(s.sfxVolume * 100)}%`;
+    this.hpRatioInput.value = String(s.headphoneRatio);
+    this.hpRatioVal.textContent = `${s.headphoneRatio} : 1`;
   }
 
   private renderPlaylist(): void {
-    this.playToggleBtn.textContent = this.playlist.isPlaying ? '⏸ 停止' : '▶ 再生';
     this.playlistListEl.innerHTML = '';
 
     if (this.playlist.tracks.length === 0) {
-      this.playlistListEl.innerHTML = `<div class="playlist-empty">曲がありません。「＋ 音楽ファイルを追加」から追加できます。</div>`;
+      this.playlistListEl.innerHTML = `<div class="playlist-empty">曲が登録されていません。「＋ ヘッドホン用音楽ファイルを追加」から入れられます。</div>`;
       return;
     }
 
     this.playlist.tracks.forEach((track, idx) => {
       const row = document.createElement('div');
-      row.className = `playlist-row ${idx === this.playlist.currentIndex && this.playlist.isPlaying ? 'playing' : ''}`;
+      row.className = `playlist-row ${idx === this.playlist.currentIndex && this.playlist.isPlayingHeadphoneTrack ? 'playing' : ''}`;
       row.innerHTML = `
         <button type="button" class="playlist-track-name" data-play-idx="${idx}">
-          ${idx + 1}. ${track.name}
+          ${idx + 1}. 🎵 ${track.name}
         </button>
         <div class="playlist-row-btns">
           <button type="button" class="btn btn-small btn-secondary" data-up="${idx}" ${idx === 0 ? 'disabled' : ''}>▲</button>

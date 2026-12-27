@@ -8,7 +8,8 @@ export type ItemTypeId =
   | 'transceiver'
   | 'group_transceiver'
   | 'pen'
-  | 'eraser';
+  | 'eraser'
+  | 'paper';
 
 export type ItemCategory = 'consumable' | 'battery' | 'bag' | 'helper';
 
@@ -24,6 +25,8 @@ export interface ItemDefinition {
   craneWeight: number;
   accentColor: string;
   bgColor: string;
+  twoHanded?: boolean;
+  shopPrice?: number;
   effects?: {
     sanity?: number;
     stamina?: number;
@@ -35,6 +38,7 @@ export interface ItemDefinition {
     commsMode?: 'direct' | 'group';
     wallPen?: boolean;
     wallEraser?: boolean;
+    wallPaper?: boolean;
   };
 }
 
@@ -51,6 +55,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     craneWeight: 18,
     accentColor: '#7dd3fc',
     bgColor: '#13324a',
+    shopPrice: 2,
     effects: {
       sanity: 42,
       stamina: 28,
@@ -70,6 +75,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     craneWeight: 22,
     accentColor: '#facc15',
     bgColor: '#3f3512',
+    shopPrice: 1,
     effects: {
       rechargeFlashlight: true,
     },
@@ -86,6 +92,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     craneWeight: 16,
     accentColor: '#fb923c',
     bgColor: '#472512',
+    shopPrice: 2,
     effects: {
       sanity: 24,
       stamina: 48,
@@ -105,6 +112,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     craneWeight: 16,
     accentColor: '#f43f5e',
     bgColor: '#451422',
+    shopPrice: 2,
     effects: {
       sanity: 16,
       stamina: 65,
@@ -124,6 +132,8 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     craneWeight: 8,
     accentColor: '#a78bfa',
     bgColor: '#2c1f4a',
+    twoHanded: true,
+    shopPrice: 5,
     effects: {
       unlockSmallBag: true,
     },
@@ -140,6 +150,8 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     craneWeight: 9,
     accentColor: '#f472b6',
     bgColor: '#4a1b34',
+    twoHanded: true,
+    shopPrice: 6,
     effects: {
       preventDeathInMainHand: true,
     },
@@ -188,6 +200,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     craneWeight: 12,
     accentColor: '#e2e8f0',
     bgColor: '#27303f',
+    shopPrice: 2,
     effects: {
       wallPen: true,
     },
@@ -204,8 +217,26 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     craneWeight: 12,
     accentColor: '#93c5fd',
     bgColor: '#1e3a5f',
+    shopPrice: 2,
     effects: {
       wallEraser: true,
+    },
+  },
+  paper: {
+    id: 'paper',
+    name: '紙',
+    shortName: '紙',
+    width: 3,
+    height: 4,
+    category: 'helper',
+    description: 'ペンと一緒に両手に持つと画面に紙が広がり、「まとめて使用」で好きな画像ファイルを壁に貼れる！',
+    cranePrize: true,
+    craneWeight: 12,
+    accentColor: '#f8fafc',
+    bgColor: '#334155',
+    shopPrice: 1,
+    effects: {
+      wallPaper: true,
     },
   },
 };

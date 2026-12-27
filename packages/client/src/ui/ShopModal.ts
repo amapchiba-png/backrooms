@@ -1,0 +1,135 @@
+import { ITEM_DEFINITIONS, type ItemTypeId } from '@backrooms/shared';
+import type { InventoryManager } from '../inventory/InventoryManager';
+import { getItemIconDataUrl } from '../inventory/ItemArt';
+
+const SHOP_ITEM_IDS: ItemTypeId[] = [
+  'almond_water',
+  'juice',
+  'energy_bar',
+  'battery',
+  'axolotl_plush',
+  'paper',
+  'pen',
+  'eraser',
+  'small_bag',
+];
+
+const HEADPHONES_PRICE = 5;
+
+export class ShopModal {
+  readonly root: HTMLDivElement;
+  private readonly inventory: InventoryManager;
+  private readonly onClose: () => void;
+  private readonly coinsEl: HTMLSpanElement;
+  private readonly listEl: HTMLDivElement;
+  private readonly statusEl: HTMLDivElement;
+  private isOpen = false;
+
+  constructor(inventory: InventoryManager, onClose: () => void) {
+    this.inventory = inventory;
+    this.onClose = onClose;
+
+    this.root = document.createElement('div');
+    this.root.className = 'modal-overlay hidden';
+    this.root.innerHTML = `
+      <div class="modal-card shop-modal-card">
+        <div class="modal-header">
+          <div>
+            <h2>🏪 Backrooms 売店</h2>
+            <p class="modal-sub">道中で拾ったコインでヘッドホン・飲食類・お助けアイテムを購入できます</p>
+          </div>
+          <button class="btn btn-secondary" data-action="close">閉じる</button>
+        </div>
+
+        <div class="shop-balance-bar">
+          <span>所持コイン: <strong data-shop-coins>0</strong> 枚</span>
+          <span class="shop-status" data-shop-status></span>
+        </div>
+
+        <div class="shop-grid" data-shop-list></div>
+      </div>
+    `;
+
+    this.coinsEl = this.root.querySelector('[data-shop-coins]')!;
+    this.listEl = this.root.querySelector('[data-shop-list]')!;
+    this.statusEl = this.root.querySelector('[data-shop-status]')!;
+
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    this.inventory.onChange(() => {
+      if (this.isOpen) this.render();
+    });
+  }
+
+  open(): void {
+    this.isOpen = true;
+    this.statusEl.textContent = '';
+    this.root.classList.remove('hidden');
+    this.render();
+  }
+
+  close(): void {
+    this.isOpen = false;
+    this.root.classList.add('hidden');
+    this.onClose();
+  }
+
+  private render(): void {
+    this.coinsEl.textContent = String(this.inventory.craneCredits);
+    this.listEl.innerHTML = '';
+
+    // 1. Special One-Time Purchase: Headphones
+    const hpCard = document.createElement('div');
+    hpCard.className = 'shop-card shop-card-special';
+    const hpOwned = this.inventory.headphonesOwned;
+    hpCard.innerHTML = `
+      <div class="shop-icon-emoji">🎧</div>
+      <div class="shop-card-body">
+        <div class="shop-item-name">ヘッドホン（1回のみ購入）</div>
+        <div class="shop-item-desc">プレイ画面で音楽ファイルを入れて 9:1 の比率で聴ける！設定で比率(1〜10)も変更可。</div>
+      </div>
+      <button class="btn ${hpOwned ? 'btn-secondary' : 'btn-primary'} btn-small" ${hpOwned ? 'disabled' : ''}>
+        ${hpOwned ? '購入済み' : `🪙 ${HEADPHONES_PRICE} 購入`}
+      </button>
+    `;
+    hpCard.querySelector('button')?.addEventListener('click', () => {
+      if (this.inventory.buyHeadphones(HEADPHONES_PRICE)) {
+        this.statusEl.textContent = '🎧 ヘッドホンを購入しました！プレイ画面や設定で使えます！';
+        this.render();
+      } else {
+        this.statusEl.textContent = '⚠ コインが足りません！道中のコインを拾おう！';
+      }
+    });
+    this.listEl.appendChild(hpCard);
+
+    // 2. Regular Shop Items
+    for (const typeId of SHOP_ITEM_IDS) {
+      const def = ITEM_DEFINITIONS[typeId];
+      const price = def.shopPrice ?? 2;
+      const card = document.createElement('div');
+      card.className = 'shop-card';
+      card.innerHTML = `
+        <img class="shop-item-img" src="${getItemIconDataUrl(typeId)}" alt="${def.name}" />
+        <div class="shop-card-body">
+          <div class="shop-item-name">${def.name} <small>(${def.width}×${def.height})</small></div>
+          <div class="shop-item-desc">${def.description}</div>
+        </div>
+        <button class="btn btn-primary btn-small">🪙 ${price} 購入</button>
+      `;
+      card.querySelector('button')?.addEventListener('click', () => {
+        if (this.inventory.craneCredits < price) {
+          this.statusEl.textContent = '⚠ コインが足りません！';
+          return;
+        }
+        const added = this.inventory.addItem(typeId);
+        if (!added) {
+          this.statusEl.textContent = '⚠ カバンがいっぱいで購入できません！';
+          return;
+        }
+        this.inventory.addCraneCredits(-price);
+        this.statusEl.textContent = `✅ 「${def.name}」を購入しました！`;
+        this.render();
+      });
+      this.listEl.appendChild(card);
+    }
+  }
+}

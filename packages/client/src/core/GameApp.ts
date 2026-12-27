@@ -18,11 +18,14 @@ import { GameHud } from '../ui/GameHud';
 import {
   KeypadModal,
   TransceiverModal,
+  WallImageModal,
   WallPenModal,
   WorldBasketModal,
 } from '../ui/HelperModals';
+import { HeadphoneModal } from '../ui/HeadphoneModal';
 import { MainMenu } from '../ui/MainMenu';
 import { SettingsModal } from '../ui/SettingsModal';
+import { ShopModal } from '../ui/ShopModal';
 import { LevelManager } from '../world/LevelManager';
 import { SettingsManager } from './SettingsManager';
 import { Time } from './Time';
@@ -60,9 +63,12 @@ export class GameApp {
   private readonly hud: GameHud;
   private readonly bagModal: BagModal;
   private readonly craneModal: CraneGameModal;
+  private readonly shopModal: ShopModal;
+  private readonly headphoneModal: HeadphoneModal;
   private readonly settingsModal: SettingsModal;
   private readonly transceiverModal: TransceiverModal;
   private readonly penModal: WallPenModal;
+  private readonly wallImageModal: WallImageModal;
   private readonly keypadModal: KeypadModal;
   private readonly worldBasketModal: WorldBasketModal;
 
@@ -96,6 +102,7 @@ export class GameApp {
       onStartGame: (difficulty) => this.startRun(difficulty),
       onOpenBag: () => this.openBag(),
       onOpenCrane: () => this.openCrane(),
+      onOpenShop: () => this.openShop(),
       onOpenSettings: () => this.openSettings(),
       onProfileChange: (playerName, roomId) => {
         this.remotePlayers.setContext(roomId, this.levels.levelId ?? 'level-0');
@@ -107,6 +114,7 @@ export class GameApp {
 
     this.hud = new GameHud(this.inventory, {
       onOpenBag: () => this.openBag(),
+      onOpenShop: () => this.openShop(),
       onOpenSettings: () => this.openSettings(),
       onExitToMenu: () => this.exitToMenuMidRun(),
       onToggleFlashlight: () => this.handleToggleFlashlight(),
@@ -115,9 +123,22 @@ export class GameApp {
           this.useItem(this.inventory.mainHand);
         }
       },
-      onSelectHandItem: (instanceId) => this.handleSelectHandItem(instanceId),
+      onUseSubHand: () => {
+        if (this.inventory.subHand) {
+          this.useItem(this.inventory.subHand);
+        }
+      },
+      onUseCombined: () => this.handleUseCombined(),
+      onSelectHandItem: (instanceId, hand) => this.handleSelectHandItem(instanceId, hand),
       onInspectWorldBasket: () => this.openWorldBasket(),
       onOpenKeypad: () => this.openLevel1Keypad(),
+      onUseHeadphones: () => this.openHeadphones(),
+      onRemoveHeadphones: () => {
+        this.playlist.removeHeadphones();
+        this.hud.setHeadphonesWorn(false);
+        this.applyAudioSettings();
+        this.hud.showToast('🎧 ヘッドホンを外しました（音楽停止）', 2000);
+      },
       onMoveVector: (x, y) => this.player.setTouchMove(x, y),
       onLookDelta: (dx, dy) => this.player.addLookDelta(dx, dy),
       onSprintChange: (sprinting) => this.player.setTouchSprint(sprinting),
@@ -136,6 +157,20 @@ export class GameApp {
 
     this.craneModal = new CraneGameModal(this.inventory, () => {
       this.mainMenu.show();
+    });
+
+    this.shopModal = new ShopModal(this.inventory, () => {
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
+    });
+
+    this.headphoneModal = new HeadphoneModal(this.playlist, this.settings, () => {
+      this.hud.setHeadphonesWorn(this.playlist.headphonesWorn);
+      this.applyAudioSettings();
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
     });
 
     this.settingsModal = new SettingsModal(this.settings, this.playlist, () => {
@@ -167,6 +202,12 @@ export class GameApp {
       }
     });
 
+    this.wallImageModal = new WallImageModal(() => {
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
+    });
+
     this.keypadModal = new KeypadModal(() => {
       if (this.mode === 'playing') {
         this.player.setActive(true);
@@ -191,21 +232,21 @@ export class GameApp {
     this.container.appendChild(this.mainMenu.root);
     this.container.appendChild(this.bagModal.root);
     this.container.appendChild(this.craneModal.root);
+    this.container.appendChild(this.shopModal.root);
+    this.container.appendChild(this.headphoneModal.root);
     this.container.appendChild(this.settingsModal.root);
     this.container.appendChild(this.transceiverModal.root);
     this.container.appendChild(this.penModal.root);
+    this.container.appendChild(this.wallImageModal.root);
     this.container.appendChild(this.keypadModal.root);
     this.container.appendChild(this.worldBasketModal.root);
 
-    // Apply initial settings and listen for changes
-    const applySettings = () => {
-      const s = this.settings.current;
-      this.hud.setHintMode(s.hintMode);
-      this.audio.setVolume(s.masterVolume * s.sfxVolume);
-      this.playlist.setEffectiveVolume(s.masterVolume * s.bgmVolume);
-    };
-    applySettings();
-    this.settings.onChange(applySettings);
+    this.applyAudioSettings();
+    this.settings.onChange(() => this.applyAudioSettings());
+    this.playlist.onChange(() => {
+      this.hud.setHeadphonesWorn(this.playlist.headphonesWorn);
+      this.applyAudioSettings();
+    });
 
     this.levels.load('level-0', 0);
     this.remotePlayers.setContext(this.inventory.roomId, 'level-0');
@@ -305,6 +346,8 @@ export class GameApp {
     this.enemies.spawnForLevel(this.levels, enemyCount, enemySpeed, def.enemyStyle);
 
     this.hud.setLevelInfo(def, this.currentStepIndex, this.activeDifficulty.route.length);
+    // レベル固有の音楽を開始（このレベルにいる間は消せない）
+    this.playlist.startLevelMusic(levelId);
 
     if (def.isSafeLevel && def.safeFeatureNote) {
       this.hud.showToast(`🛡 ${def.safeFeatureNote}`, 4200);
@@ -319,6 +362,7 @@ export class GameApp {
   }
 
   private exitToMenuMidRun(): void {
+    this.playlist.stopLevelMusic();
     this.inventory.setBasketDropped(false);
     this.inventory.save();
     this.mode = 'menu';
@@ -340,6 +384,31 @@ export class GameApp {
   private openCrane(): void {
     this.mainMenu.hide();
     this.craneModal.open();
+  }
+
+  private openShop(): void {
+    if (this.mode === 'playing') {
+      this.player.setActive(false);
+    }
+    this.shopModal.open();
+  }
+
+  private openHeadphones(): void {
+    if (!this.inventory.headphonesOwned) {
+      this.hud.showToast('🎧 売店でヘッドホンを購入すると使えます！', 2400);
+      return;
+    }
+    if (this.mode === 'playing') {
+      this.player.setActive(false);
+    }
+    this.headphoneModal.open();
+  }
+
+  private applyAudioSettings(): void {
+    const s = this.settings.current;
+    this.hud.setHintMode(s.hintMode);
+    this.playlist.setAudioMix(s.masterVolume, s.headphoneRatio);
+    this.audio.setVolume(s.masterVolume * s.sfxVolume * this.playlist.getGameAudioFactor());
   }
 
   private openSettings(): void {
@@ -403,26 +472,65 @@ export class GameApp {
     }
   }
 
-  private handleSelectHandItem(instanceId: string | null): void {
+  private handleSelectHandItem(instanceId: string | null, hand: 'main' | 'sub'): void {
     if (instanceId === null) {
-      if (!this.inventory.unequipMainHand()) {
+      const ok =
+        hand === 'main' ? this.inventory.unequipMainHand() : this.inventory.unequipSubHand();
+      if (!ok) {
         this.hud.showToast('カバンにもかごにも空きがないため手を空にできません', 2400);
         return;
       }
-      this.hud.showToast('メインハンドを空にしました（懐中電灯が使用可能）', 1800);
+      this.hud.showToast(
+        hand === 'main'
+          ? 'メインハンドを空にしました（懐中電灯が使用可能）'
+          : 'サブハンドを空にしました',
+        1800,
+      );
       return;
     }
 
-    if (this.inventory.equipToMainHand(instanceId)) {
-      const mh = this.inventory.mainHand;
-      if (mh) {
-        const def = ITEM_DEFINITIONS[mh.typeId];
-        this.player.flashlightOn = false;
-        this.hud.showToast(`「${def.name}」をメインハンドに持ちました`, 1800);
+    const ok =
+      hand === 'main'
+        ? this.inventory.equipToMainHand(instanceId)
+        : this.inventory.equipToSubHand(instanceId);
+
+    if (ok) {
+      const equipped = hand === 'main' ? this.inventory.mainHand : this.inventory.subHand;
+      if (equipped) {
+        const def = ITEM_DEFINITIONS[equipped.typeId];
+        if (hand === 'main') this.player.flashlightOn = false;
+        this.hud.showToast(
+          `「${def.name}」を${hand === 'main' ? 'メインハンド' : 'サブハンド'}に持ちました`,
+          1800,
+        );
       }
     } else {
       this.hud.showToast('手持ちと入れ替える空きスペースがカバンにありません', 2400);
     }
+  }
+
+  private handleUseCombined(): void {
+    if (this.inventory.isHoldingPaperAndPen()) {
+      if (this.mode !== 'playing') {
+        this.hud.showToast('🖼️ 紙＋ペンは探索中に壁に向かって使えます！', 2400);
+        return;
+      }
+      this.player.setActive(false);
+      this.wallImageModal.open((imgUrl) => {
+        const placed = this.levels.addWallImageAtRay(this.camera, imgUrl);
+        if (placed) {
+          this.audio.playUseItem();
+          this.hud.showToast('🖼️ 壁に画像を貼り付けました！', 2600);
+        } else {
+          this.hud.showToast('⚠ 目の前に壁がありません。壁に近づいて向いてください。', 2600);
+        }
+      });
+      return;
+    }
+
+    // Other combinations: use both Main Hand and Sub Hand together
+    if (this.inventory.mainHand) this.useItem(this.inventory.mainHand);
+    if (this.inventory.subHand) this.useItem(this.inventory.subHand);
   }
 
   private useItem(item: InventoryItem): void {

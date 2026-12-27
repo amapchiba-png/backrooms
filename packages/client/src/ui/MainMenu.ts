@@ -9,6 +9,7 @@ export interface MainMenuCallbacks {
   onStartGame: (difficulty: DifficultyId) => void;
   onOpenBag: () => void;
   onOpenCrane: () => void;
+  onOpenShop: () => void;
   onOpenSettings: () => void;
   onProfileChange: (playerName: string, roomId: string) => void;
 }
@@ -59,6 +60,7 @@ export class MainMenu {
         <div class="menu-actions">
           <button class="btn btn-primary btn-lg" data-action="start">▶ 探索開始（持ち込み可）</button>
           <button class="btn btn-accent btn-lg" data-action="bag">🎒 カバン＆かご整理</button>
+          <button class="btn btn-secondary btn-lg" data-action="shop">🏪 売店</button>
           <button class="btn btn-secondary btn-lg" data-action="crane">🕹️ クレーンゲーム</button>
           <button class="btn btn-secondary btn-lg" data-action="settings">⚙️ 設定・音楽</button>
         </div>
@@ -92,6 +94,9 @@ export class MainMenu {
     });
     this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => {
       this.callbacks.onOpenBag();
+    });
+    this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenShop();
     });
     this.root.querySelector('[data-action="crane"]')?.addEventListener('click', () => {
       this.callbacks.onOpenCrane();

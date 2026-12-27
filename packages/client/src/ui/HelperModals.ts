@@ -382,3 +382,53 @@ export class WorldBasketModal {
     }
   }
 }
+
+export class WallImageModal {
+  readonly root: HTMLDivElement;
+  private readonly fileInput: HTMLInputElement;
+  private onPickImage: ((url: string) => void) | null = null;
+  private readonly onCloseCb: () => void;
+
+  constructor(onClose: () => void) {
+    this.onCloseCb = onClose;
+    this.root = document.createElement('div');
+    this.root.className = 'modal-overlay hidden';
+    this.root.innerHTML = `
+      <div class="modal-card helper-modal-card">
+        <div class="modal-header">
+          <h2>🖼️ 紙＋ペン（壁に画像を貼る）</h2>
+          <button class="btn btn-secondary" data-action="close">キャンセル</button>
+        </div>
+        <div class="helper-form">
+          <p class="modal-sub">目の前の壁に貼り付けたい画像ファイルを選んでください（消しゴムで消すこともできます）</p>
+          <label class="btn btn-primary file-upload-btn" style="justify-content:center; padding:14px;">
+            📁 画像ファイルを選んで壁に貼る
+            <input type="file" accept="image/*" data-wall-img-input hidden />
+          </label>
+        </div>
+      </div>
+    `;
+
+    this.fileInput = this.root.querySelector('[data-wall-img-input]')!;
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    this.fileInput.addEventListener('change', () => {
+      const file = this.fileInput.files?.[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      this.fileInput.value = '';
+      const cb = this.onPickImage;
+      this.close();
+      cb?.(url);
+    });
+  }
+
+  open(onPickImage: (url: string) => void): void {
+    this.onPickImage = onPickImage;
+    this.root.classList.remove('hidden');
+  }
+
+  close(): void {
+    this.root.classList.add('hidden');
+    this.onCloseCb();
+  }
+}
