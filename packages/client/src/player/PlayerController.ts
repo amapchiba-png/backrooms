@@ -15,6 +15,7 @@ export class PlayerController {
 
   flashlightOn = false;
   sprinting = false;
+  chasedInfiniteStamina = false;
 
   private readonly keys = new Set<string>();
   private touchMoveX = 0;
@@ -50,7 +51,8 @@ export class PlayerController {
     window.addEventListener('keyup', this.onKeyUp);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     document.addEventListener('mousemove', this.onMouseMove);
-    this.domElement.addEventListener('mousedown', this.onMouseDown);
+    // 画面のどこでも左クリックした状態でドラッグして視点回転できるようにする
+    window.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mouseup', this.onMouseUp);
   }
 
@@ -84,6 +86,7 @@ export class PlayerController {
     this.speedBoostTimer = 0;
     this.invincibleTimer = 2.0;
     this.flashlightOn = false;
+    this.chasedInfiniteStamina = false;
   }
 
   setTouchMove(x: number, y: number): void {
@@ -144,7 +147,10 @@ export class PlayerController {
     levels: LevelManager,
     inventory: InventoryManager,
     sanityDrainPerSec: number,
+    isChasedByEnemy = false,
   ): void {
+    this.chasedInfiniteStamina = isChasedByEnemy;
+
     if (this.invincibleTimer > 0) {
       this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
     }
@@ -156,7 +162,6 @@ export class PlayerController {
       }
     }
 
-    // Flashlight rule: only usable when main hand is empty and battery > 0
     if (inventory.mainHand !== null || inventory.flashlightSeconds <= 0) {
       this.flashlightOn = false;
     }
@@ -170,7 +175,6 @@ export class PlayerController {
       }
     }
 
-    // Update flashlight spotlight transform & intensity
     this.flashlight.intensity = this.flashlightOn ? 3.8 : 0;
 
     if (!this.active) {
@@ -178,7 +182,6 @@ export class PlayerController {
       return;
     }
 
-    // Movement input (keyboard + touch joystick)
     let inputForward = 0;
     let inputRight = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) inputForward += 1;
@@ -198,7 +201,11 @@ export class PlayerController {
     const wantsSprint =
       (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint) && len > 0.1;
 
-    if (wantsSprint && this.stamina > 3) {
+    // 敵に襲われている時はスタミナ無限！
+    if (isChasedByEnemy) {
+      this.stamina = 100;
+      this.sprinting = wantsSprint;
+    } else if (wantsSprint && this.stamina > 3) {
       this.sprinting = true;
       this.stamina = Math.max(0, this.stamina - 18 * dt);
     } else {
@@ -206,9 +213,13 @@ export class PlayerController {
       this.stamina = Math.min(100, this.stamina + 12 * dt);
     }
 
-    // Sanity drain (reduced when flashlight is on)
-    const sanityFactor = this.flashlightOn ? 0.55 : 1.0;
-    this.sanity = Math.max(0, this.sanity - sanityDrainPerSec * sanityFactor * dt);
+    // Sanity drain or recovery (safe levels have negative drain -> heals sanity!)
+    if (sanityDrainPerSec < 0) {
+      this.sanity = Math.min(100, this.sanity - sanityDrainPerSec * dt);
+    } else {
+      const sanityFactor = this.flashlightOn ? 0.55 : 1.0;
+      this.sanity = Math.max(0, this.sanity - sanityDrainPerSec * sanityFactor * dt);
+    }
 
     const sanitySpeedPenalty = this.sanity < 20 ? 0.85 : 1.0;
     const baseSpeed = this.sprinting ? 5.8 : 3.6;
@@ -234,7 +245,6 @@ export class PlayerController {
     this.camera.rotation.y = this.yaw;
     this.camera.rotation.x = this.pitch;
 
-    // Position flashlight slightly lower-right of camera
     const forward = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);
     this.flashlight.position.copy(this.camera.position);
     this.flashlightTarget.position.copy(this.camera.position).addScaledVector(forward, 10);
@@ -255,7 +265,13 @@ export class PlayerController {
 
   private readonly onMouseDown = (e: MouseEvent): void => {
     if (!this.active || e.button !== 0) return;
-    // Allow drag-to-look without forcing pointer lock (smooth on all browsers & embedded panes)
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      target.closest('button, input, textarea, select, .joystick-base, .modal-card, .result-card')
+    ) {
+      return;
+    }
     this.mouseDragging = true;
     this.lastMouseX = e.clientX;
     this.lastMouseY = e.clientY;
@@ -283,7 +299,7 @@ export class PlayerController {
     window.removeEventListener('keyup', this.onKeyUp);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     document.removeEventListener('mousemove', this.onMouseMove);
-    this.domElement.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mousedown', this.onMouseDown);
     window.removeEventListener('mouseup', this.onMouseUp);
   }
 }

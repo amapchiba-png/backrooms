@@ -6,7 +6,13 @@ import {
   SMALL_BAG_COLS,
   SMALL_BAG_ROWS,
 } from '@backrooms/shared';
-import type { BagKind, InventoryItem, InventoryManager } from '../inventory/InventoryManager';
+import {
+  BASKET_MAX_PER_TYPE,
+  BASKET_MAX_TYPES,
+  type BagKind,
+  type InventoryItem,
+  type InventoryManager,
+} from '../inventory/InventoryManager';
 import { getItemIconDataUrl } from '../inventory/ItemArt';
 
 export interface BagModalCallbacks {
@@ -22,14 +28,19 @@ export class BagModal {
   private selectedId: string | null = null;
   private isOpen = false;
 
-  // Long-press drag state
+  // Long-press drag state (keeps exact item visual & shows snapped grid preview)
   private longPressTimer: number | null = null;
   private draggingItem: InventoryItem | null = null;
   private dragRotated = false;
   private dragGhost: HTMLDivElement | null = null;
+  private dragSourceEl: HTMLElement | null = null;
+  private previewEl: HTMLDivElement | null = null;
+
   private mainGridEl!: HTMLDivElement;
   private smallGridEl!: HTMLDivElement;
   private handSlotEl!: HTMLDivElement;
+  private basketSlotEl!: HTMLDivElement;
+  private basketHeaderEl!: HTMLDivElement;
   private infoPanelEl!: HTMLDivElement;
   private flashlightStatusEl!: HTMLDivElement;
   private smallBagSectionEl!: HTMLDivElement;
@@ -45,7 +56,7 @@ export class BagModal {
         <div class="modal-header">
           <div>
             <h2>カバン整理</h2>
-            <p class="modal-sub">アイテムを<strong>タップ</strong>で選択・使用 ／ <strong>長押し</strong>で移動できます</p>
+            <p class="modal-sub">アイテムを<strong>タップ</strong>で選択・使用 ／ <strong>長押し</strong>で見た目のまま移動（緑の枠が置ける場所）</p>
           </div>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
         </div>
@@ -54,6 +65,10 @@ export class BagModal {
           <div class="hand-panel">
             <div class="section-label">メインハンド（大きさ無関係）</div>
             <div class="hand-slot" data-hand-slot></div>
+          </div>
+          <div class="basket-panel">
+            <div class="section-label" data-basket-header>🧺 アイテムのかご（大きさ無関係・3種類×各2個）</div>
+            <div class="basket-slot" data-basket-slot></div>
           </div>
           <div class="flashlight-panel">
             <div class="section-label">懐中電灯（空手時のみ使用可）</div>
@@ -84,6 +99,8 @@ export class BagModal {
     this.mainGridEl = this.root.querySelector('[data-bag="main"]')!;
     this.smallGridEl = this.root.querySelector('[data-bag="small"]')!;
     this.handSlotEl = this.root.querySelector('[data-hand-slot]')!;
+    this.basketSlotEl = this.root.querySelector('[data-basket-slot]')!;
+    this.basketHeaderEl = this.root.querySelector('[data-basket-header]')!;
     this.infoPanelEl = this.root.querySelector('[data-info-panel]')!;
     this.flashlightStatusEl = this.root.querySelector('[data-flashlight-status]')!;
     this.smallBagSectionEl = this.root.querySelector('[data-small-bag-section]')!;
@@ -143,22 +160,46 @@ export class BagModal {
       chip.style.borderColor = def.accentColor;
       chip.style.background = def.bgColor;
       chip.innerHTML = `
-        <img src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" />
+        <img src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" draggable="false" />
         <div>
           <div class="chip-name">${def.name}</div>
-          <div class="chip-size">${def.width}×${def.height}（長押しでカバンへ移動）</div>
+          <div class="chip-size">${def.width}×${def.height}（長押しで移動）</div>
         </div>
       `;
       this.attachItemPointerHandlers(chip, mh);
       this.handSlotEl.appendChild(chip);
     } else {
-      this.handSlotEl.innerHTML = `<div class="hand-empty">空（懐中電灯が使える状態）<br/>アイテムをここにドロップ or 装備</div>`;
+      this.handSlotEl.innerHTML = `<div class="hand-empty">空（懐中電灯が使える状態）<br/>ここにドロップで装備</div>`;
+    }
+
+    // Item Basket slot (3 types, 2 per type, size independent)
+    const groups = this.inventory.getBasketSummary();
+    this.basketHeaderEl.textContent = `🧺 アイテムのかご（${groups.length}/${BASKET_MAX_TYPES}種類・各最大${BASKET_MAX_PER_TYPE}個・大きさ無関係）`;
+    this.basketSlotEl.innerHTML = '';
+    if (this.inventory.basket.length === 0) {
+      this.basketSlotEl.innerHTML = `<div class="hand-empty">空のかご（3種類・各2個まで大きさ関係なく入ります）</div>`;
+    } else {
+      for (const group of groups) {
+        const def = ITEM_DEFINITIONS[group.typeId];
+        for (const item of group.items) {
+          const pill = document.createElement('div');
+          pill.className = `basket-item-pill ${this.selectedId === item.instanceId ? 'selected' : ''}`;
+          pill.style.borderColor = def.accentColor;
+          pill.style.backgroundColor = def.bgColor;
+          pill.innerHTML = `
+            <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
+            <span>${def.shortName}</span>
+          `;
+          this.attachItemPointerHandlers(pill, item);
+          this.basketSlotEl.appendChild(pill);
+        }
+      }
     }
 
     // Main Bag 24x24
     this.renderGrid(this.mainGridEl, 'main', MAIN_BAG_COLS, MAIN_BAG_ROWS);
 
-    // Small Bag 15x15 (separated)
+    // Small Bag 15x15
     if (this.inventory.smallBagUnlocked) {
       this.smallBagSectionEl.classList.remove('locked');
       this.renderGrid(this.smallGridEl, 'small', SMALL_BAG_COLS, SMALL_BAG_ROWS);
@@ -167,12 +208,11 @@ export class BagModal {
       this.smallGridEl.innerHTML = `
         <div class="small-bag-locked">
           🔒 未解放（15×15）<br/>
-          探索やクレーンゲームで「小さいカバン」を入手して使用すると解放されます。
+          「小さいカバン」を入手して使用すると解放されます。
         </div>
       `;
     }
 
-    // Selected Item Details Panel
     this.renderInfoPanel();
   }
 
@@ -211,7 +251,7 @@ export class BagModal {
       this.infoPanelEl.innerHTML = `
         <div class="info-empty">
           <p>アイテムをタップすると詳細と「使用する」ボタンが表示されます。</p>
-          <p class="hint">※アイテムを長押しすると、24×24カバン・15×15小さいカバン・メインハンド間で自由に移動できます。</p>
+          <p class="hint">※アイテムを長押しすると、アイテムの見た目のまま移動でき、置けるマスが緑枠で表示されます。</p>
         </div>
       `;
       return;
@@ -219,14 +259,22 @@ export class BagModal {
 
     const def = ITEM_DEFINITIONS[selected.typeId];
     const inHand = this.inventory.mainHand?.instanceId === selected.instanceId;
+    const inBasket = this.inventory.isInBasket(selected.instanceId);
     const { w, h } = this.inventory.getItemSize(selected.typeId, selected.rotated);
+    const locLabel = inHand
+      ? 'メインハンド所持中'
+      : inBasket
+        ? 'アイテムのかご内'
+        : selected.bag === 'main'
+          ? 'メインカバン'
+          : '小さいカバン';
 
     this.infoPanelEl.innerHTML = `
       <div class="info-header">
         <img class="info-icon" src="${getItemIconDataUrl(selected.typeId)}" alt="${def.name}" />
         <div>
           <h3>${def.name}</h3>
-          <div class="info-meta">サイズ: ${w}×${h} ${inHand ? '｜メインハンド所持中' : selected.bag === 'main' ? '｜メインカバン' : '｜小さいカバン'}</div>
+          <div class="info-meta">サイズ: ${w}×${h} ｜ ${locLabel}</div>
         </div>
       </div>
       <p class="info-desc">${def.description}</p>
@@ -237,7 +285,12 @@ export class BagModal {
             ? `<button class="btn btn-secondary" data-item-action="unequip">カバンに戻す</button>`
             : `<button class="btn btn-accent" data-item-action="equip">メインハンドに持つ</button>`
         }
-        ${!inHand ? `<button class="btn btn-secondary" data-item-action="rotate">回転 (${h}×${w})</button>` : ''}
+        ${
+          inBasket
+            ? `<button class="btn btn-secondary" data-item-action="from-basket">かごからカバンへ戻す</button>`
+            : `<button class="btn btn-secondary" data-item-action="to-basket">🧺 かごに入れる</button>`
+        }
+        ${!inHand && !inBasket ? `<button class="btn btn-secondary" data-item-action="rotate">回転 (${h}×${w})</button>` : ''}
         <button class="btn btn-danger" data-item-action="drop">捨てる</button>
       </div>
     `;
@@ -254,6 +307,18 @@ export class BagModal {
     });
     this.infoPanelEl.querySelector('[data-item-action="unequip"]')?.addEventListener('click', () => {
       if (!this.inventory.unequipMainHand()) {
+        alert('カバンにもかごにも空きスペースがありません。');
+      }
+      this.render();
+    });
+    this.infoPanelEl.querySelector('[data-item-action="to-basket"]')?.addEventListener('click', () => {
+      if (!this.inventory.moveToBasket(selected.instanceId)) {
+        alert('アイテムのかごがいっぱいです（3種類まで・各種類2個まで）。');
+      }
+      this.render();
+    });
+    this.infoPanelEl.querySelector('[data-item-action="from-basket"]')?.addEventListener('click', () => {
+      if (!this.inventory.moveFromBasketToBag(selected.instanceId)) {
         alert('カバンに空きスペースがありません。');
       }
       this.render();
@@ -278,10 +343,9 @@ export class BagModal {
 
       this.selectedId = item.instanceId;
       this.renderInfoPanel();
-      // Highlight selected without rebuilding DOM immediately
-      this.root.querySelectorAll('.bag-item.selected, .hand-item-chip.selected').forEach((n) => {
-        n.classList.remove('selected');
-      });
+      this.root
+        .querySelectorAll('.bag-item.selected, .hand-item-chip.selected, .basket-item-pill.selected')
+        .forEach((n) => n.classList.remove('selected'));
       el.classList.add('selected');
 
       const startX = e.clientX;
@@ -289,39 +353,114 @@ export class BagModal {
       this.clearLongPress();
 
       this.longPressTimer = window.setTimeout(() => {
-        this.beginDrag(item, startX, startY);
-      }, 220);
+        this.beginDrag(item, el, startX, startY);
+      }, 200);
     });
   }
 
-  private beginDrag(item: InventoryItem, clientX: number, clientY: number): void {
+  /**
+   * アイテムの見た目を一切変えず、実際のグリッドサイズそのままを浮かせて移動する
+   */
+  private beginDrag(
+    item: InventoryItem,
+    sourceEl: HTMLElement,
+    clientX: number,
+    clientY: number,
+  ): void {
     this.draggingItem = item;
     this.dragRotated = item.rotated;
+    this.dragSourceEl = sourceEl;
+    sourceEl.classList.add('dragging-origin');
 
     const def = ITEM_DEFINITIONS[item.typeId];
+    const { w, h } = this.inventory.getItemSize(item.typeId, item.rotated);
+    const mainRect = this.mainGridEl.getBoundingClientRect();
+    const cellW = mainRect.width / MAIN_BAG_COLS;
+    const cellH = mainRect.height / MAIN_BAG_ROWS;
+
     const ghost = document.createElement('div');
-    ghost.className = 'bag-drag-ghost';
-    ghost.style.borderColor = def.accentColor;
+    ghost.className = 'bag-item bag-drag-exact';
+    ghost.style.width = `${Math.max(36, w * cellW)}px`;
+    ghost.style.height = `${Math.max(36, h * cellH)}px`;
     ghost.style.backgroundColor = def.bgColor;
+    ghost.style.borderColor = def.accentColor;
     ghost.innerHTML = `
-      <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" />
-      <span>${def.shortName}</span>
+      <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
+      <span class="bag-item-label">${def.shortName}</span>
     `;
     document.body.appendChild(ghost);
     this.dragGhost = ghost;
-    this.updateGhostPosition(clientX, clientY);
+    this.updateGhostAndPreview(clientX, clientY);
   }
 
-  private updateGhostPosition(clientX: number, clientY: number): void {
-    if (!this.dragGhost) return;
+  private updateGhostAndPreview(clientX: number, clientY: number): void {
+    if (!this.dragGhost || !this.draggingItem) return;
     this.dragGhost.style.left = `${clientX}px`;
     this.dragGhost.style.top = `${clientY}px`;
+
+    // Clear previous grid placement preview
+    this.clearPlacementPreview();
+
+    const item = this.draggingItem;
+    const { w, h } = this.inventory.getItemSize(item.typeId, this.dragRotated);
+
+    // Highlight Main Bag or Small Bag cells under cursor
+    if (this.showGridPreview('main', this.mainGridEl, MAIN_BAG_COLS, MAIN_BAG_ROWS, w, h, clientX, clientY)) {
+      return;
+    }
+    if (this.inventory.smallBagUnlocked) {
+      this.showGridPreview('small', this.smallGridEl, SMALL_BAG_COLS, SMALL_BAG_ROWS, w, h, clientX, clientY);
+    }
+  }
+
+  private showGridPreview(
+    bag: BagKind,
+    gridEl: HTMLDivElement,
+    cols: number,
+    rows: number,
+    w: number,
+    h: number,
+    clientX: number,
+    clientY: number,
+  ): boolean {
+    const rect = gridEl.getBoundingClientRect();
+    if (
+      clientX < rect.left ||
+      clientX > rect.right ||
+      clientY < rect.top ||
+      clientY > rect.bottom
+    ) {
+      return false;
+    }
+
+    const relX = (clientX - rect.left) / rect.width;
+    const relY = (clientY - rect.top) / rect.height;
+    const gx = Math.max(0, Math.min(cols - w, Math.round(relX * cols - w / 2)));
+    const gy = Math.max(0, Math.min(rows - h, Math.round(relY * rows - h / 2)));
+    const valid = this.inventory.canPlace(bag, gx, gy, w, h, this.draggingItem?.instanceId);
+
+    const preview = document.createElement('div');
+    preview.className = `bag-drop-preview ${valid ? 'valid' : 'invalid'}`;
+    preview.style.left = `${(gx / cols) * 100}%`;
+    preview.style.top = `${(gy / rows) * 100}%`;
+    preview.style.width = `${(w / cols) * 100}%`;
+    preview.style.height = `${(h / rows) * 100}%`;
+    gridEl.appendChild(preview);
+    this.previewEl = preview;
+    return true;
+  }
+
+  private clearPlacementPreview(): void {
+    if (this.previewEl) {
+      this.previewEl.remove();
+      this.previewEl = null;
+    }
   }
 
   private readonly onPointerMove = (e: PointerEvent): void => {
     if (!this.isOpen) return;
     if (this.draggingItem) {
-      this.updateGhostPosition(e.clientX, e.clientY);
+      this.updateGhostAndPreview(e.clientX, e.clientY);
     }
   };
 
@@ -333,7 +472,7 @@ export class BagModal {
     const rotated = this.dragRotated;
     this.cancelDrag();
 
-    // Check drop on Main Hand slot
+    // Drop on Main Hand
     const handRect = this.handSlotEl.getBoundingClientRect();
     if (
       e.clientX >= handRect.left &&
@@ -346,13 +485,28 @@ export class BagModal {
       return;
     }
 
-    // Check drop on Main Bag 24x24
+    // Drop on Item Basket
+    const basketRect = this.basketSlotEl.getBoundingClientRect();
+    if (
+      e.clientX >= basketRect.left &&
+      e.clientX <= basketRect.right &&
+      e.clientY >= basketRect.top &&
+      e.clientY <= basketRect.bottom
+    ) {
+      if (!this.inventory.moveToBasket(item.instanceId)) {
+        alert('アイテムのかごがいっぱいです（3種類まで・各種類2個まで）。');
+      }
+      this.render();
+      return;
+    }
+
+    // Drop on Main Bag 24x24
     if (this.tryDropOnGrid(item, rotated, 'main', this.mainGridEl, MAIN_BAG_COLS, MAIN_BAG_ROWS, e)) {
       this.render();
       return;
     }
 
-    // Check drop on Small Bag 15x15
+    // Drop on Small Bag 15x15
     if (
       this.inventory.smallBagUnlocked &&
       this.tryDropOnGrid(item, rotated, 'small', this.smallGridEl, SMALL_BAG_COLS, SMALL_BAG_ROWS, e)
@@ -401,6 +555,11 @@ export class BagModal {
 
   private cancelDrag(): void {
     this.clearLongPress();
+    this.clearPlacementPreview();
+    if (this.dragSourceEl) {
+      this.dragSourceEl.classList.remove('dragging-origin');
+      this.dragSourceEl = null;
+    }
     this.draggingItem = null;
     if (this.dragGhost) {
       this.dragGhost.remove();

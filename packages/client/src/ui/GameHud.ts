@@ -27,6 +27,9 @@ export class GameHud {
   private readonly sanityBarEl: HTMLDivElement;
   private readonly staminaBarEl: HTMLDivElement;
   private readonly speedBadgeEl: HTMLSpanElement;
+  private readonly chaseBadgeEl: HTMLSpanElement;
+  private readonly safeBadgeEl: HTMLSpanElement;
+  private readonly onlineBadgeEl: HTMLSpanElement;
   private readonly flashlightBadgeEl: HTMLSpanElement;
   private readonly handPreviewEl: HTMLDivElement;
   private readonly quickBarEl: HTMLDivElement;
@@ -40,14 +43,12 @@ export class GameHud {
   private toastTimer: number | null = null;
   private sprintActive = false;
 
-  // Touch joystick state
   private joyPointerId: number | null = null;
   private joyCenterX = 0;
   private joyCenterY = 0;
   private readonly joyKnobEl: HTMLDivElement;
   private readonly joyBaseEl: HTMLDivElement;
 
-  // Touch look state
   private lookPointerId: number | null = null;
   private lookLastX = 0;
   private lookLastY = 0;
@@ -77,6 +78,9 @@ export class GameHud {
         </div>
         <div class="hud-badges">
           <span class="hud-badge" data-flashlight-badge>🔦 60:00</span>
+          <span class="hud-badge online-hud-badge" data-online-badge>👤 Wanderer</span>
+          <span class="hud-badge safe-badge hidden" data-safe-badge>🛡 安全階層</span>
+          <span class="hud-badge chase-badge hidden" data-chase-badge>🔥 逃走中：スタミナ無限</span>
           <span class="hud-badge speed-badge hidden" data-speed-badge>⚡ 速度UP</span>
         </div>
       </div>
@@ -115,6 +119,9 @@ export class GameHud {
     this.sanityBarEl = this.root.querySelector('[data-sanity-bar]')!;
     this.staminaBarEl = this.root.querySelector('[data-stamina-bar]')!;
     this.speedBadgeEl = this.root.querySelector('[data-speed-badge]')!;
+    this.chaseBadgeEl = this.root.querySelector('[data-chase-badge]')!;
+    this.safeBadgeEl = this.root.querySelector('[data-safe-badge]')!;
+    this.onlineBadgeEl = this.root.querySelector('[data-online-badge]')!;
     this.flashlightBadgeEl = this.root.querySelector('[data-flashlight-badge]')!;
     this.handPreviewEl = this.root.querySelector('[data-hand-preview]')!;
     this.quickBarEl = this.root.querySelector('[data-quick-bar]')!;
@@ -169,6 +176,7 @@ export class GameHud {
   setLevelInfo(def: LevelDefinition, stepIndex: number, totalSteps: number): void {
     this.levelTitleEl.textContent = `${def.levelNumber}: ${def.name}`;
     this.levelRouteEl.textContent = `進行 ${stepIndex + 1} / ${totalSteps} ｜ ${def.fandomRouteHint}`;
+    this.safeBadgeEl.classList.toggle('hidden', !def.isSafeLevel);
   }
 
   updateStats(params: {
@@ -177,9 +185,15 @@ export class GameHud {
     speedBoostTimer: number;
     flashlightOn: boolean;
     nearestEnemyDist: number;
+    isChased: boolean;
+    onlinePeers: number;
   }): void {
     this.sanityBarEl.style.width = `${Math.max(0, Math.min(100, params.sanity))}%`;
     this.staminaBarEl.style.width = `${Math.max(0, Math.min(100, params.stamina))}%`;
+    this.staminaBarEl.classList.toggle('stamina-infinite', params.isChased);
+    this.chaseBadgeEl.classList.toggle('hidden', !params.isChased);
+
+    this.onlineBadgeEl.textContent = `👤 ${this.inventory.playerName} ｜ 🌐 ${this.inventory.roomId} (${params.onlinePeers + 1}人)`;
 
     if (params.speedBoostTimer > 0) {
       this.speedBadgeEl.classList.remove('hidden');
@@ -196,7 +210,6 @@ export class GameHud {
     this.flashlightBtn.classList.toggle('active', params.flashlightOn);
     this.flashlightBtn.disabled = this.inventory.mainHand !== null;
 
-    // Danger red vignette when enemy is close
     const dangerAlpha =
       params.nearestEnemyDist < 10 ? Math.max(0, (10 - params.nearestEnemyDist) / 10) * 0.65 : 0;
     this.dangerVignetteEl.style.opacity = dangerAlpha.toFixed(2);
@@ -227,7 +240,6 @@ export class GameHud {
 
     this.quickBarEl.innerHTML = '';
 
-    // Button 0: Empty hand (for flashlight)
     const emptyBtn = document.createElement('button');
     emptyBtn.type = 'button';
     emptyBtn.className = `quick-slot-btn ${mh === null ? 'active' : ''}`;
@@ -235,8 +247,6 @@ export class GameHud {
     emptyBtn.addEventListener('click', () => this.callbacks.onSelectHandItem(null));
     this.quickBarEl.appendChild(emptyBtn);
 
-    // Buttons for items in bag (+ currently held item)
-    const uniqueVisible = this.inventory.items.slice(0, 8);
     if (mh) {
       const activeBtn = document.createElement('button');
       activeBtn.type = 'button';
@@ -248,7 +258,9 @@ export class GameHud {
       this.quickBarEl.appendChild(activeBtn);
     }
 
-    for (const item of uniqueVisible) {
+    // Show items from both Basket and Bag for quick equip
+    const quickCandidates = [...this.inventory.basket, ...this.inventory.items].slice(0, 8);
+    for (const item of quickCandidates) {
       const def = ITEM_DEFINITIONS[item.typeId];
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -335,7 +347,7 @@ export class GameHud {
   private setupTouchLook(): void {
     const zone = this.root.querySelector('[data-look-zone]') as HTMLDivElement;
     zone.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return; // Mouse look is handled directly on canvas
+      if (e.pointerType === 'mouse') return; // Mouse drag-look is handled globally on window
       this.lookPointerId = e.pointerId;
       this.lookLastX = e.clientX;
       this.lookLastY = e.clientY;

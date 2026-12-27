@@ -14,7 +14,17 @@ export type WallPattern =
   | 'wood'
   | 'crimson';
 
-export type EnemyArchetype = 'bacteria' | 'hound' | 'smiler' | 'partygoer' | 'shadow';
+export type EnemyArchetype =
+  | 'bacteria'
+  | 'hound'
+  | 'smiler'
+  | 'partygoer'
+  | 'shadow'
+  | 'skin_stealer'
+  | 'faceling'
+  | 'deathmoth'
+  | 'clump'
+  | 'wretch';
 
 export interface LevelDefinition {
   id: LevelId;
@@ -36,6 +46,10 @@ export interface LevelDefinition {
   enemySpeed: number;
   enemyStyle: EnemyArchetype;
   sanityDrainPerSec: number;
+  isSafeLevel?: boolean;
+  safeFeatureNote?: string;
+  bonusCoins?: number;
+  bonusPickups?: number;
   isGoal?: boolean;
 }
 
@@ -152,10 +166,14 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     ambientIntensity: 0.5,
     pattern: 'office',
     mazeSize: 11,
-    enemyCount: 1,
-    enemySpeed: 2.4,
-    enemyStyle: 'shadow',
-    sanityDrainPerSec: 0.3,
+    enemyCount: 0,
+    enemySpeed: 0,
+    enemyStyle: 'faceling',
+    sanityDrainPerSec: -0.8,
+    isSafeLevel: true,
+    safeFeatureNote: '安全階層：敵なし・アーモンドウォーター多め・正気度が自然回復',
+    bonusCoins: 3,
+    bonusPickups: 4,
   },
   'level-5': {
     id: 'level-5',
@@ -175,7 +193,7 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     mazeSize: 13,
     enemyCount: 2,
     enemySpeed: 2.75,
-    enemyStyle: 'shadow',
+    enemyStyle: 'deathmoth',
     sanityDrainPerSec: 0.6,
   },
   'level-6': {
@@ -238,7 +256,7 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     mazeSize: 13,
     enemyCount: 2,
     enemySpeed: 2.9,
-    enemyStyle: 'hound',
+    enemyStyle: 'clump',
     sanityDrainPerSec: 0.75,
   },
   'level-9': {
@@ -259,7 +277,7 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     mazeSize: 13,
     enemyCount: 2,
     enemySpeed: 3.0,
-    enemyStyle: 'shadow',
+    enemyStyle: 'skin_stealer',
     sanityDrainPerSec: 0.7,
   },
   'level-10': {
@@ -278,10 +296,14 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     ambientIntensity: 0.48,
     pattern: 'wood',
     mazeSize: 11,
-    enemyCount: 1,
-    enemySpeed: 2.5,
-    enemyStyle: 'bacteria',
-    sanityDrainPerSec: 0.35,
+    enemyCount: 0,
+    enemySpeed: 0,
+    enemyStyle: 'faceling',
+    sanityDrainPerSec: -0.6,
+    isSafeLevel: true,
+    safeFeatureNote: '安全階層：静かな麦畑の補給地帯・敵なし・食料アイテム多め',
+    bonusCoins: 3,
+    bonusPickups: 4,
   },
   'level-11': {
     id: 'level-11',
@@ -404,10 +426,14 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     ambientIntensity: 0.58,
     pattern: 'tiles',
     mazeSize: 13,
-    enemyCount: 1,
-    enemySpeed: 2.6,
+    enemyCount: 0,
+    enemySpeed: 0,
     enemyStyle: 'shadow',
-    sanityDrainPerSec: 0.3,
+    sanityDrainPerSec: -1.4,
+    isSafeLevel: true,
+    safeFeatureNote: '安全階層（プールルーム）：敵なし・癒やしの水面で正気度が大きく回復＆コイン多数',
+    bonusCoins: 5,
+    bonusPickups: 3,
   },
   'level-40': {
     id: 'level-40',
@@ -616,7 +642,7 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     mazeSize: 15,
     enemyCount: 3,
     enemySpeed: 3.3,
-    enemyStyle: 'smiler',
+    enemyStyle: 'wretch',
     sanityDrainPerSec: 0.9,
   },
   'level-797': {
@@ -656,10 +682,14 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     ambientIntensity: 0.42,
     pattern: 'wood',
     mazeSize: 13,
-    enemyCount: 2,
-    enemySpeed: 2.9,
-    enemyStyle: 'shadow',
-    sanityDrainPerSec: 0.45,
+    enemyCount: 0,
+    enemySpeed: 0,
+    enemyStyle: 'faceling',
+    sanityDrainPerSec: -1.0,
+    isSafeLevel: true,
+    safeFeatureNote: '安全階層（大図書館）：敵なし・静寂の中で正気度回復＆お助けアイテム補給',
+    bonusCoins: 4,
+    bonusPickups: 4,
   },
   'level-974': {
     id: 'level-974',
@@ -677,10 +707,14 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     ambientIntensity: 0.52,
     pattern: 'wallpaper',
     mazeSize: 13,
-    enemyCount: 2,
-    enemySpeed: 3.0,
+    enemyCount: 0,
+    enemySpeed: 0,
     enemyStyle: 'shadow',
-    sanityDrainPerSec: 0.45,
+    sanityDrainPerSec: -1.2,
+    isSafeLevel: true,
+    safeFeatureNote: '安全階層（キティの家）：敵なし・可愛い癒やし空間で正気度回復＆コイン多数',
+    bonusCoins: 6,
+    bonusPickups: 3,
   },
   'level-998': {
     id: 'level-998',
@@ -869,7 +903,11 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
     enemyCount: 0,
     enemySpeed: 0,
     enemyStyle: 'shadow',
-    sanityDrainPerSec: 0,
+    sanityDrainPerSec: -2.0,
+    isSafeLevel: true,
+    safeFeatureNote: '最終安全階層（Level 3999）：敵なし・現実世界への出口が待っている！',
+    bonusCoins: 8,
+    bonusPickups: 2,
     isGoal: true,
   },
 };

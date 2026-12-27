@@ -7,7 +7,8 @@ export type ItemTypeId =
   | 'axolotl_plush'
   | 'transceiver'
   | 'group_transceiver'
-  | 'pen';
+  | 'pen'
+  | 'eraser';
 
 export type ItemCategory = 'consumable' | 'battery' | 'bag' | 'helper';
 
@@ -26,13 +27,14 @@ export interface ItemDefinition {
   effects?: {
     sanity?: number;
     stamina?: number;
-    speedBoost?: number; // multiplier addition e.g. 0.25 = +25%
-    speedDuration?: number; // seconds
+    speedBoost?: number;
+    speedDuration?: number;
     rechargeFlashlight?: boolean;
     unlockSmallBag?: boolean;
     preventDeathInMainHand?: boolean;
     commsMode?: 'direct' | 'group';
     wallPen?: boolean;
+    wallEraser?: boolean;
   };
 }
 
@@ -188,6 +190,22 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     bgColor: '#27303f',
     effects: {
       wallPen: true,
+    },
+  },
+  eraser: {
+    id: 'eraser',
+    name: '消しゴム',
+    shortName: '消しゴム',
+    width: 2,
+    height: 2,
+    category: 'helper',
+    description: 'メインハンドで使用可能。目の前の壁に書かれた文字を消すことができる。',
+    cranePrize: true,
+    craneWeight: 12,
+    accentColor: '#93c5fd',
+    bgColor: '#1e3a5f',
+    effects: {
+      wallEraser: true,
     },
   },
 };

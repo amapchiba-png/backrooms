@@ -5,7 +5,7 @@ import {
   type LevelId,
 } from '@backrooms/shared';
 import * as THREE from 'three';
-import { getItemSpriteTexture } from '../inventory/ItemArt';
+import { getCoinSpriteTexture, getItemSpriteTexture } from '../inventory/ItemArt';
 import {
   createCeilingTexture,
   createFloorTexture,
@@ -15,7 +15,8 @@ import {
 
 export interface WorldPickup {
   id: string;
-  typeId: ItemTypeId;
+  kind: 'item' | 'coin';
+  typeId?: ItemTypeId;
   position: THREE.Vector3;
   sprite: THREE.Sprite;
   baseY: number;
@@ -28,6 +29,11 @@ export interface WallNoteData {
   text: string;
   pos: [number, number, number];
   normal: [number, number, number];
+}
+
+interface MountedWallNote {
+  data: WallNoteData;
+  mesh: THREE.Mesh;
 }
 
 export const CELL_SIZE = 4;
@@ -43,11 +49,12 @@ export class LevelManager {
   private readonly scene: THREE.Scene;
   private currentLevel: LevelId | null = null;
   private currentDef: LevelDefinition | null = null;
-  private grid: number[][] = []; // 1 = wall, 0 = walkable
+  private grid: number[][] = [];
   private gridSize = 11;
   private spawnPos = new THREE.Vector3(CELL_SIZE, 1.6, CELL_SIZE);
   private exitPos = new THREE.Vector3(CELL_SIZE * 9, 1.6, CELL_SIZE * 9);
   private exitPortalMesh: THREE.Mesh | null = null;
+  private mountedNotes: MountedWallNote[] = [];
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
   constructor(scene: THREE.Scene) {
@@ -86,21 +93,17 @@ export class LevelManager {
     this.currentLevel = levelId;
     this.currentDef = def;
 
-    // Scene atmosphere
     this.scene.background = new THREE.Color(def.fogColor);
     this.scene.fog = new THREE.FogExp2(def.fogColor, def.fogDensity);
 
-    // Ambient & hemisphere lighting
     const hemi = new THREE.HemisphereLight(def.lightColor, def.floorColor, def.ambientIntensity);
     this.root.add(hemi);
 
-    // Generate deterministic-ish braided maze
     this.gridSize = def.mazeSize % 2 === 0 ? def.mazeSize + 1 : def.mazeSize;
     this.grid = this.generateBraidedMaze(this.gridSize, this.hashString(`${levelId}_${seedOffset}`));
 
     const totalSize = this.gridSize * CELL_SIZE;
 
-    // Textures
     const wallTex = createWallTexture(def);
     const floorTex = createFloorTexture(def);
     floorTex.repeat.set(this.gridSize, this.gridSize);
@@ -108,12 +111,11 @@ export class LevelManager {
     ceilingTex.repeat.set(this.gridSize, this.gridSize);
     this.disposables.push(wallTex, floorTex, ceilingTex);
 
-    // Floor & Ceiling
     const planeGeo = new THREE.PlaneGeometry(totalSize, totalSize);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.9,
-      metalness: 0.05,
+      roughness: def.id === 'level-37' ? 0.3 : 0.9,
+      metalness: def.id === 'level-37' ? 0.25 : 0.05,
     });
     const ceilingMat = new THREE.MeshStandardMaterial({
       map: ceilingTex,
@@ -132,7 +134,6 @@ export class LevelManager {
     ceiling.position.set(totalSize / 2 - CELL_SIZE / 2, WALL_HEIGHT, totalSize / 2 - CELL_SIZE / 2);
     this.root.add(ceiling);
 
-    // Walls
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
     const wallMat = new THREE.MeshStandardMaterial({
       map: wallTex,
@@ -156,10 +157,8 @@ export class LevelManager {
       }
     }
 
-    // Spawn point (near 1,1)
     this.spawnPos.set(1 * CELL_SIZE, 1.6, 1 * CELL_SIZE);
 
-    // Find farthest walkable cell from (1,1) for Exit Door
     let bestCell = openCells[openCells.length - 1] ?? { gx: this.gridSize - 2, gz: this.gridSize - 2 };
     let bestDist = -1;
     for (const c of openCells) {
@@ -171,7 +170,7 @@ export class LevelManager {
     }
     this.exitPos.set(bestCell.gx * CELL_SIZE, 1.5, bestCell.gz * CELL_SIZE);
 
-    // Build glowing exit portal / door
+    // Exit portal
     const doorGeo = new THREE.BoxGeometry(1.5, 2.7, 0.25);
     const doorColor = def.isGoal ? 0x67e8f9 : 0x4ade80;
     const doorMat = new THREE.MeshStandardMaterial({
@@ -190,13 +189,33 @@ export class LevelManager {
     exitLight.position.set(this.exitPos.x, 2.2, this.exitPos.z);
     this.root.add(exitLight);
 
-    // Sparse ceiling lights in corridors (unless Level 6 Lights Out)
+    // Safe level special ambient sanctuary pillars / glowing beacons
+    if (def.isSafeLevel) {
+      const beaconGeo = new THREE.CylinderGeometry(0.18, 0.26, 1.1, 10);
+      const beaconColor = def.id === 'level-37' ? 0x38bdf8 : def.id === 'level-974' ? 0xf472b6 : 0xfef08a;
+      const beaconMat = new THREE.MeshStandardMaterial({
+        color: beaconColor,
+        emissive: beaconColor,
+        emissiveIntensity: 0.65,
+      });
+      this.disposables.push(beaconGeo, beaconMat);
+
+      for (let i = 0; i < Math.min(4, openCells.length); i++) {
+        const c = openCells[Math.floor(((i + 1) * openCells.length) / 5)];
+        if (!c || (c.gx === 1 && c.gz === 1)) continue;
+        const pillar = new THREE.Mesh(beaconGeo, beaconMat);
+        pillar.position.set(c.gx * CELL_SIZE, 0.55, c.gz * CELL_SIZE);
+        this.root.add(pillar);
+      }
+    }
+
+    // Sparse ceiling lights
     if (def.pattern !== 'void') {
-      const lightStep = 4;
+      const lightStep = def.isSafeLevel ? 3 : 4;
       for (let gz = 1; gz < this.gridSize - 1; gz += lightStep) {
         for (let gx = 1; gx < this.gridSize - 1; gx += lightStep) {
           if (this.grid[gz][gx] === 0) {
-            const pt = new THREE.PointLight(def.lightColor, 0.9, 13);
+            const pt = new THREE.PointLight(def.lightColor, def.isSafeLevel ? 1.15 : 0.9, 13);
             pt.position.set(gx * CELL_SIZE, WALL_HEIGHT - 0.35, gz * CELL_SIZE);
             this.root.add(pt);
           }
@@ -204,17 +223,16 @@ export class LevelManager {
       }
     }
 
-    // Spawn 2D item pickups in the 3D world
-    this.spawnWorldPickups(openCells, bestCell);
+    // Spawn 2D item pickups & Crane Game Coins along corridors
+    this.spawnWorldPickups(openCells, bestCell, def);
 
-    // Restore persisted wall notes for this level
+    // Restore persisted wall notes
     this.restoreWallNotes(levelId);
   }
 
   update(dt: number, elapsed: number): void {
-    // Animate 2D item sprites
     for (const p of this.pickups) {
-      p.sprite.position.y = p.baseY + Math.sin(elapsed * 2.6 + p.phase) * 0.12;
+      p.sprite.position.y = p.baseY + Math.sin(elapsed * 2.8 + p.phase) * 0.13;
     }
     if (this.exitPortalMesh) {
       this.exitPortalMesh.rotation.y += dt * 0.7;
@@ -246,9 +264,6 @@ export class LevelManager {
     return dx * dx + dz * dz <= radius * radius;
   }
 
-  /**
-   * 3D プレイヤーの壁当たり判定を解決する
-   */
   resolveCollision(pos: THREE.Vector3, radius = 0.48): void {
     const minGx = Math.max(0, Math.floor((pos.x - radius) / CELL_SIZE + 0.5) - 1);
     const maxGx = Math.min(this.gridSize - 1, Math.floor((pos.x + radius) / CELL_SIZE + 0.5) + 1);
@@ -324,7 +339,6 @@ export class LevelManager {
         }
       }
     }
-    // Shuffle
     for (let i = candidates.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
@@ -362,6 +376,44 @@ export class LevelManager {
     return true;
   }
 
+  /**
+   * 消しゴムで目の前の壁に書かれた文字を消す
+   */
+  eraseWallNoteAtRay(camera: THREE.PerspectiveCamera): string | null {
+    if (this.mountedNotes.length === 0) return null;
+
+    // 1. Try direct raycast hit on wall note meshes
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+    raycaster.far = 6.5;
+    const noteMeshes = this.mountedNotes.map((n) => n.mesh);
+    const hits = raycaster.intersectObjects(noteMeshes, false);
+
+    let target: MountedWallNote | null = null;
+    if (hits.length > 0) {
+      target = this.mountedNotes.find((n) => n.mesh === hits[0].object) ?? null;
+    } else {
+      // 2. Fallback: nearest wall note within 4.5m roughly in front of camera
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      let bestDist = 4.5;
+      for (const n of this.mountedNotes) {
+        const toNote = new THREE.Vector3().subVectors(n.mesh.position, camera.position);
+        const dist = toNote.length();
+        if (dist < bestDist && toNote.normalize().dot(forward) > 0.55) {
+          bestDist = dist;
+          target = n;
+        }
+      }
+    }
+
+    if (!target) return null;
+
+    this.root.remove(target.mesh);
+    this.mountedNotes = this.mountedNotes.filter((n) => n.data.id !== target!.data.id);
+    this.deleteWallNoteFromStorage(target.data.id);
+    return target.data.text;
+  }
+
   private mountWallNoteMesh(note: WallNoteData): void {
     const tex = createWallNoteTexture(note.text);
     const geo = new THREE.PlaneGeometry(1.7, 0.85);
@@ -369,6 +421,7 @@ export class LevelManager {
       map: tex,
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide,
     });
     this.disposables.push(tex, geo, mat);
 
@@ -381,6 +434,7 @@ export class LevelManager {
     );
     mesh.lookAt(lookTarget);
     this.root.add(mesh);
+    this.mountedNotes.push({ data: note, mesh });
   }
 
   private saveWallNote(note: WallNoteData): void {
@@ -388,11 +442,20 @@ export class LevelManager {
       const raw = localStorage.getItem(WALL_NOTES_STORAGE_KEY);
       const list: WallNoteData[] = raw ? (JSON.parse(raw) as WallNoteData[]) : [];
       list.push(note);
-      // Keep last 80 notes
-      const trimmed = list.slice(-80);
-      localStorage.setItem(WALL_NOTES_STORAGE_KEY, JSON.stringify(trimmed));
+      localStorage.setItem(WALL_NOTES_STORAGE_KEY, JSON.stringify(list.slice(-80)));
     } catch {
-      // Ignore storage errors
+      // Ignore
+    }
+  }
+
+  private deleteWallNoteFromStorage(noteId: string): void {
+    try {
+      const raw = localStorage.getItem(WALL_NOTES_STORAGE_KEY);
+      if (!raw) return;
+      const list = (JSON.parse(raw) as WallNoteData[]).filter((n) => n.id !== noteId);
+      localStorage.setItem(WALL_NOTES_STORAGE_KEY, JSON.stringify(list));
+    } catch {
+      // Ignore
     }
   }
 
@@ -414,16 +477,12 @@ export class LevelManager {
   private spawnWorldPickups(
     openCells: Array<{ gx: number; gz: number }>,
     exitCell: { gx: number; gz: number },
+    def: LevelDefinition,
   ): void {
-    const pool: ItemTypeId[] = [
-      'almond_water',
-      'battery',
-      'juice',
-      'energy_bar',
-      'almond_water',
-      'battery',
-      'small_bag',
-    ];
+    const pool: ItemTypeId[] = def.isSafeLevel
+      ? ['almond_water', 'almond_water', 'juice', 'energy_bar', 'battery', 'eraser', 'pen', 'small_bag']
+      : ['almond_water', 'battery', 'juice', 'energy_bar', 'eraser', 'battery', 'small_bag'];
+
     const filtered = openCells.filter(
       (c) => !(c.gx === 1 && c.gz === 1) && !(c.gx === exitCell.gx && c.gz === exitCell.gz),
     );
@@ -432,9 +491,11 @@ export class LevelManager {
       [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
     }
 
-    const spawnCount = Math.min(6, filtered.length);
-    for (let i = 0; i < spawnCount; i++) {
-      const cell = filtered[i];
+    const itemCount = Math.min(6 + (def.bonusPickups ?? 0), filtered.length);
+    let cursor = 0;
+
+    for (let i = 0; i < itemCount && cursor < filtered.length; i++, cursor++) {
+      const cell = filtered[cursor];
       const typeId = pool[i % pool.length];
       const tex = getItemSpriteTexture(typeId);
       const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
@@ -445,12 +506,35 @@ export class LevelManager {
       this.root.add(sprite);
 
       this.pickups.push({
-        id: `pickup_${i}_${Date.now().toString(36)}`,
+        id: `pickup_item_${i}_${Date.now().toString(36)}`,
+        kind: 'item',
         typeId,
         position: new THREE.Vector3(cell.gx * CELL_SIZE, baseY, cell.gz * CELL_SIZE),
         sprite,
         baseY,
         phase: i * 1.1,
+      });
+    }
+
+    // 道中にクレーンゲームのコインを落としておく
+    const coinCount = Math.min(3 + (def.bonusCoins ?? 0), filtered.length - cursor);
+    const coinTex = getCoinSpriteTexture();
+    for (let i = 0; i < coinCount && cursor < filtered.length; i++, cursor++) {
+      const cell = filtered[cursor];
+      const mat = new THREE.SpriteMaterial({ map: coinTex, transparent: true });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.8, 0.8, 1);
+      const baseY = 0.72;
+      sprite.position.set(cell.gx * CELL_SIZE, baseY, cell.gz * CELL_SIZE);
+      this.root.add(sprite);
+
+      this.pickups.push({
+        id: `pickup_coin_${i}_${Date.now().toString(36)}`,
+        kind: 'coin',
+        position: new THREE.Vector3(cell.gx * CELL_SIZE, baseY, cell.gz * CELL_SIZE),
+        sprite,
+        baseY,
+        phase: i * 1.6,
       });
     }
   }
@@ -493,7 +577,6 @@ export class LevelManager {
       }
     }
 
-    // Braid ~22% of interior walls so players & enemies have loops to navigate
     for (let z = 1; z < size - 1; z++) {
       for (let x = 1; x < size - 1; x++) {
         if (grid[z][x] === 1 && rand() < 0.22) {
@@ -527,6 +610,7 @@ export class LevelManager {
     }
     this.pickups = [];
     this.wallMeshes.length = 0;
+    this.mountedNotes = [];
     this.exitPortalMesh = null;
 
     for (const d of this.disposables) {

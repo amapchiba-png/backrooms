@@ -985,3 +985,149 @@ canvas {
     height: 90px;
   }
 }
+
+/* Online profile bar on Main Menu */
+.menu-online-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+
+.online-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 140px;
+}
+
+.online-field label {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.online-field input {
+  background: #0b1120;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: #f8fafc;
+  font-size: 13px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.online-pill {
+  font-size: 12px;
+  font-weight: 700;
+  color: #7dd3fc;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(14, 116, 144, 0.3);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+/* Item Basket & Exact Drag Preview */
+.basket-panel {
+  background: rgba(30, 41, 59, 0.65);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 12px;
+  padding: 10px;
+}
+
+.basket-slot {
+  min-height: 62px;
+  border: 2px dashed rgba(52, 211, 153, 0.45);
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+}
+
+.basket-item-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 2px solid #34d399;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: grab;
+  touch-action: none;
+}
+
+.basket-item-pill.selected {
+  box-shadow: 0 0 0 2px #fff, 0 0 10px rgba(250, 204, 21, 0.85);
+}
+
+.basket-item-pill img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.dragging-origin {
+  opacity: 0.25 !important;
+}
+
+.bag-drag-exact {
+  position: fixed !important;
+  z-index: 130;
+  transform: translate(-50%, -50%);
+  pointer-events: none !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.72), 0 0 0 2px #fff;
+}
+
+.bag-drop-preview {
+  position: absolute;
+  pointer-events: none;
+  z-index: 4;
+  border-radius: 5px;
+  border: 2px dashed #4ade80;
+  background: rgba(74, 222, 128, 0.28);
+}
+
+.bag-drop-preview.invalid {
+  border-color: #f87171;
+  background: rgba(248, 113, 113, 0.32);
+}
+
+/* HUD badges for Safe Level, Chase Infinite Stamina, Online */
+.safe-badge {
+  background: rgba(6, 78, 59, 0.88);
+  color: #6ee7b7;
+}
+
+.chase-badge {
+  background: rgba(153, 27, 27, 0.92);
+  color: #fef08a;
+  animation: pulseBadge 0.8s infinite alternate;
+}
+
+.online-hud-badge {
+  color: #93c5fd;
+}
+
+.stamina-fill.stamina-infinite {
+  background: linear-gradient(90deg, #facc15, #f97316, #ef4444);
+}
+
+@keyframes pulseBadge {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 1;
+    box-shadow: 0 0 10px rgba(250, 204, 21, 0.65);
+  }
+}

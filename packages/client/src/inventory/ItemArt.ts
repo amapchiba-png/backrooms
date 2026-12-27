@@ -319,6 +319,32 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       ctx.restore();
       break;
     }
+
+    case 'eraser': {
+      // Classic two-tone plastic eraser in sleeve
+      ctx.save();
+      ctx.translate(32 * s, 32 * s);
+      ctx.rotate(-0.22);
+      // White rubber part
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.5 * s;
+      ctx.beginPath();
+      ctx.roundRect(-20 * s, -14 * s, 40 * s, 28 * s, 4 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Blue paper sleeve
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(-6 * s, -14 * s, 26 * s, 28 * s);
+      ctx.strokeRect(-6 * s, -14 * s, 26 * s, 28 * s);
+      // White & black stripes on sleeve
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(-6 * s, -3 * s, 26 * s, 6 * s);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-6 * s, 5 * s, 26 * s, 5 * s);
+      ctx.restore();
+      break;
+    }
   }
 
   return canvas;
@@ -344,4 +370,51 @@ export function getItemSpriteTexture(itemType: ItemTypeId): THREE.CanvasTexture 
     textureCache.set(itemType, cached);
   }
   return cached;
+}
+
+let coinTextureCache: THREE.CanvasTexture | null = null;
+
+export function getCoinSpriteTexture(): THREE.CanvasTexture {
+  if (coinTextureCache) return coinTextureCache;
+
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const s = size / 64;
+
+  // Golden glow
+  const grad = ctx.createRadialGradient(32 * s, 32 * s, 4 * s, 32 * s, 32 * s, 30 * s);
+  grad.addColorStop(0, 'rgba(250, 204, 21, 0.75)');
+  grad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Outer coin rim
+  ctx.fillStyle = '#eab308';
+  ctx.strokeStyle = '#854d0e';
+  ctx.lineWidth = 3 * s;
+  ctx.beginPath();
+  ctx.arc(32 * s, 32 * s, 21 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Inner circle
+  ctx.fillStyle = '#fde047';
+  ctx.beginPath();
+  ctx.arc(32 * s, 32 * s, 16 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Star / C emblem
+  ctx.fillStyle = '#a16207';
+  ctx.font = `bold ${22 * s}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('★', 32 * s, 33 * s);
+
+  coinTextureCache = new THREE.CanvasTexture(canvas);
+  coinTextureCache.colorSpace = THREE.SRGBColorSpace;
+  coinTextureCache.needsUpdate = true;
+  return coinTextureCache;
 }

@@ -10,6 +10,7 @@ import { EnemyManager } from '../entities/EnemyManager';
 import { InventoryManager, type InventoryItem } from '../inventory/InventoryManager';
 import { NetworkClient } from '../network/NetworkClient';
 import { PlayerController } from '../player/PlayerController';
+import { RemotePlayerManager } from '../player/RemotePlayerManager';
 import { BagModal } from '../ui/BagModal';
 import { CraneGameModal } from '../ui/CraneGameModal';
 import { GameHud } from '../ui/GameHud';
@@ -26,6 +27,7 @@ export class GameApp {
   readonly renderer: THREE.WebGLRenderer;
   readonly levels: LevelManager;
   readonly enemies: EnemyManager;
+  readonly remotePlayers: RemotePlayerManager;
   readonly inventory: InventoryManager;
   readonly player: PlayerController;
   readonly audio: AmbientAudio;
@@ -35,11 +37,14 @@ export class GameApp {
   private readonly time = new Time();
   private animationFrameId: number | null = null;
   private elapsed = 0;
+  private netSyncAccum = 0;
+  private myServerPlayerId: string | null = null;
 
   private mode: AppMode = 'menu';
   private activeDifficulty: DifficultyConfig = DIFFICULTIES.easy;
   private currentStepIndex = 0;
   private levelTransitionLock = false;
+  private lastIsChased = false;
 
   private readonly mainMenu: MainMenu;
   private readonly hud: GameHud;
@@ -66,16 +71,22 @@ export class GameApp {
 
     this.levels = new LevelManager(this.scene);
     this.enemies = new EnemyManager(this.scene);
+    this.remotePlayers = new RemotePlayerManager(this.scene);
     this.inventory = new InventoryManager();
     this.player = new PlayerController(this.camera, this.scene, this.renderer.domElement);
     this.audio = new AmbientAudio();
     this.network = new NetworkClient();
 
-    // UI Components
     this.mainMenu = new MainMenu(this.inventory, {
       onStartGame: (difficulty) => this.startRun(difficulty),
       onOpenBag: () => this.openBag(),
       onOpenCrane: () => this.openCrane(),
+      onProfileChange: (playerName, roomId) => {
+        this.remotePlayers.setContext(roomId, this.levels.levelId ?? 'level-0');
+        if (this.network.isConnected) {
+          this.network.send({ type: 'join', roomId, playerName });
+        }
+      },
     });
 
     this.hud = new GameHud(this.inventory, {
@@ -112,7 +123,7 @@ export class GameApp {
           type: 'transceiver',
           mode,
           target,
-          sender: 'Wanderer',
+          sender: this.inventory.playerName,
           text,
         });
       },
@@ -136,21 +147,40 @@ export class GameApp {
     this.container.appendChild(this.transceiverModal.root);
     this.container.appendChild(this.penModal.root);
 
-    // Load Level 0 as atmospheric 3D menu backdrop
     this.levels.load('level-0', 0);
+    this.remotePlayers.setContext(this.inventory.roomId, 'level-0');
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
 
-    // Listen for incoming multiplayer transceiver messages if server is connected
+    this.network.onOpen(() => {
+      this.mainMenu.setOnlineStatus(`🌐 サーバー接続済 (${this.inventory.roomId})`);
+      this.network.send({
+        type: 'join',
+        roomId: this.inventory.roomId,
+        playerName: this.inventory.playerName,
+      });
+    });
+
+    this.network.onClose(() => {
+      this.mainMenu.setOnlineStatus(`🌐 ローカル同期 (${this.inventory.roomId})`);
+    });
+
     this.network.onMessage((msg) => {
-      if (msg.type === 'transceiver_msg') {
+      if (msg.type === 'welcome') {
+        this.myServerPlayerId = msg.playerId;
+        this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
+      } else if (msg.type === 'state_snapshot') {
+        this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
+      } else if (msg.type === 'transceiver_msg') {
         this.transceiverModal.appendLog(
           `[通信/${msg.mode === 'group' ? `#${msg.target}` : msg.target}] ${msg.sender}: ${msg.text}`,
           'incoming',
         );
       }
     });
+
+    this.mainMenu.setOnlineStatus(`🌐 オンライン準備完了 (${this.inventory.roomId})`);
   }
 
   start(): void {
@@ -180,6 +210,7 @@ export class GameApp {
     this.currentStepIndex = 0;
     this.mode = 'playing';
     this.levelTransitionLock = false;
+    this.lastIsChased = false;
 
     this.mainMenu.hide();
     this.hud.show();
@@ -199,18 +230,24 @@ export class GameApp {
     const def = this.levels.definition!;
 
     this.player.resetForLevel(this.levels.getSpawnPosition());
+    this.remotePlayers.setContext(this.inventory.roomId, levelId);
 
-    const enemyCount = def.isGoal
-      ? 0
-      : def.enemyCount + this.activeDifficulty.enemyCountBonus;
+    // 安全階層（isSafeLevel）やゴール階層では難易度に関係なく敵を消す！
+    const enemyCount =
+      def.isGoal || def.isSafeLevel
+        ? 0
+        : def.enemyCount + this.activeDifficulty.enemyCountBonus;
     const enemySpeed = def.enemySpeed * this.activeDifficulty.enemySpeedMultiplier;
     this.enemies.spawnForLevel(this.levels, enemyCount, enemySpeed, def.enemyStyle);
 
     this.hud.setLevelInfo(def, this.currentStepIndex, this.activeDifficulty.route.length);
+
+    if (def.isSafeLevel && def.safeFeatureNote) {
+      this.hud.showToast(`🛡 ${def.safeFeatureNote}`, 4200);
+    }
   }
 
   private exitToMenuMidRun(): void {
-    // 途中でやめたとき、メインメニューに行くが、アイテムはそのまま保存
     this.inventory.save();
     this.mode = 'menu';
     this.player.setActive(false);
@@ -245,7 +282,7 @@ export class GameApp {
   private handleSelectHandItem(instanceId: string | null): void {
     if (instanceId === null) {
       if (!this.inventory.unequipMainHand()) {
-        this.hud.showToast('カバンに空きがないため手を空にできません', 2400);
+        this.hud.showToast('カバンにもかごにも空きがないため手を空にできません', 2400);
         return;
       }
       this.hud.showToast('メインハンドを空にしました（懐中電灯が使用可能）', 1800);
@@ -269,7 +306,6 @@ export class GameApp {
     const eff = def.effects;
     if (!eff) return;
 
-    // 1. 飲食類（正気度・速度・スタミナUP）
     if (def.category === 'consumable') {
       this.player.applyConsumable({
         sanity: eff.sanity,
@@ -285,7 +321,6 @@ export class GameApp {
       return;
     }
 
-    // 2. 電池（懐中電灯を満タンにする）
     if (eff.rechargeFlashlight) {
       this.inventory.rechargeFlashlight();
       this.inventory.removeItem(item.instanceId);
@@ -294,7 +329,6 @@ export class GameApp {
       return;
     }
 
-    // 3. 小さいカバン（15x15解放）
     if (eff.unlockSmallBag) {
       if (this.inventory.smallBagUnlocked) {
         this.notify('小さいカバン（15×15）はすでに解放済みです！');
@@ -307,7 +341,6 @@ export class GameApp {
       return;
     }
 
-    // 4. ウーパールーパーのぬいぐるみ（メインハンドに置くと1回死亡を免れる）
     if (eff.preventDeathInMainHand) {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
@@ -316,7 +349,6 @@ export class GameApp {
       return;
     }
 
-    // 5. トランシーバー（個人 / グループ）
     if (eff.commsMode) {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
@@ -329,7 +361,6 @@ export class GameApp {
       return;
     }
 
-    // 6. ペン（壁に文を残す）
     if (eff.wallPen) {
       if (this.mode !== 'playing') {
         this.notify('🖊️ ペンは3D空間の探索中に壁に向かって使用できます！');
@@ -351,16 +382,33 @@ export class GameApp {
           this.hud.showToast('⚠ 目の前に壁がありません。壁に近づいて向いてください。', 2600);
         }
       });
+      return;
+    }
+
+    // 消しゴム：壁に書かれた文字を消す
+    if (eff.wallEraser) {
+      if (this.mode !== 'playing') {
+        this.notify('🧽 消しゴムは3D空間の探索中に壁の文字に向かって使用できます！');
+        return;
+      }
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      if (this.bagModal.opened) {
+        this.bagModal.close();
+      }
+      const erasedText = this.levels.eraseWallNoteAtRay(this.camera);
+      if (erasedText !== null) {
+        this.audio.playUseItem();
+        this.hud.showToast(`🧽 壁の文字「${erasedText}」を消しゴムで消しました！`, 2600);
+      } else {
+        this.hud.showToast('⚠ 目の前に消せる文字が見つかりません。壁の文字に近づいて向いてください。', 2600);
+      }
     }
   }
 
   private notify(message: string): void {
-    if (this.mode === 'playing') {
-      this.hud.showToast(message, 2800);
-    } else {
-      // Show lightweight alert or toast
-      this.hud.showToast(message, 2800);
-    }
+    this.hud.showToast(message, 2800);
   }
 
   private readonly loop = (now: number): void => {
@@ -375,7 +423,6 @@ export class GameApp {
     this.levels.update(dt, this.elapsed);
 
     if (this.mode === 'menu') {
-      // Gentle atmospheric camera sway in Level 0 backdrop
       const spawn = this.levels.getSpawnPosition();
       this.camera.position.set(
         spawn.x + Math.sin(this.elapsed * 0.25) * 0.6,
@@ -391,33 +438,73 @@ export class GameApp {
     const def = this.levels.definition;
     if (!def) return;
 
-    const sanityDrain = def.sanityDrainPerSec * this.activeDifficulty.sanityDrainMultiplier;
-    this.player.update(dt, this.levels, this.inventory, sanityDrain);
-
-    // Check 2D item pickups in 3D world
-    const pickup = this.levels.checkPickup(this.player.position);
-    if (pickup) {
-      const added = this.inventory.addItem(pickup.typeId);
-      if (added) {
-        this.levels.removePickup(pickup.id);
-        this.audio.playPickup();
-        this.hud.showToast(`✨ 「${ITEM_DEFINITIONS[pickup.typeId].name}」を拾った！`, 2200);
-      } else {
-        this.hud.showToast('⚠ カバンがいっぱいで拾えません！', 1800);
-      }
-    }
-
-    // Update wandering enemies
-    const { caughtBy, nearestDist } = this.enemies.update(
+    // Update wandering enemies first so we know if player is being chased (infinite stamina!)
+    const { caughtBy, nearestDist, isChasing } = this.enemies.update(
       dt,
       this.elapsed,
       this.player.position,
       this.levels,
     );
 
+    const sanityDrain =
+      def.sanityDrainPerSec < 0
+        ? def.sanityDrainPerSec
+        : def.sanityDrainPerSec * this.activeDifficulty.sanityDrainMultiplier;
+
+    this.player.update(dt, this.levels, this.inventory, sanityDrain, isChasing);
+
+    if (isChasing && !this.lastIsChased) {
+      this.hud.showToast('🔥 敵に発見された！逃走中はスタミナ無限！', 2400);
+    }
+    this.lastIsChased = isChasing;
+
+    // Online remote players sync (BroadcastChannel + optional WebSocket)
+    const onlinePeers = this.remotePlayers.update(
+      dt,
+      this.inventory.playerName,
+      this.player.position,
+      this.player.yaw,
+    );
+
+    this.netSyncAccum += dt;
+    if (this.netSyncAccum >= 0.1 && this.network.isConnected) {
+      this.netSyncAccum = 0;
+      this.network.send({
+        type: 'state',
+        position: {
+          x: this.player.position.x,
+          y: this.player.position.y,
+          z: this.player.position.z,
+        },
+        rotationY: this.player.yaw,
+      });
+    }
+
+    // Check 2D pickups (items & crane coins)
+    const pickup = this.levels.checkPickup(this.player.position);
+    if (pickup) {
+      if (pickup.kind === 'coin') {
+        this.levels.removePickup(pickup.id);
+        this.inventory.addCraneCredits(1);
+        this.audio.playPickup();
+        this.hud.showToast(
+          `🪙 クレーンコインを拾った！（所持コイン: ${this.inventory.craneCredits}枚）`,
+          2200,
+        );
+      } else if (pickup.typeId) {
+        const added = this.inventory.addItem(pickup.typeId);
+        if (added) {
+          this.levels.removePickup(pickup.id);
+          this.audio.playPickup();
+          this.hud.showToast(`✨ 「${ITEM_DEFINITIONS[pickup.typeId].name}」を拾った！`, 2200);
+        } else {
+          this.hud.showToast('⚠ カバンもかごもいっぱいで拾えません！', 1800);
+        }
+      }
+    }
+
     if (caughtBy && this.player.invincibleTimer <= 0) {
       if (this.inventory.hasAxolotlInMainHand()) {
-        // ウーパールーパーのぬいぐるみが1回死亡を免れる！
         this.inventory.consumeAxolotlInMainHand();
         this.enemies.repelEnemy(caughtBy, this.levels);
         this.player.invincibleTimer = 4.5;
@@ -446,10 +533,12 @@ export class GameApp {
       this.currentStepIndex += 1;
       this.loadCurrentRouteLevel();
       const nextDef = this.levels.definition!;
-      this.hud.showToast(
-        `🚪 ${nextDef.levelNumber}「${nextDef.name}」へ到達！ (${this.currentStepIndex + 1}/${this.activeDifficulty.route.length})`,
-        3200,
-      );
+      if (!nextDef.isSafeLevel) {
+        this.hud.showToast(
+          `🚪 ${nextDef.levelNumber}「${nextDef.name}」へ到達！ (${this.currentStepIndex + 1}/${this.activeDifficulty.route.length})`,
+          3200,
+        );
+      }
       window.setTimeout(() => {
         this.levelTransitionLock = false;
       }, 900);
@@ -461,6 +550,8 @@ export class GameApp {
       speedBoostTimer: this.player.speedBoostTimer,
       flashlightOn: this.player.flashlightOn,
       nearestEnemyDist: nearestDist,
+      isChased: isChasing,
+      onlinePeers,
     });
   }
 
@@ -472,7 +563,7 @@ export class GameApp {
       victory: false,
       title: 'ENTITY CAUGHT YOU...',
       subtitle:
-        '徘徊するエンティティに捕まってしまった…。カバンのアイテムは次回に持ち越されます。ウーパールーパーのぬいぐるみをメインハンドに持つと1回助かります！',
+        '徘徊するエンティティに捕まってしまった…。カバン・かごのアイテムは次回に持ち越されます。ウーパールーパーのぬいぐるみをメインハンドに持つと1回助かります！',
       onReturnToMenu: () => this.exitToMenuMidRun(),
     });
   }
@@ -492,7 +583,6 @@ export class GameApp {
 
   private readonly handleKeyDown = (e: KeyboardEvent): void => {
     if (this.mode !== 'playing') return;
-    // Ignore shortcuts when typing in inputs
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
     if (e.code === 'KeyB' || e.code === 'Tab') {
