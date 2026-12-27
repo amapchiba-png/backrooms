@@ -3,15 +3,19 @@ import {
   ITEM_DEFINITIONS,
   type LevelDefinition,
 } from '@backrooms/shared';
+import type { LevelHintMode } from '../core/SettingsManager';
 import type { InventoryManager } from '../inventory/InventoryManager';
 import { getItemIconDataUrl } from '../inventory/ItemArt';
 
 export interface GameHudCallbacks {
   onOpenBag: () => void;
+  onOpenSettings: () => void;
   onExitToMenu: () => void;
   onToggleFlashlight: () => void;
   onUseMainHand: () => void;
   onSelectHandItem: (instanceId: string | null) => void;
+  onInspectWorldBasket: () => void;
+  onOpenKeypad: () => void;
   onMoveVector: (x: number, y: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onSprintChange: (sprinting: boolean) => void;
@@ -38,7 +42,15 @@ export class GameHud {
   private readonly flashlightBtn: HTMLButtonElement;
   private readonly useBtn: HTMLButtonElement;
   private readonly sprintBtn: HTMLButtonElement;
+  private readonly worldBasketBtn: HTMLButtonElement;
+  private readonly keypadBtn: HTMLButtonElement;
+  private readonly fpHandEl: HTMLDivElement;
   private readonly resultOverlayEl: HTMLDivElement;
+
+  private hintMode: LevelHintMode = 'full';
+  private lastLevelDef: LevelDefinition | null = null;
+  private lastStepIndex = 0;
+  private lastTotalSteps = 1;
 
   private toastTimer: number | null = null;
   private sprintActive = false;
@@ -87,11 +99,18 @@ export class GameHud {
 
       <div class="hud-top-right">
         <button class="btn btn-accent hud-btn" data-action="bag">🎒 カバン</button>
-        <button class="btn btn-secondary hud-btn" data-action="exit">🚪 途中退出</button>
+        <button class="btn btn-secondary hud-btn" data-action="settings">⚙️</button>
+        <button class="btn btn-secondary hud-btn" data-action="exit">🚪 退出</button>
       </div>
 
       <div class="crosshair">+</div>
+      <div class="hud-interact-stack">
+        <button class="btn btn-accent hidden" data-action="inspect-basket">🧺 アイテムのかごの中身を見る</button>
+        <button class="btn btn-primary hidden" data-action="open-keypad">🔢 キーパッドを入力</button>
+      </div>
       <div class="hud-toast hidden" data-toast></div>
+
+      <div class="fp-held-hand" data-fp-hand></div>
 
       <div class="hud-bottom-left">
         <div class="joystick-base" data-joy-base>
@@ -130,6 +149,9 @@ export class GameHud {
     this.flashlightBtn = this.root.querySelector('[data-action="flashlight"]')!;
     this.useBtn = this.root.querySelector('[data-action="use"]')!;
     this.sprintBtn = this.root.querySelector('[data-action="sprint"]')!;
+    this.worldBasketBtn = this.root.querySelector('[data-action="inspect-basket"]')!;
+    this.keypadBtn = this.root.querySelector('[data-action="open-keypad"]')!;
+    this.fpHandEl = this.root.querySelector('[data-fp-hand]')!;
     this.resultOverlayEl = this.root.querySelector('[data-result-overlay]')!;
     this.joyBaseEl = this.root.querySelector('[data-joy-base]')!;
     this.joyKnobEl = this.root.querySelector('[data-joy-knob]')!;
@@ -137,8 +159,17 @@ export class GameHud {
     this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => {
       this.callbacks.onOpenBag();
     });
+    this.root.querySelector('[data-action="settings"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenSettings();
+    });
     this.root.querySelector('[data-action="exit"]')?.addEventListener('click', () => {
       this.callbacks.onExitToMenu();
+    });
+    this.worldBasketBtn.addEventListener('click', () => {
+      this.callbacks.onInspectWorldBasket();
+    });
+    this.keypadBtn.addEventListener('click', () => {
+      this.callbacks.onOpenKeypad();
     });
     this.flashlightBtn.addEventListener('click', () => {
       this.callbacks.onToggleFlashlight();
@@ -173,10 +204,36 @@ export class GameHud {
     this.callbacks.onMoveVector(0, 0);
   }
 
+  setHintMode(mode: LevelHintMode): void {
+    this.hintMode = mode;
+    if (this.lastLevelDef) {
+      this.setLevelInfo(this.lastLevelDef, this.lastStepIndex, this.lastTotalSteps);
+    }
+  }
+
   setLevelInfo(def: LevelDefinition, stepIndex: number, totalSteps: number): void {
-    this.levelTitleEl.textContent = `${def.levelNumber}: ${def.name}`;
-    this.levelRouteEl.textContent = `進行 ${stepIndex + 1} / ${totalSteps} ｜ ${def.fandomRouteHint}`;
+    this.lastLevelDef = def;
+    this.lastStepIndex = stepIndex;
+    this.lastTotalSteps = totalSteps;
+
+    if (this.hintMode === 'hidden') {
+      this.levelTitleEl.textContent = `${def.levelNumber}`;
+      this.levelRouteEl.classList.add('hidden');
+    } else if (this.hintMode === 'compact') {
+      this.levelTitleEl.textContent = `${def.levelNumber}: ${def.name}`;
+      this.levelRouteEl.classList.remove('hidden');
+      this.levelRouteEl.textContent = `進行 ${stepIndex + 1} / ${totalSteps}`;
+    } else {
+      this.levelTitleEl.textContent = `${def.levelNumber}: ${def.name}`;
+      this.levelRouteEl.classList.remove('hidden');
+      this.levelRouteEl.textContent = `進行 ${stepIndex + 1} / ${totalSteps} ｜ ${def.fandomRouteHint}`;
+    }
     this.safeBadgeEl.classList.toggle('hidden', !def.isSafeLevel);
+  }
+
+  setWorldInteractPrompts(opts: { nearBasket: boolean; nearLockedElevator: boolean }): void {
+    this.worldBasketBtn.classList.toggle('hidden', !opts.nearBasket);
+    this.keypadBtn.classList.toggle('hidden', !opts.nearLockedElevator);
   }
 
   updateStats(params: {
@@ -227,6 +284,13 @@ export class GameHud {
         </div>
       `;
       this.useBtn.disabled = false;
+      // 手にメインハンドのアイテムを持つ一人称描画！
+      this.fpHandEl.innerHTML = `
+        <div class="fp-arm">
+          <img class="fp-item-img" src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" draggable="false" />
+          <div class="fp-fist"></div>
+        </div>
+      `;
     } else {
       this.handPreviewEl.innerHTML = `
         <div class="hp-empty">🔦</div>
@@ -236,6 +300,12 @@ export class GameHud {
         </div>
       `;
       this.useBtn.disabled = true;
+      this.fpHandEl.innerHTML = `
+        <div class="fp-arm fp-arm-flashlight">
+          <div class="fp-flashlight-body"></div>
+          <div class="fp-fist"></div>
+        </div>
+      `;
     }
 
     this.quickBarEl.innerHTML = '';

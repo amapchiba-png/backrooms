@@ -418,3 +418,87 @@ export function getCoinSpriteTexture(): THREE.CanvasTexture {
   coinTextureCache.needsUpdate = true;
   return coinTextureCache;
 }
+
+let basketTextureCache: THREE.CanvasTexture | null = null;
+let keyTextureCache: THREE.CanvasTexture | null = null;
+
+export function getBasketSpriteTexture(): THREE.CanvasTexture {
+  if (basketTextureCache) return basketTextureCache;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const s = size / 64;
+
+  // Handle
+  ctx.strokeStyle = '#34d399';
+  ctx.lineWidth = 4 * s;
+  ctx.beginPath();
+  ctx.arc(32 * s, 26 * s, 14 * s, Math.PI, 0);
+  ctx.stroke();
+
+  // Basket body
+  ctx.fillStyle = '#065f46';
+  ctx.strokeStyle = '#6ee7b7';
+  ctx.lineWidth = 3 * s;
+  ctx.beginPath();
+  ctx.moveTo(10 * s, 26 * s);
+  ctx.lineTo(54 * s, 26 * s);
+  ctx.lineTo(48 * s, 54 * s);
+  ctx.lineTo(16 * s, 54 * s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Lattice lines
+  ctx.strokeStyle = 'rgba(110, 231, 183, 0.5)';
+  ctx.lineWidth = 2 * s;
+  for (let x = 22; x <= 42; x += 10) {
+    ctx.beginPath();
+    ctx.moveTo(x * s, 28 * s);
+    ctx.lineTo(x * s, 52 * s);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.moveTo(13 * s, 40 * s);
+  ctx.lineTo(51 * s, 40 * s);
+  ctx.stroke();
+
+  basketTextureCache = new THREE.CanvasTexture(canvas);
+  basketTextureCache.colorSpace = THREE.SRGBColorSpace;
+  basketTextureCache.needsUpdate = true;
+  return basketTextureCache;
+}
+
+export function getKeySpriteTexture(): THREE.CanvasTexture {
+  if (keyTextureCache) return keyTextureCache;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const s = size / 64;
+
+  ctx.strokeStyle = '#fef08a';
+  ctx.fillStyle = '#eab308';
+  ctx.lineWidth = 4 * s;
+  // Key ring
+  ctx.beginPath();
+  ctx.arc(20 * s, 32 * s, 11 * s, 0, Math.PI * 2);
+  ctx.stroke();
+  // Shaft
+  ctx.beginPath();
+  ctx.moveTo(31 * s, 32 * s);
+  ctx.lineTo(56 * s, 32 * s);
+  ctx.moveTo(46 * s, 32 * s);
+  ctx.lineTo(46 * s, 43 * s);
+  ctx.moveTo(53 * s, 32 * s);
+  ctx.lineTo(53 * s, 41 * s);
+  ctx.stroke();
+
+  keyTextureCache = new THREE.CanvasTexture(canvas);
+  keyTextureCache.colorSpace = THREE.SRGBColorSpace;
+  keyTextureCache.needsUpdate = true;
+  return keyTextureCache;
+}

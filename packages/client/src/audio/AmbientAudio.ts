@@ -1,6 +1,11 @@
 export class AmbientAudio {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private volumeScale = 0.75;
+
+  setVolume(vol: number): void {
+    this.volumeScale = Math.max(0, Math.min(1, vol));
+  }
 
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
@@ -22,7 +27,7 @@ export class AmbientAudio {
     const g = ctx.createGain();
     osc.type = type;
     osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    g.gain.setValueAtTime(gain, ctx.currentTime);
+    g.gain.setValueAtTime(Math.max(0.0001, gain * this.volumeScale), ctx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
     osc.connect(g);
     g.connect(ctx.destination);

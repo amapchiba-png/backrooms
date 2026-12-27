@@ -43,6 +43,7 @@ export class InventoryManager {
   items: InventoryItem[] = [];
   mainHand: InventoryItem | null = null;
   basket: InventoryItem[] = [];
+  basketDroppedInWorld = false;
   smallBagUnlocked = false;
   flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
   craneCredits = 10;
@@ -51,9 +52,23 @@ export class InventoryManager {
   roomId = 'default';
 
   private readonly listeners = new Set<ChangeListener>();
+  private readonly sharedBasketChannel: BroadcastChannel | null;
 
   constructor() {
     this.load();
+    this.sharedBasketChannel =
+      typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('backrooms_shared_basket') : null;
+    if (this.sharedBasketChannel) {
+      this.sharedBasketChannel.onmessage = (event) => {
+        const msg = event.data as { roomId: string; basket: InventoryItem[] };
+        if (!msg || msg.roomId !== this.roomId || !Array.isArray(msg.basket)) return;
+        this.basket = msg.basket.filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]));
+        this.save();
+        for (const listener of this.listeners) {
+          listener();
+        }
+      };
+    }
   }
 
   onChange(listener: ChangeListener): () => void {
@@ -61,11 +76,22 @@ export class InventoryManager {
     return () => this.listeners.delete(listener);
   }
 
-  private emit(): void {
+  private emit(broadcastBasket = false): void {
     this.save();
+    if (broadcastBasket && this.sharedBasketChannel) {
+      this.sharedBasketChannel.postMessage({
+        roomId: this.roomId,
+        basket: this.basket,
+      });
+    }
     for (const listener of this.listeners) {
       listener();
     }
+  }
+
+  setBasketDropped(dropped: boolean): void {
+    this.basketDroppedInWorld = dropped;
+    this.emit(true);
   }
 
   setPlayerProfile(playerName: string, roomId: string): void {
@@ -224,7 +250,7 @@ export class InventoryManager {
     }
 
     this.basket.push(item);
-    this.emit();
+    this.emit(true);
     return true;
   }
 
@@ -240,7 +266,7 @@ export class InventoryManager {
     item.y = slot.y;
     item.rotated = slot.rotated;
     this.items.push(item);
-    this.emit();
+    this.emit(true);
     return true;
   }
 
@@ -302,7 +328,7 @@ export class InventoryManager {
       this.items.push(item);
     }
 
-    this.emit();
+    this.emit(isFromBasket);
     return true;
   }
 
@@ -363,7 +389,7 @@ export class InventoryManager {
     }
 
     this.mainHand = targetItem;
-    this.emit();
+    this.emit(basketIdx !== -1);
     return true;
   }
 
@@ -406,7 +432,7 @@ export class InventoryManager {
     const basketIdx = this.basket.findIndex((i) => i.instanceId === instanceId);
     if (basketIdx !== -1) {
       const [removed] = this.basket.splice(basketIdx, 1);
-      this.emit();
+      this.emit(true);
       return removed;
     }
     return null;

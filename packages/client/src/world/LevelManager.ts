@@ -5,7 +5,12 @@ import {
   type LevelId,
 } from '@backrooms/shared';
 import * as THREE from 'three';
-import { getCoinSpriteTexture, getItemSpriteTexture } from '../inventory/ItemArt';
+import {
+  getBasketSpriteTexture,
+  getCoinSpriteTexture,
+  getItemSpriteTexture,
+  getKeySpriteTexture,
+} from '../inventory/ItemArt';
 import {
   createCeilingTexture,
   createFloorTexture,
@@ -15,12 +20,19 @@ import {
 
 export interface WorldPickup {
   id: string;
-  kind: 'item' | 'coin';
+  kind: 'item' | 'coin' | 'key';
   typeId?: ItemTypeId;
   position: THREE.Vector3;
   sprite: THREE.Sprite;
   baseY: number;
   phase: number;
+  cooldown: number;
+}
+
+export interface WorldBasketEntity {
+  position: THREE.Vector3;
+  sprite: THREE.Sprite;
+  baseY: number;
 }
 
 export interface WallNoteData {
@@ -40,11 +52,18 @@ export const CELL_SIZE = 4;
 export const WALL_HEIGHT = 3.4;
 
 const WALL_NOTES_STORAGE_KEY = 'backrooms_wall_notes_v1';
+const DARK_PHYSICS_LEVELS = new Set(['level-6', 'level-8', 'level-9', 'level-94', 'level-3000']);
 
 export class LevelManager {
   readonly root = new THREE.Group();
   readonly wallMeshes: THREE.Mesh[] = [];
   pickups: WorldPickup[] = [];
+  worldBasket: WorldBasketEntity | null = null;
+
+  // Escape the Backrooms Level 1 gimmick (Key & Elevator Keypad)
+  exitLocked = false;
+  elevatorCode = '3999';
+  hasLevelKey = false;
 
   private readonly scene: THREE.Scene;
   private currentLevel: LevelId | null = null;
@@ -54,6 +73,7 @@ export class LevelManager {
   private spawnPos = new THREE.Vector3(CELL_SIZE, 1.6, CELL_SIZE);
   private exitPos = new THREE.Vector3(CELL_SIZE * 9, 1.6, CELL_SIZE * 9);
   private exitPortalMesh: THREE.Mesh | null = null;
+  private exitLight: THREE.PointLight | null = null;
   private mountedNotes: MountedWallNote[] = [];
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
@@ -69,6 +89,10 @@ export class LevelManager {
 
   get definition(): LevelDefinition | null {
     return this.currentDef;
+  }
+
+  isDarkPhysicsLevel(): boolean {
+    return this.currentLevel ? DARK_PHYSICS_LEVELS.has(this.currentLevel) : false;
   }
 
   getSpawnPosition(): THREE.Vector3 {
@@ -87,20 +111,47 @@ export class LevelManager {
     return this.gridSize;
   }
 
+  unlockExit(): void {
+    this.exitLocked = false;
+    if (this.exitPortalMesh) {
+      const mat = this.exitPortalMesh.material as THREE.MeshStandardMaterial;
+      mat.color.setHex(0x4ade80);
+      mat.emissive.setHex(0x4ade80);
+    }
+    if (this.exitLight) {
+      this.exitLight.color.setHex(0x4ade80);
+    }
+  }
+
   load(levelId: LevelId, seedOffset = 0): void {
     this.clear();
     const def = getLevelDefinition(levelId);
     this.currentLevel = levelId;
     this.currentDef = def;
 
-    this.scene.background = new THREE.Color(def.fogColor);
-    this.scene.fog = new THREE.FogExp2(def.fogColor, def.fogDensity);
+    const isDark = DARK_PHYSICS_LEVELS.has(levelId);
 
-    const hemi = new THREE.HemisphereLight(def.lightColor, def.floorColor, def.ambientIntensity);
+    // 暗い階層（Level 6 / Level 94 等）は光の物理演算を強調し、懐中電灯なしでは壁が見えにくい
+    this.scene.background = new THREE.Color(isDark ? '#020204' : def.fogColor);
+    this.scene.fog = new THREE.FogExp2(
+      isDark ? '#020204' : def.fogColor,
+      isDark ? Math.max(def.fogDensity, 0.115) : def.fogDensity,
+    );
+
+    const ambientStrength = isDark
+      ? levelId === 'level-6'
+        ? 0.025
+        : 0.055
+      : def.ambientIntensity;
+    const hemi = new THREE.HemisphereLight(def.lightColor, def.floorColor, ambientStrength);
     this.root.add(hemi);
 
     this.gridSize = def.mazeSize % 2 === 0 ? def.mazeSize + 1 : def.mazeSize;
-    this.grid = this.generateBraidedMaze(this.gridSize, this.hashString(`${levelId}_${seedOffset}`));
+    this.grid = this.generateRoomyBackroomsMap(
+      this.gridSize,
+      this.hashString(`${levelId}_${seedOffset}`),
+      levelId,
+    );
 
     const totalSize = this.gridSize * CELL_SIZE;
 
@@ -114,13 +165,13 @@ export class LevelManager {
     const planeGeo = new THREE.PlaneGeometry(totalSize, totalSize);
     const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: def.id === 'level-37' ? 0.3 : 0.9,
-      metalness: def.id === 'level-37' ? 0.25 : 0.05,
+      roughness: def.id === 'level-37' ? 0.25 : 0.92,
+      metalness: def.id === 'level-37' ? 0.25 : 0.04,
     });
     const ceilingMat = new THREE.MeshStandardMaterial({
       map: ceilingTex,
-      roughness: 0.85,
-      metalness: 0.05,
+      roughness: 0.88,
+      metalness: 0.04,
     });
     this.disposables.push(planeGeo, floorMat, ceilingMat);
 
@@ -137,8 +188,8 @@ export class LevelManager {
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
     const wallMat = new THREE.MeshStandardMaterial({
       map: wallTex,
-      roughness: 0.85,
-      metalness: 0.05,
+      roughness: isDark ? 0.96 : 0.85,
+      metalness: 0.04,
     });
     this.disposables.push(wallGeo, wallMat);
 
@@ -170,26 +221,158 @@ export class LevelManager {
     }
     this.exitPos.set(bestCell.gx * CELL_SIZE, 1.5, bestCell.gz * CELL_SIZE);
 
-    // Exit portal
-    const doorGeo = new THREE.BoxGeometry(1.5, 2.7, 0.25);
-    const doorColor = def.isGoal ? 0x67e8f9 : 0x4ade80;
+    // Level 1 Escape-the-Backrooms style Elevator Lock + Keypad + Key!
+    if (levelId === 'level-1') {
+      this.exitLocked = true;
+      this.hasLevelKey = false;
+      this.elevatorCode = String(1000 + Math.floor(Math.random() * 8999));
+    } else {
+      this.exitLocked = false;
+      this.hasLevelKey = false;
+    }
+
+    const doorGeo = new THREE.BoxGeometry(1.6, 2.75, 0.28);
+    const doorColor = this.exitLocked ? 0xf59e0b : def.isGoal ? 0x67e8f9 : 0x4ade80;
     const doorMat = new THREE.MeshStandardMaterial({
       color: doorColor,
       emissive: doorColor,
-      emissiveIntensity: 0.9,
-      roughness: 0.2,
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
     });
     this.disposables.push(doorGeo, doorMat);
     const door = new THREE.Mesh(doorGeo, doorMat);
-    door.position.set(this.exitPos.x, 1.35, this.exitPos.z);
+    door.position.set(this.exitPos.x, 1.38, this.exitPos.z);
     this.root.add(door);
     this.exitPortalMesh = door;
 
-    const exitLight = new THREE.PointLight(doorColor, 2.5, 14);
+    const exitLight = new THREE.PointLight(doorColor, isDark ? 1.8 : 2.6, 14, 1.8);
     exitLight.position.set(this.exitPos.x, 2.2, this.exitPos.z);
     this.root.add(exitLight);
+    this.exitLight = exitLight;
 
-    // Safe level special ambient sanctuary pillars / glowing beacons
+    // Level-specific 3D architectural props & decor!
+    this.buildLevelDecorations(levelId, openCells, bestCell, def);
+
+    // Ceiling lights (disabled on dark physics levels so flashlight is truly needed!)
+    if (!isDark) {
+      const lightStep = def.isSafeLevel ? 3 : 4;
+      for (let gz = 1; gz < this.gridSize - 1; gz += lightStep) {
+        for (let gx = 1; gx < this.gridSize - 1; gx += lightStep) {
+          if (this.grid[gz][gx] === 0) {
+            const pt = new THREE.PointLight(def.lightColor, def.isSafeLevel ? 1.25 : 0.95, 14, 1.6);
+            pt.position.set(gx * CELL_SIZE, WALL_HEIGHT - 0.35, gz * CELL_SIZE);
+            this.root.add(pt);
+          }
+        }
+      }
+    }
+
+    this.spawnWorldPickups(openCells, bestCell, def);
+    this.restoreWallNotes(levelId);
+  }
+
+  private buildLevelDecorations(
+    levelId: string,
+    openCells: Array<{ gx: number; gz: number }>,
+    exitCell: { gx: number; gz: number },
+    def: LevelDefinition,
+  ): void {
+    const usable = openCells.filter(
+      (c) =>
+        Math.hypot(c.gx - 1, c.gz - 1) > 1.5 &&
+        Math.hypot(c.gx - exitCell.gx, c.gz - exitCell.gz) > 1.5,
+    );
+
+    if (levelId === 'level-4') {
+      // Level 4: Office Desks + PCs (Monitors + Keyboards!)
+      const deskMat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.7 });
+      const pcCaseMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.5 });
+      const screenMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.7,
+      });
+      const deskGeo = new THREE.BoxGeometry(1.5, 0.78, 0.75);
+      const monGeo = new THREE.BoxGeometry(0.62, 0.45, 0.38);
+      const scrGeo = new THREE.PlaneGeometry(0.5, 0.34);
+      const kbGeo = new THREE.BoxGeometry(0.55, 0.05, 0.2);
+      this.disposables.push(deskMat, pcCaseMat, screenMat, deskGeo, monGeo, scrGeo, kbGeo);
+
+      for (let i = 0; i < Math.min(8, usable.length); i++) {
+        const cell = usable[Math.floor((i * usable.length) / 8)];
+        const group = new THREE.Group();
+        const desk = new THREE.Mesh(deskGeo, deskMat);
+        desk.position.y = 0.39;
+        const monitor = new THREE.Mesh(monGeo, pcCaseMat);
+        monitor.position.set(0, 1.0, -0.12);
+        const screen = new THREE.Mesh(scrGeo, screenMat);
+        screen.position.set(0, 1.0, 0.08);
+        const keyboard = new THREE.Mesh(kbGeo, pcCaseMat);
+        keyboard.position.set(0, 0.81, 0.2);
+        group.add(desk, monitor, screen, keyboard);
+        group.position.set(cell.gx * CELL_SIZE + 0.9, 0, cell.gz * CELL_SIZE - 0.9);
+        group.rotation.y = (i % 4) * (Math.PI / 2);
+        this.root.add(group);
+      }
+      return;
+    }
+
+    if (levelId === 'level-5') {
+      // Level 5: Terror Hotel — Crimson carpets, gold-trimmed columns & warm hotel sconces
+      const carpetMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.9 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.35, metalness: 0.6 });
+      const lampMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.9,
+      });
+      const carpetGeo = new THREE.PlaneGeometry(1.9, 3.6);
+      const colGeo = new THREE.CylinderGeometry(0.18, 0.22, WALL_HEIGHT, 10);
+      const lampGeo = new THREE.SphereGeometry(0.16, 10, 10);
+      this.disposables.push(carpetMat, goldMat, lampMat, carpetGeo, colGeo, lampGeo);
+
+      for (let i = 0; i < Math.min(10, usable.length); i++) {
+        const cell = usable[Math.floor((i * usable.length) / 10)];
+        const carpet = new THREE.Mesh(carpetGeo, carpetMat);
+        carpet.rotation.x = -Math.PI / 2;
+        carpet.position.set(cell.gx * CELL_SIZE, 0.02, cell.gz * CELL_SIZE);
+        this.root.add(carpet);
+
+        if (i % 2 === 0) {
+          const col = new THREE.Mesh(colGeo, goldMat);
+          col.position.set(cell.gx * CELL_SIZE + 1.35, WALL_HEIGHT / 2, cell.gz * CELL_SIZE + 1.35);
+          const lamp = new THREE.Mesh(lampGeo, lampMat);
+          lamp.position.set(cell.gx * CELL_SIZE + 1.35, 2.35, cell.gz * CELL_SIZE + 1.1);
+          this.root.add(col, lamp);
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-1') {
+      // Level 1: Warehouse supply crates + Elevator code wall hint!
+      const crateMat = new THREE.MeshStandardMaterial({ color: 0x785a3c, roughness: 0.88 });
+      const crateGeo = new THREE.BoxGeometry(1.1, 1.1, 1.1);
+      this.disposables.push(crateMat, crateGeo);
+
+      for (let i = 0; i < Math.min(7, usable.length); i++) {
+        const cell = usable[Math.floor((i * usable.length) / 7)];
+        const crate = new THREE.Mesh(crateGeo, crateMat);
+        crate.position.set(cell.gx * CELL_SIZE + 1.1, 0.55, cell.gz * CELL_SIZE + 1.1);
+        this.root.add(crate);
+      }
+
+      // Mount a clear 4-digit Elevator Keypad code clue near spawn corridor!
+      const clueTex = createWallNoteTexture(`ELEVATOR CODE: ${this.elevatorCode}`);
+      const clueGeo = new THREE.PlaneGeometry(2.0, 0.9);
+      const clueMat = new THREE.MeshBasicMaterial({ map: clueTex, transparent: true, side: THREE.DoubleSide });
+      this.disposables.push(clueTex, clueGeo, clueMat);
+      const clueSign = new THREE.Mesh(clueGeo, clueMat);
+      clueSign.position.set(this.spawnPos.x, 1.9, this.spawnPos.z - 1.92);
+      this.root.add(clueSign);
+      return;
+    }
+
     if (def.isSafeLevel) {
       const beaconGeo = new THREE.CylinderGeometry(0.18, 0.26, 1.1, 10);
       const beaconColor = def.id === 'level-37' ? 0x38bdf8 : def.id === 'level-974' ? 0xf472b6 : 0xfef08a;
@@ -200,39 +383,85 @@ export class LevelManager {
       });
       this.disposables.push(beaconGeo, beaconMat);
 
-      for (let i = 0; i < Math.min(4, openCells.length); i++) {
-        const c = openCells[Math.floor(((i + 1) * openCells.length) / 5)];
-        if (!c || (c.gx === 1 && c.gz === 1)) continue;
+      for (let i = 0; i < Math.min(4, usable.length); i++) {
+        const c = usable[Math.floor(((i + 1) * usable.length) / 5)];
+        if (!c) continue;
         const pillar = new THREE.Mesh(beaconGeo, beaconMat);
         pillar.position.set(c.gx * CELL_SIZE, 0.55, c.gz * CELL_SIZE);
         this.root.add(pillar);
       }
     }
+  }
 
-    // Sparse ceiling lights
-    if (def.pattern !== 'void') {
-      const lightStep = def.isSafeLevel ? 3 : 4;
-      for (let gz = 1; gz < this.gridSize - 1; gz += lightStep) {
-        for (let gx = 1; gx < this.gridSize - 1; gx += lightStep) {
-          if (this.grid[gz][gx] === 0) {
-            const pt = new THREE.PointLight(def.lightColor, def.isSafeLevel ? 1.15 : 0.9, 13);
-            pt.position.set(gx * CELL_SIZE, WALL_HEIGHT - 0.35, gz * CELL_SIZE);
-            this.root.add(pt);
-          }
-        }
-      }
-    }
+  /**
+   * プレイヤーから地面へアイテムを落とす（2Dスプライトとして3D空間に出現）
+   */
+  dropItemInWorld(typeId: ItemTypeId, dropPos: THREE.Vector3): void {
+    const pos = dropPos.clone();
+    this.resolveCollision(pos, 0.45);
+    const tex = getItemSpriteTexture(typeId);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(0.95, 0.95, 1);
+    const baseY = 0.72;
+    sprite.position.set(pos.x, baseY, pos.z);
+    this.root.add(sprite);
 
-    // Spawn 2D item pickups & Crane Game Coins along corridors
-    this.spawnWorldPickups(openCells, bestCell, def);
+    this.pickups.push({
+      id: `dropped_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'item',
+      typeId,
+      position: new THREE.Vector3(pos.x, baseY, pos.z),
+      sprite,
+      baseY,
+      phase: Math.random() * 6,
+      cooldown: 1.6,
+    });
+  }
 
-    // Restore persisted wall notes
-    this.restoreWallNotes(levelId);
+  /**
+   * アイテムのかごを3D空間に設置（落とす）する
+   */
+  placeWorldBasket(dropPos: THREE.Vector3): void {
+    this.removeWorldBasket();
+    const pos = dropPos.clone();
+    this.resolveCollision(pos, 0.5);
+    const tex = getBasketSpriteTexture();
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.15, 1.15, 1);
+    const baseY = 0.78;
+    sprite.position.set(pos.x, baseY, pos.z);
+    this.root.add(sprite);
+
+    this.worldBasket = {
+      position: new THREE.Vector3(pos.x, baseY, pos.z),
+      sprite,
+      baseY,
+    };
+  }
+
+  removeWorldBasket(): void {
+    if (!this.worldBasket) return;
+    this.root.remove(this.worldBasket.sprite);
+    this.worldBasket.sprite.material.dispose();
+    this.worldBasket = null;
+  }
+
+  isNearWorldBasket(playerPos: THREE.Vector3, radius = 2.6): boolean {
+    if (!this.worldBasket) return false;
+    const dx = playerPos.x - this.worldBasket.position.x;
+    const dz = playerPos.z - this.worldBasket.position.z;
+    return dx * dx + dz * dz <= radius * radius;
   }
 
   update(dt: number, elapsed: number): void {
     for (const p of this.pickups) {
-      p.sprite.position.y = p.baseY + Math.sin(elapsed * 2.8 + p.phase) * 0.13;
+      if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
+      p.sprite.position.y = p.baseY + Math.sin(elapsed * 2.8 + p.phase) * 0.12;
+    }
+    if (this.worldBasket) {
+      this.worldBasket.sprite.position.y = this.worldBasket.baseY + Math.sin(elapsed * 2.2) * 0.08;
     }
     if (this.exitPortalMesh) {
       this.exitPortalMesh.rotation.y += dt * 0.7;
@@ -241,6 +470,7 @@ export class LevelManager {
 
   checkPickup(playerPos: THREE.Vector3, radius = 1.6): WorldPickup | null {
     for (const p of this.pickups) {
+      if (p.cooldown > 0) continue;
       const dx = playerPos.x - p.position.x;
       const dz = playerPos.z - p.position.z;
       if (dx * dx + dz * dz <= radius * radius) {
@@ -258,7 +488,7 @@ export class LevelManager {
     p.sprite.material.dispose();
   }
 
-  isNearExit(playerPos: THREE.Vector3, radius = 1.85): boolean {
+  isNearExit(playerPos: THREE.Vector3, radius = 1.95): boolean {
     const dx = playerPos.x - this.exitPos.x;
     const dz = playerPos.z - this.exitPos.z;
     return dx * dx + dz * dz <= radius * radius;
@@ -346,18 +576,13 @@ export class LevelManager {
     return candidates.slice(0, count);
   }
 
-  /**
-   * ペンで目の前の壁に文を書き残す
-   */
   addWallNoteAtRay(camera: THREE.PerspectiveCamera, text: string): boolean {
     if (!this.currentLevel) return false;
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
     raycaster.far = 5.5;
     const hits = raycaster.intersectObjects(this.wallMeshes, false);
-    if (hits.length === 0) {
-      return false;
-    }
+    if (hits.length === 0) return false;
 
     const hit = hits[0];
     const normal = hit.face ? hit.face.normal.clone() : new THREE.Vector3(0, 0, 1);
@@ -376,13 +601,9 @@ export class LevelManager {
     return true;
   }
 
-  /**
-   * 消しゴムで目の前の壁に書かれた文字を消す
-   */
   eraseWallNoteAtRay(camera: THREE.PerspectiveCamera): string | null {
     if (this.mountedNotes.length === 0) return null;
 
-    // 1. Try direct raycast hit on wall note meshes
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
     raycaster.far = 6.5;
@@ -393,7 +614,6 @@ export class LevelManager {
     if (hits.length > 0) {
       target = this.mountedNotes.find((n) => n.mesh === hits[0].object) ?? null;
     } else {
-      // 2. Fallback: nearest wall note within 4.5m roughly in front of camera
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
       let bestDist = 4.5;
       for (const n of this.mountedNotes) {
@@ -491,9 +711,30 @@ export class LevelManager {
       [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
     }
 
-    const itemCount = Math.min(6 + (def.bonusPickups ?? 0), filtered.length);
     let cursor = 0;
 
+    // Level 1: Spawn the Golden Elevator Key!
+    if (def.id === 'level-1' && filtered.length > 0) {
+      const keyCell = filtered[cursor++];
+      const keyTex = getKeySpriteTexture();
+      const mat = new THREE.SpriteMaterial({ map: keyTex, transparent: true });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.95, 0.95, 1);
+      const baseY = 0.85;
+      sprite.position.set(keyCell.gx * CELL_SIZE, baseY, keyCell.gz * CELL_SIZE);
+      this.root.add(sprite);
+      this.pickups.push({
+        id: `level1_key_${Date.now().toString(36)}`,
+        kind: 'key',
+        position: new THREE.Vector3(keyCell.gx * CELL_SIZE, baseY, keyCell.gz * CELL_SIZE),
+        sprite,
+        baseY,
+        phase: 0.5,
+        cooldown: 0,
+      });
+    }
+
+    const itemCount = Math.min(6 + (def.bonusPickups ?? 0), filtered.length - cursor);
     for (let i = 0; i < itemCount && cursor < filtered.length; i++, cursor++) {
       const cell = filtered[cursor];
       const typeId = pool[i % pool.length];
@@ -513,10 +754,10 @@ export class LevelManager {
         sprite,
         baseY,
         phase: i * 1.1,
+        cooldown: 0,
       });
     }
 
-    // 道中にクレーンゲームのコインを落としておく
     const coinCount = Math.min(3 + (def.bonusCoins ?? 0), filtered.length - cursor);
     const coinTex = getCoinSpriteTexture();
     for (let i = 0; i < coinCount && cursor < filtered.length; i++, cursor++) {
@@ -535,11 +776,15 @@ export class LevelManager {
         sprite,
         baseY,
         phase: i * 1.6,
+        cooldown: 0,
       });
     }
   }
 
-  private generateBraidedMaze(size: number, seed: number): number[][] {
+  /**
+   * 完全な迷路ではなく、レベルに応じた部屋・ホール・広場を混ぜた Backrooms 空間を生成
+   */
+  private generateRoomyBackroomsMap(size: number, seed: number, levelId: string): number[][] {
     let s = seed || 1337;
     const rand = (): number => {
       s = (s * 1664525 + 1013904223) >>> 0;
@@ -577,9 +822,27 @@ export class LevelManager {
       }
     }
 
+    // Carve open rooms/halls so it's not a pure 1-tile maze!
+    const roomCount =
+      levelId === 'level-4' || levelId === 'level-5' || levelId === 'level-37' || levelId === 'level-1'
+        ? 5
+        : 3;
+    for (let r = 0; r < roomCount; r++) {
+      const rx = 2 + Math.floor(rand() * (size - 5));
+      const rz = 2 + Math.floor(rand() * (size - 5));
+      const rw = 2 + Math.floor(rand() * 2);
+      const rh = 2 + Math.floor(rand() * 2);
+      for (let z = rz; z < Math.min(size - 1, rz + rh); z++) {
+        for (let x = rx; x < Math.min(size - 1, rx + rw); x++) {
+          grid[z][x] = 0;
+        }
+      }
+    }
+
+    // Additional open braiding
     for (let z = 1; z < size - 1; z++) {
       for (let x = 1; x < size - 1; x++) {
-        if (grid[z][x] === 1 && rand() < 0.22) {
+        if (grid[z][x] === 1 && rand() < 0.24) {
           const horiz = grid[z][x - 1] === 0 && grid[z][x + 1] === 0;
           const vert = grid[z - 1][x] === 0 && grid[z + 1][x] === 0;
           if (horiz || vert) {
@@ -608,10 +871,12 @@ export class LevelManager {
     for (const p of this.pickups) {
       p.sprite.material.dispose();
     }
+    this.removeWorldBasket();
     this.pickups = [];
     this.wallMeshes.length = 0;
     this.mountedNotes = [];
     this.exitPortalMesh = null;
+    this.exitLight = null;
 
     for (const d of this.disposables) {
       d.dispose();

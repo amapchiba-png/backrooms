@@ -6,6 +6,7 @@ import {
 } from '@backrooms/shared';
 import * as THREE from 'three';
 import { AmbientAudio } from '../audio/AmbientAudio';
+import { MusicPlaylist } from '../audio/MusicPlaylist';
 import { EnemyManager } from '../entities/EnemyManager';
 import { InventoryManager, type InventoryItem } from '../inventory/InventoryManager';
 import { NetworkClient } from '../network/NetworkClient';
@@ -14,9 +15,16 @@ import { RemotePlayerManager } from '../player/RemotePlayerManager';
 import { BagModal } from '../ui/BagModal';
 import { CraneGameModal } from '../ui/CraneGameModal';
 import { GameHud } from '../ui/GameHud';
-import { TransceiverModal, WallPenModal } from '../ui/HelperModals';
+import {
+  KeypadModal,
+  TransceiverModal,
+  WallPenModal,
+  WorldBasketModal,
+} from '../ui/HelperModals';
 import { MainMenu } from '../ui/MainMenu';
+import { SettingsModal } from '../ui/SettingsModal';
 import { LevelManager } from '../world/LevelManager';
+import { SettingsManager } from './SettingsManager';
 import { Time } from './Time';
 
 type AppMode = 'menu' | 'playing' | 'ended';
@@ -29,6 +37,8 @@ export class GameApp {
   readonly enemies: EnemyManager;
   readonly remotePlayers: RemotePlayerManager;
   readonly inventory: InventoryManager;
+  readonly settings: SettingsManager;
+  readonly playlist: MusicPlaylist;
   readonly player: PlayerController;
   readonly audio: AmbientAudio;
   readonly network: NetworkClient;
@@ -50,8 +60,11 @@ export class GameApp {
   private readonly hud: GameHud;
   private readonly bagModal: BagModal;
   private readonly craneModal: CraneGameModal;
+  private readonly settingsModal: SettingsModal;
   private readonly transceiverModal: TransceiverModal;
   private readonly penModal: WallPenModal;
+  private readonly keypadModal: KeypadModal;
+  private readonly worldBasketModal: WorldBasketModal;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -73,6 +86,8 @@ export class GameApp {
     this.enemies = new EnemyManager(this.scene);
     this.remotePlayers = new RemotePlayerManager(this.scene);
     this.inventory = new InventoryManager();
+    this.settings = new SettingsManager();
+    this.playlist = new MusicPlaylist();
     this.player = new PlayerController(this.camera, this.scene, this.renderer.domElement);
     this.audio = new AmbientAudio();
     this.network = new NetworkClient();
@@ -81,6 +96,7 @@ export class GameApp {
       onStartGame: (difficulty) => this.startRun(difficulty),
       onOpenBag: () => this.openBag(),
       onOpenCrane: () => this.openCrane(),
+      onOpenSettings: () => this.openSettings(),
       onProfileChange: (playerName, roomId) => {
         this.remotePlayers.setContext(roomId, this.levels.levelId ?? 'level-0');
         if (this.network.isConnected) {
@@ -91,6 +107,7 @@ export class GameApp {
 
     this.hud = new GameHud(this.inventory, {
       onOpenBag: () => this.openBag(),
+      onOpenSettings: () => this.openSettings(),
       onExitToMenu: () => this.exitToMenuMidRun(),
       onToggleFlashlight: () => this.handleToggleFlashlight(),
       onUseMainHand: () => {
@@ -99,6 +116,8 @@ export class GameApp {
         }
       },
       onSelectHandItem: (instanceId) => this.handleSelectHandItem(instanceId),
+      onInspectWorldBasket: () => this.openWorldBasket(),
+      onOpenKeypad: () => this.openLevel1Keypad(),
       onMoveVector: (x, y) => this.player.setTouchMove(x, y),
       onLookDelta: (dx, dy) => this.player.addLookDelta(dx, dy),
       onSprintChange: (sprinting) => this.player.setTouchSprint(sprinting),
@@ -106,6 +125,8 @@ export class GameApp {
 
     this.bagModal = new BagModal(this.inventory, {
       onUseItem: (item) => this.useItem(item),
+      onDropItemToWorld: (item) => this.dropItemFromPlayer(item),
+      onDropBasketToWorld: () => this.dropBasketFromPlayer(),
       onClose: () => {
         if (this.mode === 'playing') {
           this.player.setActive(true);
@@ -115,6 +136,12 @@ export class GameApp {
 
     this.craneModal = new CraneGameModal(this.inventory, () => {
       this.mainMenu.show();
+    });
+
+    this.settingsModal = new SettingsModal(this.settings, this.playlist, () => {
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
     });
 
     this.transceiverModal = new TransceiverModal({
@@ -140,18 +167,53 @@ export class GameApp {
       }
     });
 
+    this.keypadModal = new KeypadModal(() => {
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
+    });
+
+    this.worldBasketModal = new WorldBasketModal(this.inventory, {
+      onPickupBasket: () => {
+        this.levels.removeWorldBasket();
+        this.inventory.setBasketDropped(false);
+        this.audio.playPickup();
+        this.hud.showToast('🧺 アイテムのかごを回収しました（カバン整理に復活）', 2400);
+      },
+      onClose: () => {
+        if (this.mode === 'playing') {
+          this.player.setActive(true);
+        }
+      },
+    });
+
     this.container.appendChild(this.hud.root);
     this.container.appendChild(this.mainMenu.root);
     this.container.appendChild(this.bagModal.root);
     this.container.appendChild(this.craneModal.root);
+    this.container.appendChild(this.settingsModal.root);
     this.container.appendChild(this.transceiverModal.root);
     this.container.appendChild(this.penModal.root);
+    this.container.appendChild(this.keypadModal.root);
+    this.container.appendChild(this.worldBasketModal.root);
+
+    // Apply initial settings and listen for changes
+    const applySettings = () => {
+      const s = this.settings.current;
+      this.hud.setHintMode(s.hintMode);
+      this.audio.setVolume(s.masterVolume * s.sfxVolume);
+      this.playlist.setEffectiveVolume(s.masterVolume * s.bgmVolume);
+    };
+    applySettings();
+    this.settings.onChange(applySettings);
 
     this.levels.load('level-0', 0);
     this.remotePlayers.setContext(this.inventory.roomId, 'level-0');
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
+    // プレイ画面で3D空間のアイテムのかごを直接クリック/タップしても中身を見れるようにする
+    window.addEventListener('click', this.handleWorldClick);
 
     this.network.onOpen(() => {
       this.mainMenu.setOnlineStatus(`🌐 サーバー接続済 (${this.inventory.roomId})`);
@@ -201,6 +263,7 @@ export class GameApp {
     this.player.dispose();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('click', this.handleWorldClick);
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
@@ -211,6 +274,7 @@ export class GameApp {
     this.mode = 'playing';
     this.levelTransitionLock = false;
     this.lastIsChased = false;
+    this.inventory.setBasketDropped(false);
 
     this.mainMenu.hide();
     this.hud.show();
@@ -219,8 +283,8 @@ export class GameApp {
     this.player.setActive(true);
 
     this.hud.showToast(
-      `難易度「${this.activeDifficulty.label}」開始！Level 3999 を目指して緑の出口を探そう`,
-      3800,
+      `難易度「${this.activeDifficulty.label}」開始！Level 3999 を目指して出口を探そう`,
+      3600,
     );
   }
 
@@ -229,10 +293,10 @@ export class GameApp {
     this.levels.load(levelId, this.currentStepIndex + 1);
     const def = this.levels.definition!;
 
+    this.inventory.setBasketDropped(false);
     this.player.resetForLevel(this.levels.getSpawnPosition());
     this.remotePlayers.setContext(this.inventory.roomId, levelId);
 
-    // 安全階層（isSafeLevel）やゴール階層では難易度に関係なく敵を消す！
     const enemyCount =
       def.isGoal || def.isSafeLevel
         ? 0
@@ -244,10 +308,18 @@ export class GameApp {
 
     if (def.isSafeLevel && def.safeFeatureNote) {
       this.hud.showToast(`🛡 ${def.safeFeatureNote}`, 4200);
+    } else if (levelId === 'level-1') {
+      this.hud.showToast(
+        '🔑 Level 1: 出口エレベーターは施錠中！壁の4桁コードか倉庫の鍵を見つけよう！',
+        4500,
+      );
+    } else if (this.levels.isDarkPhysicsLevel()) {
+      this.hud.showToast('🌑 暗闇の階層！懐中電灯（空手＋Fキー/ライト）で壁を照らそう！', 3800);
     }
   }
 
   private exitToMenuMidRun(): void {
+    this.inventory.setBasketDropped(false);
     this.inventory.save();
     this.mode = 'menu';
     this.player.setActive(false);
@@ -268,6 +340,58 @@ export class GameApp {
   private openCrane(): void {
     this.mainMenu.hide();
     this.craneModal.open();
+  }
+
+  private openSettings(): void {
+    if (this.mode === 'playing') {
+      this.player.setActive(false);
+    }
+    this.settingsModal.open();
+  }
+
+  private openWorldBasket(): void {
+    if (this.mode !== 'playing' || !this.levels.worldBasket) return;
+    this.player.setActive(false);
+    this.worldBasketModal.open();
+  }
+
+  private openLevel1Keypad(): void {
+    if (this.mode !== 'playing' || !this.levels.exitLocked) return;
+    this.player.setActive(false);
+    this.keypadModal.open(this.levels.elevatorCode, () => {
+      this.levels.unlockExit();
+      this.audio.playLevelClear();
+      this.hud.showToast('🔓 パスコード認証成功！エレベーターが開いた！', 3200);
+    });
+  }
+
+  private getForwardDropPosition(distance = 1.65): THREE.Vector3 {
+    const forward = new THREE.Vector3(-Math.sin(this.player.yaw), 0, -Math.cos(this.player.yaw));
+    return this.player.position.clone().addScaledVector(forward, distance);
+  }
+
+  private dropItemFromPlayer(item: InventoryItem): void {
+    if (this.mode !== 'playing') {
+      this.hud.showToast('⚠ 地面に落とすのは探索中のみ可能です（消去は「捨てる」を使用）', 2600);
+      return;
+    }
+    const def = ITEM_DEFINITIONS[item.typeId];
+    this.inventory.removeItem(item.instanceId);
+    this.levels.dropItemInWorld(item.typeId, this.getForwardDropPosition(1.7));
+    this.audio.playUseItem();
+    this.hud.showToast(`⬇ 「${def.name}」を足元に落としました！`, 2200);
+  }
+
+  private dropBasketFromPlayer(): void {
+    if (this.mode !== 'playing') {
+      this.hud.showToast('⚠ アイテムのかごを落とすのは探索中のみ可能です！', 2400);
+      return;
+    }
+    this.levels.placeWorldBasket(this.getForwardDropPosition(1.8));
+    this.inventory.setBasketDropped(true);
+    this.bagModal.close();
+    this.audio.playUseItem();
+    this.hud.showToast('🧺 アイテムのかごを設置しました！近づいて触れると中身を見れます。', 3200);
   }
 
   private handleToggleFlashlight(): void {
@@ -315,7 +439,7 @@ export class GameApp {
       });
       this.inventory.removeItem(item.instanceId);
       this.audio.playUseItem();
-      this.notify(
+      this.hud.showToast(
         `${def.name}を使用！ 正気度+${eff.sanity ?? 0} / スタミナ+${eff.stamina ?? 0} / 速度UP!`,
       );
       return;
@@ -325,19 +449,19 @@ export class GameApp {
       this.inventory.rechargeFlashlight();
       this.inventory.removeItem(item.instanceId);
       this.audio.playUseItem();
-      this.notify('🔋 電池を使用！懐中電灯が満タン（1時間分）になりました！');
+      this.hud.showToast('🔋 電池を使用！懐中電灯が満タン（1時間分）になりました！');
       return;
     }
 
     if (eff.unlockSmallBag) {
       if (this.inventory.smallBagUnlocked) {
-        this.notify('小さいカバン（15×15）はすでに解放済みです！');
+        this.hud.showToast('小さいカバン（15×15）はすでに解放済みです！');
         return;
       }
       this.inventory.unlockSmallBag();
       this.inventory.removeItem(item.instanceId);
       this.audio.playLevelClear();
-      this.notify('🎒 小さいカバン（15×15）が解放されました！メインカバンと区切って使えます。');
+      this.hud.showToast('🎒 小さいカバン（15×15）が解放されました！');
       return;
     }
 
@@ -345,7 +469,7 @@ export class GameApp {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      this.notify('🩷 ウーパールーパーをメインハンドにセット中！敵に捕まっても1回死亡を免れます。');
+      this.hud.showToast('🩷 ウーパールーパーをメインハンドにセット中！敵に捕まっても1回助かります。');
       return;
     }
 
@@ -353,9 +477,7 @@ export class GameApp {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      if (this.bagModal.opened) {
-        this.bagModal.close();
-      }
+      if (this.bagModal.opened) this.bagModal.close();
       this.player.setActive(false);
       this.transceiverModal.open(eff.commsMode);
       return;
@@ -363,15 +485,13 @@ export class GameApp {
 
     if (eff.wallPen) {
       if (this.mode !== 'playing') {
-        this.notify('🖊️ ペンは3D空間の探索中に壁に向かって使用できます！');
+        this.hud.showToast('🖊️ ペンは3D空間の探索中に壁に向かって使用できます！');
         return;
       }
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      if (this.bagModal.opened) {
-        this.bagModal.close();
-      }
+      if (this.bagModal.opened) this.bagModal.close();
       this.player.setActive(false);
       this.penModal.open((text) => {
         const placed = this.levels.addWallNoteAtRay(this.camera, text);
@@ -385,18 +505,15 @@ export class GameApp {
       return;
     }
 
-    // 消しゴム：壁に書かれた文字を消す
     if (eff.wallEraser) {
       if (this.mode !== 'playing') {
-        this.notify('🧽 消しゴムは3D空間の探索中に壁の文字に向かって使用できます！');
+        this.hud.showToast('🧽 消しゴムは3D空間の探索中に壁の文字に向かって使用できます！');
         return;
       }
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      if (this.bagModal.opened) {
-        this.bagModal.close();
-      }
+      if (this.bagModal.opened) this.bagModal.close();
       const erasedText = this.levels.eraseWallNoteAtRay(this.camera);
       if (erasedText !== null) {
         this.audio.playUseItem();
@@ -407,9 +524,24 @@ export class GameApp {
     }
   }
 
-  private notify(message: string): void {
-    this.hud.showToast(message, 2800);
-  }
+  private readonly handleWorldClick = (e: MouseEvent): void => {
+    if (this.mode !== 'playing' || !this.levels.worldBasket) return;
+    const target = e.target as HTMLElement | null;
+    if (target && target.closest('button, input, .modal-card, .joystick-base')) return;
+
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(ndc, this.camera);
+    raycaster.far = 5.5;
+    const hits = raycaster.intersectObject(this.levels.worldBasket.sprite, false);
+    if (hits.length > 0) {
+      this.openWorldBasket();
+    }
+  };
 
   private readonly loop = (now: number): void => {
     const dt = this.time.tick(now);
@@ -438,7 +570,6 @@ export class GameApp {
     const def = this.levels.definition;
     if (!def) return;
 
-    // Update wandering enemies first so we know if player is being chased (infinite stamina!)
     const { caughtBy, nearestDist, isChasing } = this.enemies.update(
       dt,
       this.elapsed,
@@ -458,7 +589,6 @@ export class GameApp {
     }
     this.lastIsChased = isChasing;
 
-    // Online remote players sync (BroadcastChannel + optional WebSocket)
     const onlinePeers = this.remotePlayers.update(
       dt,
       this.inventory.playerName,
@@ -480,7 +610,7 @@ export class GameApp {
       });
     }
 
-    // Check 2D pickups (items & crane coins)
+    // Check pickups (items, coins, Level 1 key)
     const pickup = this.levels.checkPickup(this.player.position);
     if (pickup) {
       if (pickup.kind === 'coin') {
@@ -491,6 +621,12 @@ export class GameApp {
           `🪙 クレーンコインを拾った！（所持コイン: ${this.inventory.craneCredits}枚）`,
           2200,
         );
+      } else if (pickup.kind === 'key') {
+        this.levels.removePickup(pickup.id);
+        this.levels.hasLevelKey = true;
+        this.levels.unlockExit();
+        this.audio.playLevelClear();
+        this.hud.showToast('🔑 エレベーターの鍵を拾った！Level 1 の出口が開錠された！', 3400);
       } else if (pickup.typeId) {
         const added = this.inventory.addItem(pickup.typeId);
         if (added) {
@@ -520,28 +656,38 @@ export class GameApp {
       }
     }
 
-    // Check Exit Portal
-    if (!this.levelTransitionLock && this.levels.isNearExit(this.player.position)) {
-      this.levelTransitionLock = true;
-      this.audio.playLevelClear();
+    const nearBasket = this.levels.isNearWorldBasket(this.player.position);
+    const nearExit = this.levels.isNearExit(this.player.position);
+    this.hud.setWorldInteractPrompts({
+      nearBasket,
+      nearLockedElevator: nearExit && this.levels.exitLocked,
+    });
 
-      if (def.isGoal || this.currentStepIndex >= this.activeDifficulty.route.length - 1) {
-        this.triggerVictory();
-        return;
-      }
+    if (!this.levelTransitionLock && nearExit) {
+      if (this.levels.exitLocked) {
+        // Locked Level 1 elevator — prompt keypad
+      } else {
+        this.levelTransitionLock = true;
+        this.audio.playLevelClear();
 
-      this.currentStepIndex += 1;
-      this.loadCurrentRouteLevel();
-      const nextDef = this.levels.definition!;
-      if (!nextDef.isSafeLevel) {
-        this.hud.showToast(
-          `🚪 ${nextDef.levelNumber}「${nextDef.name}」へ到達！ (${this.currentStepIndex + 1}/${this.activeDifficulty.route.length})`,
-          3200,
-        );
+        if (def.isGoal || this.currentStepIndex >= this.activeDifficulty.route.length - 1) {
+          this.triggerVictory();
+          return;
+        }
+
+        this.currentStepIndex += 1;
+        this.loadCurrentRouteLevel();
+        const nextDef = this.levels.definition!;
+        if (!nextDef.isSafeLevel && nextDef.id !== 'level-1') {
+          this.hud.showToast(
+            `🚪 ${nextDef.levelNumber}「${nextDef.name}」へ到達！ (${this.currentStepIndex + 1}/${this.activeDifficulty.route.length})`,
+            3200,
+          );
+        }
+        window.setTimeout(() => {
+          this.levelTransitionLock = false;
+        }, 900);
       }
-      window.setTimeout(() => {
-        this.levelTransitionLock = false;
-      }, 900);
     }
 
     this.hud.updateStats({
@@ -558,6 +704,7 @@ export class GameApp {
   private triggerGameOver(): void {
     this.mode = 'ended';
     this.player.setActive(false);
+    this.inventory.setBasketDropped(false);
     this.inventory.save();
     this.hud.showResultScreen({
       victory: false,
@@ -571,6 +718,7 @@ export class GameApp {
   private triggerVictory(): void {
     this.mode = 'ended';
     this.player.setActive(false);
+    this.inventory.setBasketDropped(false);
     this.inventory.addCraneCredits(5);
     this.inventory.markDifficultyCleared(this.activeDifficulty.id);
     this.hud.showResultScreen({

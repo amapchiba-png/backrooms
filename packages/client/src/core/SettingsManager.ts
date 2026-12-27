@@ -1,0 +1,83 @@
+export type LevelHintMode = 'full' | 'compact' | 'hidden';
+
+export interface GameSettings {
+  iconScale: number; // 0.75 to 1.4
+  hintMode: LevelHintMode;
+  masterVolume: number; // 0 to 1
+  bgmVolume: number; // 0 to 1
+  sfxVolume: number; // 0 to 1
+}
+
+const SETTINGS_STORAGE_KEY = 'backrooms_settings_v1';
+
+const DEFAULT_SETTINGS: GameSettings = {
+  iconScale: 1.0,
+  hintMode: 'full',
+  masterVolume: 0.8,
+  bgmVolume: 0.55,
+  sfxVolume: 0.75,
+};
+
+type SettingsListener = (settings: GameSettings) => void;
+
+export class SettingsManager {
+  private settings: GameSettings = { ...DEFAULT_SETTINGS };
+  private readonly listeners = new Set<SettingsListener>();
+
+  constructor() {
+    this.load();
+    this.applyCssVars();
+  }
+
+  get current(): GameSettings {
+    return { ...this.settings };
+  }
+
+  onChange(listener: SettingsListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  update(patch: Partial<GameSettings>): void {
+    this.settings = {
+      ...this.settings,
+      ...patch,
+    };
+    this.settings.iconScale = Math.max(0.75, Math.min(1.4, this.settings.iconScale));
+    this.settings.masterVolume = Math.max(0, Math.min(1, this.settings.masterVolume));
+    this.settings.bgmVolume = Math.max(0, Math.min(1, this.settings.bgmVolume));
+    this.settings.sfxVolume = Math.max(0, Math.min(1, this.settings.sfxVolume));
+
+    this.applyCssVars();
+    this.save();
+    for (const listener of this.listeners) {
+      listener(this.current);
+    }
+  }
+
+  private applyCssVars(): void {
+    document.documentElement.style.setProperty('--icon-scale', String(this.settings.iconScale));
+  }
+
+  private save(): void {
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.settings));
+    } catch {
+      // Ignore
+    }
+  }
+
+  private load(): void {
+    try {
+      const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<GameSettings>;
+      this.settings = {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+      };
+    } catch {
+      this.settings = { ...DEFAULT_SETTINGS };
+    }
+  }
+}

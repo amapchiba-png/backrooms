@@ -41,7 +41,8 @@ export class PlayerController {
     this.camera = camera;
     this.domElement = domElement;
 
-    this.flashlight = new THREE.SpotLight(0xfff8e7, 0, 26, Math.PI / 4.8, 0.45, 1.1);
+    // 物理減衰ベースの懐中電灯（暗い階層で壁をリアルに照らし出す）
+    this.flashlight = new THREE.SpotLight(0xfff7e2, 0, 32, Math.PI / 4.2, 0.42, 1.45);
     this.flashlightTarget = new THREE.Object3D();
     scene.add(this.flashlight);
     scene.add(this.flashlightTarget);
@@ -175,7 +176,7 @@ export class PlayerController {
       }
     }
 
-    this.flashlight.intensity = this.flashlightOn ? 3.8 : 0;
+    this.flashlight.intensity = this.flashlightOn ? (levels.isDarkPhysicsLevel() ? 24 : 9.5) : 0;
 
     if (!this.active) {
       this.syncCamera();
