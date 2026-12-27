@@ -12,6 +12,7 @@ export interface WanderingEnemy {
   speed: number;
   state: 'wander' | 'chase';
   phase: number;
+  slowTimer: number;
   eyeMaterial: THREE.MeshBasicMaterial;
   wings?: [THREE.Mesh, THREE.Mesh];
 }
@@ -81,6 +82,7 @@ export class EnemyManager {
         speed: baseSpeed * styleSpeedFactor * (0.94 + Math.random() * 0.14),
         state: 'wander',
         phase: idx * 1.7,
+        slowTimer: 0,
         eyeMaterial,
         wings,
       };
@@ -126,7 +128,13 @@ export class EnemyManager {
         isChasing = true;
       }
 
-      const moveSpeed = enemy.state === 'chase' ? enemy.speed * 1.18 : enemy.speed * 0.72;
+      if (enemy.slowTimer > 0) {
+        enemy.slowTimer = Math.max(0, enemy.slowTimer - dt);
+      }
+
+      const slowFactor = enemy.slowTimer > 0 ? 0.35 : 1.0;
+      const moveSpeed =
+        (enemy.state === 'chase' ? enemy.speed * 1.18 : enemy.speed * 0.72) * slowFactor;
       const toTargetX = enemy.targetWorld.x - enemy.position.x;
       const toTargetZ = enemy.targetWorld.z - enemy.position.z;
       const distToTarget = Math.hypot(toTargetX, toTargetZ);
@@ -191,6 +199,44 @@ export class EnemyManager {
       enemy.eyeMaterial.color.setHex(0xffe066);
       this.pickNextWanderTarget(enemy, levels);
     }
+  }
+
+  /**
+   * ライオンのぬいぐるみ：近くの敵を攻撃して速度を下げる
+   */
+  slowNearestEnemy(playerPos: THREE.Vector3, maxRange = 11, duration = 15): boolean {
+    let target: WanderingEnemy | null = null;
+    let bestDist = maxRange;
+    for (const enemy of this.enemies) {
+      const d = Math.hypot(playerPos.x - enemy.position.x, playerPos.z - enemy.position.z);
+      if (d < bestDist) {
+        bestDist = d;
+        target = enemy;
+      }
+    }
+    if (!target) return false;
+    target.slowTimer = duration;
+    target.eyeMaterial.color.setHex(0x38bdf8);
+    return true;
+  }
+
+  /**
+   * ワニのぬいぐるみ：近くの敵を捕食（消去）する！
+   */
+  devourNearestEnemy(playerPos: THREE.Vector3, maxRange = 9): boolean {
+    let targetIdx = -1;
+    let bestDist = maxRange;
+    this.enemies.forEach((enemy, idx) => {
+      const d = Math.hypot(playerPos.x - enemy.position.x, playerPos.z - enemy.position.z);
+      if (d < bestDist) {
+        bestDist = d;
+        targetIdx = idx;
+      }
+    });
+    if (targetIdx === -1) return false;
+    const [eaten] = this.enemies.splice(targetIdx, 1);
+    this.root.remove(eaten.mesh);
+    return true;
   }
 
   private pickNextWanderTarget(enemy: WanderingEnemy, levels: LevelManager): void {

@@ -34,6 +34,7 @@ export interface SerializedInventoryState {
   smallBagCount?: number;
   headphonesOwned: boolean;
   flashlightSeconds: number;
+  plushChargeSeconds?: Record<string, number>;
   craneCredits: number;
   bestClearedDifficulty: string | null;
   playerName: string;
@@ -53,6 +54,8 @@ export class InventoryManager {
   smallBagCount = 0; // 0 〜 3 個まで解放可能
   headphonesOwned = false;
   flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
+  /** モーター内蔵ぬいぐるみ（イルカ30分/ライオン20分/ワニ15分）の残り稼働秒数 */
+  plushChargeSeconds: Record<string, number> = {};
   craneCredits = 10;
   bestClearedDifficulty: string | null = null;
   playerName = 'Wanderer';
@@ -627,6 +630,77 @@ export class InventoryManager {
     this.flashlightSeconds = Math.max(0, this.flashlightSeconds - dtSeconds);
   }
 
+  countItemType(typeId: ItemTypeId): number {
+    return this.getItemsOfType(typeId).length;
+  }
+
+  getPlushChargeSeconds(typeId: ItemTypeId): number {
+    return this.plushChargeSeconds[typeId] ?? 0;
+  }
+
+  /**
+   * 電池を消費してモーター内蔵ぬいぐるみ（イルカ2個/30分・ライオン3個/20分・ワニ4個/15分）を起動する
+   */
+  chargePlushWithBatteries(typeId: ItemTypeId): { ok: boolean; reason?: string } {
+    const def = ITEM_DEFINITIONS[typeId];
+    const req = def.batteriesRequired ?? 0;
+    const duration = def.motorDurationSeconds ?? 0;
+    if (req <= 0 || duration <= 0) return { ok: true };
+
+    const ownedBatteries = this.countItemType('battery');
+    if (ownedBatteries < req) {
+      return {
+        ok: false,
+        reason: `🔋 ${def.name}のモーター起動には電池が${req}個必要です（現在${ownedBatteries}個）`,
+      };
+    }
+
+    this.removeMultipleOfType('battery', req);
+    this.plushChargeSeconds[typeId] = duration;
+    this.emit();
+    return { ok: true };
+  }
+
+  consumePlushCharge(typeId: ItemTypeId, dtSeconds: number): void {
+    const cur = this.plushChargeSeconds[typeId] ?? 0;
+    if (cur <= 0) return;
+    this.plushChargeSeconds[typeId] = Math.max(0, cur - dtSeconds);
+  }
+
+  /**
+   * 裁縫セット（布＋針）でぬいぐるみをクラフトする
+   */
+  craftPlushWithSewing(targetPlushId: ItemTypeId): { ok: boolean; reason?: string } {
+    const def = ITEM_DEFINITIONS[targetPlushId];
+    const clothNeeded = def.clothCost ?? 2;
+    if (this.countItemType('needle') < 1) {
+      return { ok: false, reason: '🪡 針が1本必要です！' };
+    }
+    if (this.countItemType('cloth') < clothNeeded) {
+      return {
+        ok: false,
+        reason: `🧵 ${def.name}を作るには布が${clothNeeded}枚必要です（現在${this.countItemType('cloth')}枚）`,
+      };
+    }
+    const created = this.addItem(targetPlushId);
+    if (!created) {
+      return { ok: false, reason: '⚠ カバンがいっぱいでぬいぐるみを作れません！' };
+    }
+    this.removeMultipleOfType('cloth', clothNeeded);
+    return { ok: true };
+  }
+
+  hasTurtleInMainHand(): boolean {
+    return this.mainHand?.typeId === 'turtle_plush';
+  }
+
+  consumeMainHandPlush(): boolean {
+    if (!this.mainHand) return false;
+    this.mainHand = null;
+    this.emit();
+    return true;
+  }
+
   hasAxolotlInMainHand(): boolean {
     return this.mainHand?.typeId === 'axolotl_plush';
   }
@@ -669,6 +743,7 @@ export class InventoryManager {
         smallBagCount: this.smallBagCount,
         headphonesOwned: this.headphonesOwned,
         flashlightSeconds: this.flashlightSeconds,
+        plushChargeSeconds: this.plushChargeSeconds,
         craneCredits: this.craneCredits,
         bestClearedDifficulty: this.bestClearedDifficulty,
         playerName: this.playerName,
@@ -717,6 +792,9 @@ export class InventoryManager {
         this.headphonesOwned = Boolean(data.headphonesOwned);
         if (typeof data.flashlightSeconds === 'number' && Number.isFinite(data.flashlightSeconds)) {
           this.flashlightSeconds = Math.max(0, Math.min(FLASHLIGHT_MAX_SECONDS, data.flashlightSeconds));
+        }
+        if (data.plushChargeSeconds && typeof data.plushChargeSeconds === 'object') {
+          this.plushChargeSeconds = { ...data.plushChargeSeconds };
         }
         if (typeof data.craneCredits === 'number' && Number.isFinite(data.craneCredits)) {
           this.craneCredits = Math.max(0, Math.floor(data.craneCredits));

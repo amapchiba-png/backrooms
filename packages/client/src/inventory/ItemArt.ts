@@ -184,64 +184,480 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
     }
 
     case 'axolotl_plush': {
-      // Cute pink Axolotl plushie!
-      // External gills (frills)
-      ctx.strokeStyle = '#db2777';
-      ctx.lineWidth = 4 * s;
-      const leftGills = [
-        [17, 22, 8, 17],
-        [15, 29, 6, 29],
-        [17, 36, 9, 40],
+      // Extra-kawaii chibi pink Axolotl plushie with sparkling eyes & heart tummy!
+      ctx.strokeStyle = '#f43f5e';
+      ctx.lineWidth = 4.2 * s;
+      const gills = [
+        [16, 20, 7, 14],
+        [14, 27, 5, 26],
+        [16, 34, 8, 38],
+        [48, 20, 57, 14],
+        [50, 27, 59, 26],
+        [48, 34, 56, 38],
       ];
-      const rightGills = [
-        [47, 22, 56, 17],
-        [49, 29, 58, 29],
-        [47, 36, 55, 40],
-      ];
-      for (const [x1, y1, x2, y2] of [...leftGills, ...rightGills]) {
+      for (const [x1, y1, x2, y2] of gills) {
         ctx.beginPath();
         ctx.moveTo(x1 * s, y1 * s);
         ctx.lineTo(x2 * s, y2 * s);
         ctx.stroke();
       }
-      // Body
-      ctx.fillStyle = '#fbcfe8';
-      ctx.strokeStyle = '#9d174d';
-      ctx.lineWidth = 2.5 * s;
+      // Round plush body
+      ctx.fillStyle = '#fce7f3';
+      ctx.strokeStyle = '#be185d';
+      ctx.lineWidth = 2.4 * s;
       ctx.beginPath();
-      ctx.ellipse(32 * s, 44 * s, 13 * s, 11 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(32 * s, 45 * s, 14 * s, 12 * s, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Head
+      // Little stubby paws
+      ctx.fillStyle = '#fbcfe8';
+      ctx.beginPath();
+      ctx.ellipse(21 * s, 47 * s, 4.5 * s, 3.5 * s, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(43 * s, 47 * s, 4.5 * s, 3.5 * s, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Heart belly patch
       ctx.fillStyle = '#f9a8d4';
       ctx.beginPath();
-      ctx.ellipse(32 * s, 28 * s, 16 * s, 13 * s, 0, 0, Math.PI * 2);
+      ctx.arc(32 * s, 46 * s, 6 * s, 0, Math.PI * 2);
+      ctx.fill();
+      // Big chibi head
+      ctx.fillStyle = '#fbcfe8';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 27 * s, 17 * s, 14 * s, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Eyes
-      ctx.fillStyle = '#1f2937';
+      // Big sparkling kawaii eyes
+      for (const ex of [24.5, 39.5]) {
+        ctx.fillStyle = '#1e1b4b';
+        ctx.beginPath();
+        ctx.arc(ex * s, 26.5 * s, 3.4 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc((ex - 1.1) * s, 25.3 * s, 1.3 * s, 0, Math.PI * 2);
+        ctx.arc((ex + 1.0) * s, 27.6 * s, 0.7 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Rosy cheeks
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.42)';
       ctx.beginPath();
-      ctx.arc(25 * s, 27 * s, 2.5 * s, 0, Math.PI * 2);
-      ctx.arc(39 * s, 27 * s, 2.5 * s, 0, Math.PI * 2);
+      ctx.ellipse(19.5 * s, 31 * s, 3.6 * s, 2.2 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(44.5 * s, 31 * s, 3.6 * s, 2.2 * s, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Eye sparkle
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(24.2 * s, 26.2 * s, 0.9 * s, 0, Math.PI * 2);
-      ctx.arc(38.2 * s, 26.2 * s, 0.9 * s, 0, Math.PI * 2);
-      ctx.fill();
-      // Smile
+      // Cute "w" smile
       ctx.strokeStyle = '#9d174d';
       ctx.lineWidth = 2 * s;
       ctx.beginPath();
-      ctx.arc(32 * s, 30 * s, 5 * s, 0.2 * Math.PI, 0.8 * Math.PI);
+      ctx.arc(29.5 * s, 30.5 * s, 2.5 * s, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.arc(34.5 * s, 30.5 * s, 2.5 * s, 0.1 * Math.PI, 0.9 * Math.PI);
+      ctx.stroke();
+      break;
+    }
+
+    case 'dog_plush': {
+      // Fluffy kawaii Shiba/Puppy plushie with floppy ears & red ribbon!
+      ctx.fillStyle = '#f59e0b';
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 2.4 * s;
+      // Floppy ears
+      ctx.beginPath();
+      ctx.ellipse(14 * s, 25 * s, 6 * s, 11 * s, 0.35, 0, Math.PI * 2);
+      ctx.ellipse(50 * s, 25 * s, 6 * s, 11 * s, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Round plush body
+      ctx.fillStyle = '#fcd34d';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 46 * s, 13 * s, 11 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cream belly
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 47 * s, 8 * s, 7 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Big head
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 26 * s, 16 * s, 14 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cream muzzle
+      ctx.fillStyle = '#fffbeb';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 31 * s, 9 * s, 6.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Sparkling eyes
+      for (const ex of [25, 39]) {
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.arc(ex * s, 24.5 * s, 3.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc((ex - 1) * s, 23.4 * s, 1.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Cute nose & happy mouth
+      ctx.fillStyle = '#451a03';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 29 * s, 2.8 * s, 2 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.arc(32 * s, 33.5 * s, 2.4 * s, 0, Math.PI);
+      ctx.fill();
+      // Red collar ribbon
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(23 * s, 38 * s, 18 * s, 4 * s);
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(32 * s, 41 * s, 2.8 * s, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'cat_plush': {
+      // Adorable pastel kitty plushie with pointy ears, whiskers & pink blush!
+      ctx.fillStyle = '#fdf2f8';
+      ctx.strokeStyle = '#831843';
+      ctx.lineWidth = 2.4 * s;
+      // Pointy cat ears
+      ctx.beginPath();
+      ctx.moveTo(16 * s, 22 * s);
+      ctx.lineTo(14 * s, 8 * s);
+      ctx.lineTo(27 * s, 15 * s);
+      ctx.closePath();
+      ctx.moveTo(48 * s, 22 * s);
+      ctx.lineTo(50 * s, 8 * s);
+      ctx.lineTo(37 * s, 15 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Pink inner ears
+      ctx.fillStyle = '#f9a8d4';
+      ctx.beginPath();
+      ctx.moveTo(17.5 * s, 19 * s);
+      ctx.lineTo(16.5 * s, 11.5 * s);
+      ctx.lineTo(24 * s, 16 * s);
+      ctx.closePath();
+      ctx.moveTo(46.5 * s, 19 * s);
+      ctx.lineTo(47.5 * s, 11.5 * s);
+      ctx.lineTo(40 * s, 16 * s);
+      ctx.closePath();
+      ctx.fill();
+      // Body
+      ctx.fillStyle = '#fce7f3';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 46 * s, 12.5 * s, 10.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Head
+      ctx.fillStyle = '#fff1f2';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 27 * s, 16.5 * s, 13.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Eyes
+      for (const ex of [24.5, 39.5]) {
+        ctx.fillStyle = '#312e81';
+        ctx.beginPath();
+        ctx.arc(ex * s, 26.5 * s, 3.3 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc((ex - 1) * s, 25.3 * s, 1.3 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Rosy cheeks + cat ":3" mouth + whiskers
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(19 * s, 30.5 * s, 3 * s, 2 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(45 * s, 30.5 * s, 3 * s, 2 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#9d174d';
+      ctx.lineWidth = 1.8 * s;
+      ctx.beginPath();
+      ctx.arc(29.8 * s, 31 * s, 2.2 * s, 0, Math.PI);
+      ctx.arc(34.2 * s, 31 * s, 2.2 * s, 0, Math.PI);
+      ctx.stroke();
+      break;
+    }
+
+    case 'turtle_plush': {
+      // Chibi round pastel green turtle plushie with shiny shell!
+      ctx.fillStyle = '#86efac';
+      ctx.strokeStyle = '#14532d';
+      ctx.lineWidth = 2.4 * s;
+      // Cute stubby flippers
+      ctx.beginPath();
+      ctx.ellipse(14 * s, 43 * s, 6 * s, 4 * s, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(50 * s, 43 * s, 6 * s, 4 * s, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Dome shell
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc(32 * s, 42 * s, 16 * s, Math.PI, 0);
+      ctx.lineTo(48 * s, 48 * s);
+      ctx.lineTo(16 * s, 48 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Shell spots
+      ctx.fillStyle = '#bbf7d0';
+      ctx.beginPath();
+      ctx.arc(26 * s, 36 * s, 3.5 * s, 0, Math.PI * 2);
+      ctx.arc(38 * s, 36 * s, 3.5 * s, 0, Math.PI * 2);
+      ctx.arc(32 * s, 31 * s, 3 * s, 0, Math.PI * 2);
+      ctx.fill();
+      // Cute round head
+      ctx.fillStyle = '#86efac';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 24 * s, 13 * s, 11 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Sparkling eyes & smile
+      for (const ex of [26.5, 37.5]) {
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.arc(ex * s, 23 * s, 2.9 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc((ex - 0.9) * s, 22 * s, 1.1 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(22 * s, 26.5 * s, 2.6 * s, 1.7 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(42 * s, 26.5 * s, 2.6 * s, 1.7 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'dolphin_plush': {
+      // Cute sky-blue chibi dolphin plushie with little star badge!
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#0c4a6e';
+      ctx.lineWidth = 2.4 * s;
+      // Fins
+      ctx.beginPath();
+      ctx.ellipse(14 * s, 38 * s, 7 * s, 4 * s, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(50 * s, 38 * s, 7 * s, 4 * s, 0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Dorsal fin
+      ctx.beginPath();
+      ctx.moveTo(28 * s, 14 * s);
+      ctx.quadraticCurveTo(35 * s, 4 * s, 39 * s, 15 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Chubby round dolphin body
+      ctx.fillStyle = '#7dd3fc';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 34 * s, 17 * s, 19 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Soft white belly
+      ctx.fillStyle = '#f0f9ff';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 41 * s, 11 * s, 10 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Sparkling eyes & rosy cheeks
+      for (const ex of [24.5, 39.5]) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(ex * s, 28 * s, 3.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc((ex - 1) * s, 27 * s, 1.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(19.5 * s, 32 * s, 3 * s, 1.9 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(44.5 * s, 32 * s, 3 * s, 1.9 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Happy smile
+      ctx.strokeStyle = '#0369a1';
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.arc(32 * s, 32 * s, 4.5 * s, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      break;
+    }
+
+    case 'lion_plush': {
+      // Fluffy sunflower-mane chibi lion plushie!
+      ctx.fillStyle = '#ea580c';
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 2.2 * s;
+      // Scalloped fluffy mane petals
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc((32 + Math.cos(a) * 15) * s, (27 + Math.sin(a) * 14) * s, 6.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Body
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 47 * s, 12 * s, 10 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Face
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 27 * s, 13.5 * s, 12.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Eyes
+      for (const ex of [26, 38]) {
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.arc(ex * s, 26 * s, 3 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc((ex - 0.9) * s, 25 * s, 1.1 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Cute triangle nose & cheeks
+      ctx.fillStyle = '#9a3412';
+      ctx.beginPath();
+      ctx.moveTo(29.5 * s, 29.5 * s);
+      ctx.lineTo(34.5 * s, 29.5 * s);
+      ctx.lineTo(32 * s, 32.5 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(22 * s, 30.5 * s, 2.8 * s, 1.8 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(42 * s, 30.5 * s, 2.8 * s, 1.8 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'crocodile_plush': {
+      // Chibi adorable mint-green crocodile plushie with tiny white teeth!
+      ctx.fillStyle = '#22c55e';
+      ctx.strokeStyle = '#14532d';
+      ctx.lineWidth = 2.4 * s;
+      // Round plush body
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 45 * s, 14 * s, 11 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cream striped belly
+      ctx.fillStyle = '#dcfce7';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 46 * s, 8.5 * s, 7.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Big cute croc head
+      ctx.fillStyle = '#4ade80';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 26 * s, 18 * s, 13 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cute eye bumps
+      for (const ex of [24, 40]) {
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.arc(ex * s, 17 * s, 5 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#1f2937';
+        ctx.beginPath();
+        ctx.arc(ex * s, 18 * s, 2.9 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc((ex - 0.9) * s, 17 * s, 1.1 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Cute tiny zigzag teeth smile
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(22 * s, 31 * s);
+      ctx.lineTo(25 * s, 35 * s);
+      ctx.lineTo(28 * s, 31 * s);
+      ctx.lineTo(32 * s, 35 * s);
+      ctx.lineTo(36 * s, 31 * s);
+      ctx.lineTo(39 * s, 35 * s);
+      ctx.lineTo(42 * s, 31 * s);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
       // Blush
-      ctx.fillStyle = 'rgba(244,63,94,0.35)';
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.45)';
       ctx.beginPath();
-      ctx.ellipse(21 * s, 31 * s, 3 * s, 1.8 * s, 0, 0, Math.PI * 2);
-      ctx.ellipse(43 * s, 31 * s, 3 * s, 1.8 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(18 * s, 28 * s, 3 * s, 1.8 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(46 * s, 28 * s, 3 * s, 1.8 * s, 0, 0, Math.PI * 2);
       ctx.fill();
+      break;
+    }
+
+    case 'cloth': {
+      // Folded pastel pink/cream fluffy fabric
+      ctx.fillStyle = '#fbcfe8';
+      ctx.strokeStyle = '#9d174d';
+      ctx.lineWidth = 2.4 * s;
+      ctx.beginPath();
+      ctx.roundRect(12 * s, 16 * s, 40 * s, 32 * s, 7 * s);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 2 * s;
+      ctx.setLineDash([4 * s, 3 * s]);
+      ctx.strokeRect(17 * s, 21 * s, 30 * s, 22 * s);
+      ctx.setLineDash([]);
+      break;
+    }
+
+    case 'needle': {
+      // Shiny silver sewing needle + pink thread
+      ctx.strokeStyle = '#f472b6';
+      ctx.lineWidth = 2.5 * s;
+      ctx.beginPath();
+      ctx.moveTo(42 * s, 18 * s);
+      ctx.bezierCurveTo(56 * s, 26 * s, 42 * s, 48 * s, 54 * s, 54 * s);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 3.5 * s;
+      ctx.beginPath();
+      ctx.moveTo(14 * s, 52 * s);
+      ctx.lineTo(46 * s, 12 * s);
+      ctx.stroke();
+      break;
+    }
+
+    case 'sewing_kit': {
+      // Cute pink sewing box with spool & pincushion
+      ctx.fillStyle = '#db2777';
+      ctx.strokeStyle = '#500724';
+      ctx.lineWidth = 2.4 * s;
+      ctx.beginPath();
+      ctx.roundRect(10 * s, 18 * s, 44 * s, 34 * s, 7 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Lid handle
+      ctx.beginPath();
+      ctx.arc(32 * s, 18 * s, 8 * s, Math.PI, 0);
+      ctx.stroke();
+      // White heart emblem + spool
+      ctx.fillStyle = '#fce7f3';
+      ctx.beginPath();
+      ctx.arc(24 * s, 35 * s, 7 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(36 * s, 27 * s, 10 * s, 16 * s);
+      ctx.strokeRect(36 * s, 27 * s, 10 * s, 16 * s);
       break;
     }
 

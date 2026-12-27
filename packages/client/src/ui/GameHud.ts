@@ -10,6 +10,7 @@ import { getItemIconDataUrl } from '../inventory/ItemArt';
 
 export interface GameHudCallbacks {
   onOpenBag: () => void;
+  onOpenQuickBasket: () => void;
   onOpenShop: () => void;
   onOpenSettings: () => void;
   onExitToMenu: () => void;
@@ -37,6 +38,7 @@ export class GameHud {
   private readonly sanityBarEl: HTMLDivElement;
   private readonly staminaBarEl: HTMLDivElement;
   private readonly speedBadgeEl: HTMLSpanElement;
+  private readonly juiceBadgeEl: HTMLSpanElement;
   private readonly chaseBadgeEl: HTMLSpanElement;
   private readonly exhaustedBadgeEl: HTMLSpanElement;
   private readonly safeBadgeEl: HTMLSpanElement;
@@ -116,6 +118,7 @@ export class GameHud {
           <span class="hud-badge online-hud-badge" data-online-badge>👤 Wanderer</span>
           <span class="hud-badge safe-badge hidden" data-safe-badge>🛡 安全階層</span>
           <span class="hud-badge chase-badge hidden" data-chase-badge>🔥 逃走中：スタミナ無限</span>
+          <span class="hud-badge juice-badge hidden" data-juice-badge>🍊 ジュース効果（スタミナ減らない）</span>
           <span class="hud-badge exhausted-badge hidden" data-exhausted-badge>😮‍💨 息切れ中（満タンまで歩き）</span>
           <span class="hud-badge speed-badge hidden" data-speed-badge>⚡ 速度UP</span>
         </div>
@@ -123,6 +126,7 @@ export class GameHud {
 
       <div class="hud-top-right">
         <button class="btn btn-accent hud-btn" data-action="bag">🎒 カバン</button>
+        <button class="btn btn-secondary hud-btn" data-action="quick-basket">🧺 かご</button>
         <button class="btn btn-secondary hud-btn" data-action="shop">🏪 売店</button>
         <button class="btn btn-secondary hud-btn" data-action="settings">⚙️</button>
         <button class="btn btn-secondary hud-btn" data-action="exit">🚪 退出</button>
@@ -169,6 +173,7 @@ export class GameHud {
     this.sanityBarEl = this.root.querySelector('[data-sanity-bar]')!;
     this.staminaBarEl = this.root.querySelector('[data-stamina-bar]')!;
     this.speedBadgeEl = this.root.querySelector('[data-speed-badge]')!;
+    this.juiceBadgeEl = this.root.querySelector('[data-juice-badge]')!;
     this.chaseBadgeEl = this.root.querySelector('[data-chase-badge]')!;
     this.exhaustedBadgeEl = this.root.querySelector('[data-exhausted-badge]')!;
     this.safeBadgeEl = this.root.querySelector('[data-safe-badge]')!;
@@ -193,6 +198,9 @@ export class GameHud {
 
     this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => {
       this.callbacks.onOpenBag();
+    });
+    this.root.querySelector('[data-action="quick-basket"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenQuickBasket();
     });
     this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => {
       this.callbacks.onOpenShop();
@@ -286,6 +294,7 @@ export class GameHud {
     sanity: number;
     stamina: number;
     speedBoostTimer: number;
+    juiceEffectTimer: number;
     flashlightOn: boolean;
     nearestEnemyDist: number;
     isChased: boolean;
@@ -294,10 +303,20 @@ export class GameHud {
   }): void {
     this.sanityBarEl.style.width = `${Math.max(0, Math.min(100, params.sanity))}%`;
     this.staminaBarEl.style.width = `${Math.max(0, Math.min(100, params.stamina))}%`;
-    this.staminaBarEl.classList.toggle('stamina-infinite', params.isChased);
-    this.staminaBarEl.classList.toggle('stamina-exhausted', params.staminaExhausted && !params.isChased);
+    this.staminaBarEl.classList.toggle('stamina-infinite', params.isChased || params.juiceEffectTimer > 0);
+    this.staminaBarEl.classList.toggle(
+      'stamina-exhausted',
+      params.staminaExhausted && !params.isChased && params.juiceEffectTimer <= 0,
+    );
     this.chaseBadgeEl.classList.toggle('hidden', !params.isChased);
-    this.exhaustedBadgeEl.classList.toggle('hidden', !params.staminaExhausted || params.isChased);
+    this.juiceBadgeEl.classList.toggle('hidden', params.juiceEffectTimer <= 0);
+    if (params.juiceEffectTimer > 0) {
+      this.juiceBadgeEl.textContent = `🍊 ジュース効果 (${Math.ceil(params.juiceEffectTimer)}s・スタミナ不減)`;
+    }
+    this.exhaustedBadgeEl.classList.toggle(
+      'hidden',
+      !params.staminaExhausted || params.isChased || params.juiceEffectTimer > 0,
+    );
 
     this.onlineBadgeEl.textContent = `👤 ${this.inventory.playerName} ｜ 🌐 ${this.inventory.roomId} (${params.onlinePeers + 1}人)`;
 

@@ -13,6 +13,7 @@ import { NetworkClient } from '../network/NetworkClient';
 import { PlayerController } from '../player/PlayerController';
 import { RemotePlayerManager } from '../player/RemotePlayerManager';
 import { BagModal } from '../ui/BagModal';
+import { BasketQuickModal } from '../ui/BasketQuickModal';
 import { CraneGameModal } from '../ui/CraneGameModal';
 import { GameHud } from '../ui/GameHud';
 import {
@@ -25,6 +26,7 @@ import {
 import { HeadphoneModal } from '../ui/HeadphoneModal';
 import { MainMenu } from '../ui/MainMenu';
 import { SettingsModal } from '../ui/SettingsModal';
+import { SewingModal } from '../ui/SewingModal';
 import { ShopModal } from '../ui/ShopModal';
 import { LevelManager } from '../world/LevelManager';
 import { SettingsManager } from './SettingsManager';
@@ -62,8 +64,10 @@ export class GameApp {
   private readonly mainMenu: MainMenu;
   private readonly hud: GameHud;
   private readonly bagModal: BagModal;
+  private readonly basketQuickModal: BasketQuickModal;
   private readonly craneModal: CraneGameModal;
   private readonly shopModal: ShopModal;
+  private readonly sewingModal: SewingModal;
   private readonly headphoneModal: HeadphoneModal;
   private readonly settingsModal: SettingsModal;
   private readonly transceiverModal: TransceiverModal;
@@ -114,6 +118,7 @@ export class GameApp {
 
     this.hud = new GameHud(this.inventory, {
       onOpenBag: () => this.openBag(),
+      onOpenQuickBasket: () => this.openQuickBasket(),
       onOpenShop: () => this.openShop(),
       onOpenSettings: () => this.openSettings(),
       onExitToMenu: () => this.exitToMenuMidRun(),
@@ -155,11 +160,26 @@ export class GameApp {
       },
     });
 
+    this.basketQuickModal = new BasketQuickModal(this.inventory, {
+      onDropBasketToWorld: () => this.dropBasketFromPlayer(),
+      onClose: () => {
+        if (this.mode === 'playing') {
+          this.player.setActive(true);
+        }
+      },
+    });
+
     this.craneModal = new CraneGameModal(this.inventory, () => {
       this.mainMenu.show();
     });
 
     this.shopModal = new ShopModal(this.inventory, () => {
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
+    });
+
+    this.sewingModal = new SewingModal(this.inventory, () => {
       if (this.mode === 'playing') {
         this.player.setActive(true);
       }
@@ -231,8 +251,10 @@ export class GameApp {
     this.container.appendChild(this.hud.root);
     this.container.appendChild(this.mainMenu.root);
     this.container.appendChild(this.bagModal.root);
+    this.container.appendChild(this.basketQuickModal.root);
     this.container.appendChild(this.craneModal.root);
     this.container.appendChild(this.shopModal.root);
+    this.container.appendChild(this.sewingModal.root);
     this.container.appendChild(this.headphoneModal.root);
     this.container.appendChild(this.settingsModal.root);
     this.container.appendChild(this.transceiverModal.root);
@@ -379,6 +401,17 @@ export class GameApp {
       this.player.setActive(false);
     }
     this.bagModal.open();
+  }
+
+  private openQuickBasket(): void {
+    if (this.inventory.basketDroppedInWorld) {
+      this.hud.showToast('🧺 アイテムのかごは地面に設置中です！近づいて回収してください。', 2400);
+      return;
+    }
+    if (this.mode === 'playing') {
+      this.player.setActive(false);
+    }
+    this.basketQuickModal.open();
   }
 
   private openCrane(): void {
@@ -554,11 +587,14 @@ export class GameApp {
         stamina: eff.stamina,
         speedBoost: eff.speedBoost,
         speedDuration: eff.speedDuration,
+        isJuice: eff.isJuice,
       });
       this.inventory.removeItem(item.instanceId);
       this.audio.playUseItem();
       this.hud.showToast(
-        `${def.name}を使用！ 正気度+${eff.sanity ?? 0} / スタミナ+${eff.stamina ?? 0} / 速度UP!`,
+        eff.isJuice
+          ? '🍊 ジュースを使用！効果中はスタミナが減らず、回復中でもジュース速度で走れます！'
+          : `${def.name}を使用！ 正気度+${eff.sanity ?? 0} / スタミナ+${eff.stamina ?? 0} / 速度UP!`,
       );
       return;
     }
@@ -589,6 +625,111 @@ export class GameApp {
         this.inventory.equipToMainHand(item.instanceId);
       }
       this.hud.showToast('🩷 ウーパールーパーをメインハンドにセット中！敵に捕まっても1回助かります。');
+      return;
+    }
+
+    if (eff.dogStaminaPlush) {
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      this.player.stamina = 100;
+      this.player.staminaExhausted = false;
+      this.audio.playUseItem();
+      this.hud.showToast('🐶 犬のぬいぐるみの癒やし！スタミナ全回復＆持っている間スタミナ回復UP！');
+      return;
+    }
+
+    if (eff.catSpeedPlush) {
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      this.hud.showToast('🐱 猫のぬいぐるみを装備中！移動速度UP（スタミナ消費が増えます）');
+      return;
+    }
+
+    if (eff.turtleSaveChance) {
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      this.hud.showToast('🐢 亀のぬいぐるみを装備中！捕まった時 40% の確率で死亡を免れます（1回消費）');
+      return;
+    }
+
+    if (eff.dolphinSwimPlush) {
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      const rem = this.inventory.getPlushChargeSeconds('dolphin_plush');
+      if (rem <= 0) {
+        const res = this.inventory.chargePlushWithBatteries('dolphin_plush');
+        if (!res.ok) {
+          this.hud.showToast(res.reason ?? '電池が足りません', 3000);
+          return;
+        }
+        this.audio.playLevelClear();
+        this.hud.showToast('🐬 電池2個でイルカのモーター起動！30分間、水中でも高速移動できます！', 3400);
+      } else {
+        this.hud.showToast(`🐬 イルカモーター稼働中（残り約${Math.ceil(rem / 60)}分）！水中高速移動！`);
+      }
+      return;
+    }
+
+    if (eff.lionAttackPlush) {
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      let rem = this.inventory.getPlushChargeSeconds('lion_plush');
+      if (rem <= 0) {
+        const res = this.inventory.chargePlushWithBatteries('lion_plush');
+        if (!res.ok) {
+          this.hud.showToast(res.reason ?? '電池が足りません', 3000);
+          return;
+        }
+        rem = this.inventory.getPlushChargeSeconds('lion_plush');
+        this.hud.showToast('🦁 電池3個でライオン起動（20分使用可能）！');
+      }
+      if (this.mode === 'playing') {
+        const hit = this.enemies.slowNearestEnemy(this.player.position, 11, 15);
+        if (hit) {
+          this.audio.playDanger();
+          this.hud.showToast(`🦁 ライオンが敵を攻撃！15秒間 敵の速度を下げた！（残り${Math.ceil(rem / 60)}分）`, 3000);
+        } else {
+          this.hud.showToast('🦁 近くに攻撃できる敵がいません（11m以内で使用）');
+        }
+      }
+      return;
+    }
+
+    if (eff.crocodileDevourPlush) {
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      let rem = this.inventory.getPlushChargeSeconds('crocodile_plush');
+      if (rem <= 0) {
+        const res = this.inventory.chargePlushWithBatteries('crocodile_plush');
+        if (!res.ok) {
+          this.hud.showToast(res.reason ?? '電池が足りません', 3000);
+          return;
+        }
+        rem = this.inventory.getPlushChargeSeconds('crocodile_plush');
+        this.hud.showToast('🐊 電池4個でワニ起動（15分使用可能）！');
+      }
+      if (this.mode === 'playing') {
+        const eaten = this.enemies.devourNearestEnemy(this.player.position, 9);
+        if (eaten) {
+          this.audio.playAxolotlRescue();
+          this.hud.showToast(`🐊 ワニが敵を丸ごと捕食した！！（残り${Math.ceil(rem / 60)}分）`, 3400);
+        } else {
+          this.hud.showToast('🐊 近くに捕食できる敵がいません（9m以内で使用）');
+        }
+      }
+      return;
+    }
+
+    if (eff.sewingCraft) {
+      if (this.bagModal.opened) this.bagModal.close();
+      if (this.mode === 'playing') this.player.setActive(false);
+      this.sewingModal.open();
       return;
     }
 
@@ -768,6 +909,19 @@ export class GameApp {
           '🩷 ウーパールーパーのぬいぐるみが身代わりになった！死亡を免れた！',
           4000,
         );
+      } else if (this.inventory.hasTurtleInMainHand()) {
+        // 亀のぬいぐるみ：40%の確率で死亡を免れる（一度使うとなくなる）
+        this.inventory.consumeMainHandPlush();
+        if (Math.random() < 0.4) {
+          this.enemies.repelEnemy(caughtBy, this.levels);
+          this.player.invincibleTimer = 4.5;
+          this.audio.playAxolotlRescue();
+          this.hud.showToast('🐢 亀のぬいぐるみが甲羅で守ってくれた（40%成功）！死亡を免れた！', 4000);
+        } else {
+          this.audio.playDanger();
+          this.triggerGameOver();
+          return;
+        }
       } else {
         this.audio.playDanger();
         this.triggerGameOver();
@@ -813,6 +967,7 @@ export class GameApp {
       sanity: this.player.sanity,
       stamina: this.player.stamina,
       speedBoostTimer: this.player.speedBoostTimer,
+      juiceEffectTimer: this.player.juiceEffectTimer,
       flashlightOn: this.player.flashlightOn,
       nearestEnemyDist: nearestDist,
       isChased: isChasing,

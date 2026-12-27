@@ -16,10 +16,20 @@ type ClawPhase = 'idle' | 'dropping' | 'closing' | 'rising' | 'returning' | 'rel
 
 const CRANE_PRIZE_POOL: ItemTypeId[] = [
   'axolotl_plush',
+  'dog_plush',
+  'cat_plush',
+  'turtle_plush',
+  'dolphin_plush',
+  'lion_plush',
+  'crocodile_plush',
+  'sewing_kit',
+  'cloth',
+  'needle',
   'transceiver',
   'group_transceiver',
   'pen',
   'eraser',
+  'paper',
   'small_bag',
   'almond_water',
   'battery',
@@ -162,15 +172,15 @@ export class CraneGameModal {
     // Always guarantee at least 1 of each special helper prize
     const guaranteed: ItemTypeId[] = [
       'axolotl_plush',
+      'dog_plush',
+      'cat_plush',
+      'turtle_plush',
+      'dolphin_plush',
+      'lion_plush',
+      'crocodile_plush',
+      'sewing_kit',
       'transceiver',
-      'group_transceiver',
       'pen',
-      'eraser',
-      'small_bag',
-      'almond_water',
-      'battery',
-      'juice',
-      'energy_bar',
     ];
 
     guaranteed.forEach((typeId, idx) => {

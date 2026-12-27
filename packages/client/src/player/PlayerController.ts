@@ -11,6 +11,7 @@ export class PlayerController {
   stamina = 100;
   speedBoost = 0;
   speedBoostTimer = 0;
+  juiceEffectTimer = 0;
   invincibleTimer = 0;
 
   flashlightOn = false;
@@ -86,6 +87,7 @@ export class PlayerController {
     this.stamina = 100;
     this.speedBoost = 0;
     this.speedBoostTimer = 0;
+    this.juiceEffectTimer = 0;
     this.invincibleTimer = 2.0;
     this.flashlightOn = false;
     this.chasedInfiniteStamina = false;
@@ -132,16 +134,23 @@ export class PlayerController {
     stamina?: number;
     speedBoost?: number;
     speedDuration?: number;
+    isJuice?: boolean;
   }): void {
     if (opts.sanity) {
       this.sanity = Math.min(100, this.sanity + opts.sanity);
     }
     if (opts.stamina) {
       this.stamina = Math.min(100, this.stamina + opts.stamina);
+      if (this.stamina >= 100) {
+        this.staminaExhausted = false;
+      }
     }
     if (opts.speedBoost && opts.speedDuration) {
       this.speedBoost = Math.max(this.speedBoost, opts.speedBoost);
       this.speedBoostTimer = Math.max(this.speedBoostTimer, opts.speedDuration);
+    }
+    if (opts.isJuice) {
+      this.juiceEffectTimer = Math.max(this.juiceEffectTimer, opts.speedDuration ?? 22);
     }
   }
 
@@ -163,6 +172,19 @@ export class PlayerController {
       if (this.speedBoostTimer <= 0) {
         this.speedBoost = 0;
       }
+    }
+    if (this.juiceEffectTimer > 0) {
+      this.juiceEffectTimer = Math.max(0, this.juiceEffectTimer - dt);
+    }
+
+    // モーター内蔵ぬいぐるみ稼働中はタイマー消費
+    const heldType = inventory.mainHand?.typeId ?? null;
+    if (heldType === 'dolphin_plush' && inventory.getPlushChargeSeconds('dolphin_plush') > 0 && this.active) {
+      inventory.consumePlushCharge('dolphin_plush', dt);
+    } else if (heldType === 'lion_plush' && inventory.getPlushChargeSeconds('lion_plush') > 0 && this.active) {
+      inventory.consumePlushCharge('lion_plush', dt);
+    } else if (heldType === 'crocodile_plush' && inventory.getPlushChargeSeconds('crocodile_plush') > 0 && this.active) {
+      inventory.consumePlushCharge('crocodile_plush', dt);
     }
 
     if (inventory.mainHand !== null || inventory.flashlightSeconds <= 0) {
@@ -204,22 +226,36 @@ export class PlayerController {
     const wantsSprint =
       (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint) && len > 0.1;
 
-    // 敵に襲われている時はスタミナ無限！
-    // それ以外でスタミナが切れたら、マックス(100)になるまで歩きになる！
+    const juiceActive = this.juiceEffectTimer > 0;
+    const holdingDog = heldType === 'dog_plush';
+    const holdingCat = heldType === 'cat_plush';
+    const staminaDrainRate = holdingCat ? 29 : holdingDog ? 12 : 18;
+    const staminaRegenRate = holdingDog ? 26 : 13;
+
+    // 1. 敵に襲われている時はスタミナ無限
+    // 2. ジュース効果中はスタミナが減らない＆回復中でもジュースの速さを出せる！
+    // 3. スタミナが切れたら満タン(100)になるまで歩きになる
     if (isChasedByEnemy) {
       this.stamina = 100;
       this.staminaExhausted = false;
       this.sprinting = wantsSprint;
+    } else if (juiceActive) {
+      // ジュース効果中：スタミナは減らず、息切れ回復中でもジュース速度で走れる
+      this.sprinting = wantsSprint;
+      if (this.staminaExhausted) {
+        this.stamina = Math.min(100, this.stamina + staminaRegenRate * dt);
+        if (this.stamina >= 100) this.staminaExhausted = false;
+      }
     } else if (this.staminaExhausted) {
       this.sprinting = false;
-      this.stamina = Math.min(100, this.stamina + 14 * dt);
+      this.stamina = Math.min(100, this.stamina + staminaRegenRate * dt);
       if (this.stamina >= 100) {
         this.stamina = 100;
         this.staminaExhausted = false;
       }
     } else if (wantsSprint && this.stamina > 0) {
       this.sprinting = true;
-      this.stamina = Math.max(0, this.stamina - 18 * dt);
+      this.stamina = Math.max(0, this.stamina - staminaDrainRate * dt);
       if (this.stamina <= 0) {
         this.stamina = 0;
         this.sprinting = false;
@@ -227,10 +263,10 @@ export class PlayerController {
       }
     } else {
       this.sprinting = false;
-      this.stamina = Math.min(100, this.stamina + 12 * dt);
+      this.stamina = Math.min(100, this.stamina + staminaRegenRate * dt);
     }
 
-    // Sanity drain or recovery (safe levels have negative drain -> heals sanity!)
+    // Sanity drain or recovery
     if (sanityDrainPerSec < 0) {
       this.sanity = Math.min(100, this.sanity - sanityDrainPerSec * dt);
     } else {
@@ -238,9 +274,23 @@ export class PlayerController {
       this.sanity = Math.max(0, this.sanity - sanityDrainPerSec * sanityFactor * dt);
     }
 
+    const isWaterLevel =
+      levels.levelId === 'level-7' ||
+      levels.levelId === 'level-37' ||
+      levels.levelId === 'level-66' ||
+      levels.levelId === 'level-797';
+    const dolphinActive =
+      heldType === 'dolphin_plush' && inventory.getPlushChargeSeconds('dolphin_plush') > 0;
+
+    let plushSpeedBonus = 0;
+    if (holdingCat) plushSpeedBonus += 0.35;
+    if (dolphinActive) plushSpeedBonus += isWaterLevel ? 0.65 : 0.15;
+
+    const waterPenalty = isWaterLevel && !dolphinActive ? 0.8 : 1.0;
     const sanitySpeedPenalty = this.sanity < 20 ? 0.85 : 1.0;
-    const baseSpeed = this.sprinting ? 5.8 : 3.6;
-    const speed = baseSpeed * (1 + this.speedBoost) * sanitySpeedPenalty;
+    const baseSpeed = this.sprinting ? 5.8 : juiceActive ? 5.2 : 3.6;
+    const speed =
+      baseSpeed * (1 + this.speedBoost + plushSpeedBonus) * sanitySpeedPenalty * waterPenalty;
 
     if (len > 0.01) {
       const forwardX = -Math.sin(this.yaw);

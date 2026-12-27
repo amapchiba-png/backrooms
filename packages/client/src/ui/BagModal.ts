@@ -103,12 +103,12 @@ export class BagModal {
                 </button>
                 <div class="basket-panel hidden" data-basket-panel>
                   <div class="basket-panel-top">
-                    <div class="section-label" data-basket-header>🧺 アイテムのかご（3種類×各2個）</div>
+                    <div class="section-label" data-basket-header>🧺 アイテムのかご（7×5・3種類×各2個）</div>
                     <button type="button" class="btn btn-small btn-primary" data-action="drop-basket">
                       📦 アイテムのかごを落とす
                     </button>
                   </div>
-                  <div class="basket-slot" data-basket-slot></div>
+                  <div class="basket-slot basket-grid-7x5" data-basket-slot></div>
                 </div>
               </div>
             </div>
@@ -277,7 +277,7 @@ export class BagModal {
 
       if (this.basketSectionOpen) {
         const groups = this.inventory.getBasketSummary();
-        this.basketHeaderEl.textContent = `🧺 共有かご（${groups.length}/${BASKET_MAX_TYPES}種類・各最大${BASKET_MAX_PER_TYPE}個）`;
+        this.basketHeaderEl.textContent = `🧺 アイテムのかご 7×5（${groups.length}/${BASKET_MAX_TYPES}種類・各最大${BASKET_MAX_PER_TYPE}個）`;
         this.basketSlotEl.innerHTML = '';
         if (this.inventory.basket.length === 0) {
           this.basketSlotEl.innerHTML = `<div class="hand-empty">空のかご（他プレイヤーと共有・3種類×各2個・大きさ無関係）</div>`;

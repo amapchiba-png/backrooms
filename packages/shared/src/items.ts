@@ -5,13 +5,22 @@ export type ItemTypeId =
   | 'energy_bar'
   | 'small_bag'
   | 'axolotl_plush'
+  | 'dog_plush'
+  | 'cat_plush'
+  | 'turtle_plush'
+  | 'dolphin_plush'
+  | 'lion_plush'
+  | 'crocodile_plush'
+  | 'cloth'
+  | 'needle'
+  | 'sewing_kit'
   | 'transceiver'
   | 'group_transceiver'
   | 'pen'
   | 'eraser'
   | 'paper';
 
-export type ItemCategory = 'consumable' | 'battery' | 'bag' | 'helper';
+export type ItemCategory = 'consumable' | 'battery' | 'bag' | 'helper' | 'plush' | 'material';
 
 export interface ItemDefinition {
   id: ItemTypeId;
@@ -27,14 +36,25 @@ export interface ItemDefinition {
   bgColor: string;
   twoHanded?: boolean;
   shopPrice?: number;
+  batteriesRequired?: number;
+  motorDurationSeconds?: number;
+  clothCost?: number;
   effects?: {
     sanity?: number;
     stamina?: number;
     speedBoost?: number;
     speedDuration?: number;
+    isJuice?: boolean;
     rechargeFlashlight?: boolean;
     unlockSmallBag?: boolean;
     preventDeathInMainHand?: boolean;
+    turtleSaveChance?: number;
+    dogStaminaPlush?: boolean;
+    catSpeedPlush?: boolean;
+    dolphinSwimPlush?: boolean;
+    lionAttackPlush?: boolean;
+    crocodileDevourPlush?: boolean;
+    sewingCraft?: boolean;
     commsMode?: 'direct' | 'group';
     wallPen?: boolean;
     wallEraser?: boolean;
@@ -70,7 +90,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     width: 1,
     height: 2,
     category: 'battery',
-    description: '懐中電灯のバッテリーを満タン（1時間分）に回復する。',
+    description: '懐中電灯を満タン（1時間）にするほか、イルカ/ライオン/ワニのぬいぐるみの動力にも使う。',
     cranePrize: true,
     craneWeight: 22,
     accentColor: '#facc15',
@@ -87,7 +107,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     width: 3,
     height: 5,
     category: 'consumable',
-    description: '甘くて爽やか。正気度・スタミナ・移動速度をバランス良く増やす。',
+    description: '正気度・スタミナ・速度UP！効果中はスタミナが減らず、スタミナ回復中でもジュースの速さで走れる！',
     cranePrize: true,
     craneWeight: 16,
     accentColor: '#fb923c',
@@ -96,8 +116,9 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     effects: {
       sanity: 24,
       stamina: 48,
-      speedBoost: 0.28,
+      speedBoost: 0.34,
       speedDuration: 22,
+      isJuice: true,
     },
   },
   energy_bar: {
@@ -127,7 +148,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     width: 4,
     height: 4,
     category: 'bag',
-    description: '使用すると15×15の区切られたサブポケット（小さいカバン）が解放される。',
+    description: '使用すると15×15の区切られたサブポケット（小さいカバン）が解放される（最大3つ）。',
     cranePrize: true,
     craneWeight: 8,
     accentColor: '#a78bfa',
@@ -144,16 +165,182 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     shortName: 'ウーパー',
     width: 5,
     height: 5,
-    category: 'helper',
-    description: 'メインハンドに持つことで効果を発揮。敵に捕まった時、1回だけ死亡を免れる！',
+    category: 'plush',
+    description: 'メインハンドに持つと効果発揮。敵に捕まった時、1回だけ死亡を免れる！',
     cranePrize: true,
-    craneWeight: 9,
+    craneWeight: 8,
     accentColor: '#f472b6',
     bgColor: '#4a1b34',
     twoHanded: true,
     shopPrice: 6,
+    clothCost: 3,
     effects: {
       preventDeathInMainHand: true,
+    },
+  },
+  dog_plush: {
+    id: 'dog_plush',
+    name: '犬のぬいぐるみ',
+    shortName: '犬ぬい',
+    width: 5,
+    height: 5,
+    category: 'plush',
+    description: 'ふわふわ可愛い柴犬ぬい。手に持つとスタミナ回復が大幅に増え、使用でスタミナ全回復！',
+    cranePrize: true,
+    craneWeight: 9,
+    accentColor: '#fbbf24',
+    bgColor: '#452b12',
+    twoHanded: true,
+    shopPrice: 4,
+    clothCost: 2,
+    effects: {
+      dogStaminaPlush: true,
+    },
+  },
+  cat_plush: {
+    id: 'cat_plush',
+    name: '猫のぬいぐるみ',
+    shortName: '猫ぬい',
+    width: 5,
+    height: 5,
+    category: 'plush',
+    description: 'ぷにぷに可愛い猫ぬい。手に持つと移動速度が大きく増えるが、スタミナが減りやすくなる！',
+    cranePrize: true,
+    craneWeight: 9,
+    accentColor: '#f9a8d4',
+    bgColor: '#3d1d38',
+    twoHanded: true,
+    shopPrice: 4,
+    clothCost: 2,
+    effects: {
+      catSpeedPlush: true,
+    },
+  },
+  turtle_plush: {
+    id: 'turtle_plush',
+    name: '亀のぬいぐるみ',
+    shortName: '亀ぬい',
+    width: 5,
+    height: 5,
+    category: 'plush',
+    description: 'まんまる可愛い亀ぬい。手に持つと敵に捕まった時40%の確率で死亡を免れる（1回使うとなくなる）。',
+    cranePrize: true,
+    craneWeight: 8,
+    accentColor: '#4ade80',
+    bgColor: '#143b24',
+    twoHanded: true,
+    shopPrice: 5,
+    clothCost: 3,
+    effects: {
+      turtleSaveChance: 0.4,
+    },
+  },
+  dolphin_plush: {
+    id: 'dolphin_plush',
+    name: 'イルカのぬいぐるみ',
+    shortName: 'イルカぬい',
+    width: 5,
+    height: 5,
+    category: 'plush',
+    description: '水中（Level 7 / 37 / 66等）でも速く移動できる！モーター用に電池2つ必須（1回30分使用可）。',
+    cranePrize: true,
+    craneWeight: 7,
+    accentColor: '#38bdf8',
+    bgColor: '#0e344c',
+    twoHanded: true,
+    shopPrice: 6,
+    batteriesRequired: 2,
+    motorDurationSeconds: 1800,
+    clothCost: 4,
+    effects: {
+      dolphinSwimPlush: true,
+    },
+  },
+  lion_plush: {
+    id: 'lion_plush',
+    name: 'ライオンのぬいぐるみ',
+    shortName: 'ライオンぬい',
+    width: 5,
+    height: 5,
+    category: 'plush',
+    description: '使用すると近くの敵を攻撃して速度を下げる！電池3つ必須（1回20分使用可）。',
+    cranePrize: true,
+    craneWeight: 6,
+    accentColor: '#f59e0b',
+    bgColor: '#4a260b',
+    twoHanded: true,
+    shopPrice: 7,
+    batteriesRequired: 3,
+    motorDurationSeconds: 1200,
+    clothCost: 5,
+    effects: {
+      lionAttackPlush: true,
+    },
+  },
+  crocodile_plush: {
+    id: 'crocodile_plush',
+    name: 'ワニのぬいぐるみ',
+    shortName: 'ワニぬい',
+    width: 5,
+    height: 5,
+    category: 'plush',
+    description: '使用すると近くの敵を丸ごと捕食する最強ぬい！電池4つ必須（1回15分使用可）。',
+    cranePrize: true,
+    craneWeight: 5,
+    accentColor: '#22c55e',
+    bgColor: '#0f361e',
+    twoHanded: true,
+    shopPrice: 9,
+    batteriesRequired: 4,
+    motorDurationSeconds: 900,
+    clothCost: 6,
+    effects: {
+      crocodileDevourPlush: true,
+    },
+  },
+  cloth: {
+    id: 'cloth',
+    name: '布',
+    shortName: '布',
+    width: 2,
+    height: 2,
+    category: 'material',
+    description: 'ぬいぐるみの材料。裁縫セットと針があれば、布の数に応じて好きなぬいぐるみを作れる！',
+    cranePrize: true,
+    craneWeight: 14,
+    accentColor: '#fbcfe8',
+    bgColor: '#452336',
+    shopPrice: 1,
+  },
+  needle: {
+    id: 'needle',
+    name: '針',
+    shortName: '針',
+    width: 1,
+    height: 2,
+    category: 'material',
+    description: 'ぬいぐるみを縫うための針。布と裁縫セットと一緒に使用する。',
+    cranePrize: true,
+    craneWeight: 12,
+    accentColor: '#cbd5e1',
+    bgColor: '#27303f',
+    shopPrice: 1,
+  },
+  sewing_kit: {
+    id: 'sewing_kit',
+    name: '裁縫セット',
+    shortName: '裁縫セット',
+    width: 3,
+    height: 3,
+    category: 'helper',
+    description: '布と針を持っている時に使用すると、布の数に応じて可愛いぬいぐるみを作ることができる！',
+    cranePrize: true,
+    craneWeight: 8,
+    accentColor: '#f472b6',
+    bgColor: '#3f1730',
+    shopPrice: 3,
+    effects: {
+      sewingCraft: true,
     },
   },
   transceiver: {
@@ -212,7 +399,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     width: 2,
     height: 2,
     category: 'helper',
-    description: 'メインハンドで使用可能。目の前の壁に書かれた文字を消すことができる。',
+    description: 'メインハンドで使用可能。目の前の壁に書かれた文字や画像を消すことができる。',
     cranePrize: true,
     craneWeight: 12,
     accentColor: '#93c5fd',
@@ -242,3 +429,13 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
 };
 
 export const ITEM_TYPE_LIST: ItemTypeId[] = Object.keys(ITEM_DEFINITIONS) as ItemTypeId[];
+
+export const PLUSH_CRAFT_LIST: ItemTypeId[] = [
+  'dog_plush',
+  'cat_plush',
+  'turtle_plush',
+  'axolotl_plush',
+  'dolphin_plush',
+  'lion_plush',
+  'crocodile_plush',
+];
