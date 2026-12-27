@@ -1062,3 +1062,71 @@ export function getKeySpriteTexture(): THREE.CanvasTexture {
   keyTextureCache.needsUpdate = true;
   return keyTextureCache;
 }
+
+let mapTextureCache: THREE.CanvasTexture | null = null;
+
+export function getMapSpriteTexture(): THREE.CanvasTexture {
+  if (mapTextureCache) return mapTextureCache;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const s = size / 64;
+
+  // Soft golden aura
+  const grad = ctx.createRadialGradient(32 * s, 32 * s, 4 * s, 32 * s, 32 * s, 30 * s);
+  grad.addColorStop(0, 'rgba(253, 224, 71, 0.7)');
+  grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Folded parchment map
+  ctx.fillStyle = '#fef3c7';
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = 2.6 * s;
+  ctx.beginPath();
+  ctx.moveTo(10 * s, 16 * s);
+  ctx.lineTo(25 * s, 12 * s);
+  ctx.lineTo(39 * s, 17 * s);
+  ctx.lineTo(54 * s, 13 * s);
+  ctx.lineTo(54 * s, 48 * s);
+  ctx.lineTo(39 * s, 52 * s);
+  ctx.lineTo(25 * s, 47 * s);
+  ctx.lineTo(10 * s, 51 * s);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Fold creases
+  ctx.strokeStyle = 'rgba(146, 64, 14, 0.45)';
+  ctx.lineWidth = 1.6 * s;
+  ctx.beginPath();
+  ctx.moveTo(25 * s, 12 * s);
+  ctx.lineTo(25 * s, 47 * s);
+  ctx.moveTo(39 * s, 17 * s);
+  ctx.lineTo(39 * s, 52 * s);
+  ctx.stroke();
+
+  // Dashed route + X exit mark
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 2.2 * s;
+  ctx.setLineDash([3 * s, 3 * s]);
+  ctx.beginPath();
+  ctx.moveTo(16 * s, 42 * s);
+  ctx.quadraticCurveTo(30 * s, 32 * s, 45 * s, 26 * s);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.beginPath();
+  ctx.moveTo(42 * s, 22 * s);
+  ctx.lineTo(49 * s, 29 * s);
+  ctx.moveTo(49 * s, 22 * s);
+  ctx.lineTo(42 * s, 29 * s);
+  ctx.stroke();
+
+  mapTextureCache = new THREE.CanvasTexture(canvas);
+  mapTextureCache.colorSpace = THREE.SRGBColorSpace;
+  mapTextureCache.needsUpdate = true;
+  return mapTextureCache;
+}

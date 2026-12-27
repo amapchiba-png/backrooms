@@ -96,18 +96,30 @@ export class EnemyManager {
     elapsed: number,
     playerPos: THREE.Vector3,
     levels: LevelManager,
+    opts?: { blackoutOnlySmiler?: boolean; blackoutActive?: boolean; playerInSafeRefuge?: boolean },
   ): { caughtBy: WanderingEnemy | null; nearestDist: number; isChasing: boolean } {
     let caughtBy: WanderingEnemy | null = null;
     let nearestDist = Infinity;
     let isChasing = false;
 
     for (const enemy of this.enemies) {
+      // Level 1 停電駐車場のスマイラー：停電していない時は見えなくなり攻撃もできない！
+      if (opts?.blackoutOnlySmiler && enemy.archetype === 'smiler') {
+        const activeInBlackout = Boolean(opts.blackoutActive);
+        enemy.mesh.visible = activeInBlackout;
+        if (!activeInBlackout) {
+          enemy.state = 'wander';
+          continue;
+        }
+      }
+
       const dx = playerPos.x - enemy.position.x;
       const dz = playerPos.z - enemy.position.z;
       const dist = Math.hypot(dx, dz);
       if (dist < nearestDist) nearestDist = dist;
 
       const canSee =
+        !opts?.playerInSafeRefuge &&
         dist < 12.5 &&
         levels.hasLineOfSight(
           new THREE.Vector3(enemy.position.x, 1.4, enemy.position.z),
@@ -181,7 +193,7 @@ export class EnemyManager {
         );
       }
 
-      if (dist < 1.15) {
+      if (dist < 1.15 && !opts?.playerInSafeRefuge) {
         caughtBy = enemy;
       }
     }

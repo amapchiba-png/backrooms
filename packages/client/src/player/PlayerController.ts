@@ -242,12 +242,10 @@ export class PlayerController {
       this.staminaExhausted = false;
       this.sprinting = wantsSprint;
     } else if (juiceActive) {
-      // ジュース効果中：スタミナは減らず、息切れ回復中でもジュース速度で走れる
+      // ジュース効果中：速度UP＆スタミナが無限！
+      this.stamina = 100;
+      this.staminaExhausted = false;
       this.sprinting = wantsSprint;
-      if (this.staminaExhausted) {
-        this.stamina = Math.min(100, this.stamina + staminaRegenRate * dt);
-        if (this.stamina >= 100) this.staminaExhausted = false;
-      }
     } else if (this.staminaExhausted) {
       this.sprinting = false;
       this.stamina = Math.min(100, this.stamina + staminaRegenRate * dt);

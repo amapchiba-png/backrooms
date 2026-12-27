@@ -26,6 +26,7 @@ import {
 } from '../ui/HelperModals';
 import { HeadphoneModal } from '../ui/HeadphoneModal';
 import { MainMenu } from '../ui/MainMenu';
+import { MapViewerModal } from '../ui/MapViewerModal';
 import { SettingsModal } from '../ui/SettingsModal';
 import { SewingModal } from '../ui/SewingModal';
 import { ShopModal } from '../ui/ShopModal';
@@ -61,6 +62,8 @@ export class GameApp {
   private currentStepIndex = 0;
   private levelTransitionLock = false;
   private lastIsChased = false;
+  private lastBlackoutState = false;
+  private currentLevel1Stage: 1 | 2 | 3 = 1;
 
   private readonly mainMenu: MainMenu;
   private readonly hud: GameHud;
@@ -68,6 +71,7 @@ export class GameApp {
   private readonly basketQuickModal: BasketQuickModal;
   private readonly craneModal: CraneGameModal;
   private readonly shopModal: ShopModal;
+  private readonly mapViewerModal: MapViewerModal;
   private readonly sewingModal: SewingModal;
   private readonly headphoneModal: HeadphoneModal;
   private readonly settingsModal: SettingsModal;
@@ -112,10 +116,18 @@ export class GameApp {
       onOpenBag: () => this.openBag(),
       onOpenCrane: () => this.openCrane(),
       onOpenShop: () => this.openShop(),
+      onOpenMaps: () => this.mapViewerModal.open(),
       onOpenSettings: () => this.openSettings(),
-      onProfileChange: (playerName, roomId) => {
+      onProfileChange: (playerName, roomId, serverUrl) => {
         this.remotePlayers.setContext(roomId, this.levels.levelId ?? 'level-0');
-        if (this.network.isConnected) {
+        if (serverUrl && (serverUrl.startsWith('ws://') || serverUrl.startsWith('wss://'))) {
+          this.network.disconnect();
+          try {
+            this.network.connect(serverUrl);
+          } catch {
+            // Ignore invalid URL
+          }
+        } else if (this.network.isConnected) {
           this.network.send({ type: 'join', roomId, playerName });
         }
       },
@@ -186,6 +198,10 @@ export class GameApp {
       if (this.mode === 'playing') {
         this.player.setActive(true);
       }
+    });
+
+    this.mapViewerModal = new MapViewerModal(this.inventory, () => {
+      // Returns to Main Menu
     });
 
     this.sewingModal = new SewingModal(this.inventory, () => {
@@ -270,6 +286,7 @@ export class GameApp {
     this.container.appendChild(this.basketQuickModal.root);
     this.container.appendChild(this.craneModal.root);
     this.container.appendChild(this.shopModal.root);
+    this.container.appendChild(this.mapViewerModal.root);
     this.container.appendChild(this.sewingModal.root);
     this.container.appendChild(this.headphoneModal.root);
     this.container.appendChild(this.settingsModal.root);
@@ -410,9 +427,11 @@ export class GameApp {
     );
   }
 
-  private loadCurrentRouteLevel(): void {
+  private loadCurrentRouteLevel(level1Stage: 1 | 2 | 3 = 1): void {
     const levelId = this.activeDifficulty.route[this.currentStepIndex];
-    this.levels.load(levelId, this.currentStepIndex + 1);
+    this.currentLevel1Stage = level1Stage;
+    this.lastBlackoutState = false;
+    this.levels.load(levelId, this.currentStepIndex + level1Stage, level1Stage);
     const def = this.levels.definition!;
 
     this.inventory.setBasketDropped(false);
@@ -422,9 +441,19 @@ export class GameApp {
     const enemyCount =
       def.isGoal || def.isSafeLevel || levelId === 'level-7'
         ? 0
-        : def.enemyCount + this.activeDifficulty.enemyCountBonus;
+        : levelId === 'level-1'
+          ? level1Stage === 3
+            ? 2
+            : 1 + this.activeDifficulty.enemyCountBonus
+          : def.enemyCount + this.activeDifficulty.enemyCountBonus;
     const enemySpeed = def.enemySpeed * this.activeDifficulty.enemySpeedMultiplier;
-    this.enemies.spawnForLevel(this.levels, enemyCount, enemySpeed, def.enemyStyle);
+    const enemyStyle =
+      levelId === 'level-1'
+        ? level1Stage === 3
+          ? 'smiler'
+          : 'skin_stealer'
+        : def.enemyStyle;
+    this.enemies.spawnForLevel(this.levels, enemyCount, enemySpeed, enemyStyle);
 
     this.hud.setLevelInfo(def, this.currentStepIndex, this.activeDifficulty.route.length);
     this.hud.setLevel7Ui({
@@ -435,7 +464,6 @@ export class GameApp {
       showDiveBtn: false,
       submerged: false,
     });
-    // レベル固有の音楽を開始（このレベルにいる間は消せない）
     this.playlist.startLevelMusic(levelId);
 
     if (levelId === 'level-7') {
@@ -446,10 +474,22 @@ export class GameApp {
     } else if (def.isSafeLevel && def.safeFeatureNote) {
       this.hud.showToast(`🛡 ${def.safeFeatureNote}`, 4200);
     } else if (levelId === 'level-1') {
-      this.hud.showToast(
-        '🔑 Level 1: 出口エレベーターは施錠中！壁の4桁コードか倉庫の鍵を見つけよう！',
-        4500,
-      );
+      if (level1Stage === 1) {
+        this.hud.showToast(
+          '🔑 Level 1 [1/3 倉庫]: パスワード入力か鍵を拾って暗闇の立体駐車場へ！（スキンスティーラー徘徊）',
+          4600,
+        );
+      } else if (level1Stage === 2) {
+        this.hud.showToast(
+          '🚗 Level 1 [2/3 暗闇の立体駐車場]: どこかの部屋のエレベーターを探そう！（スキンスティーラー徘徊）',
+          4600,
+        );
+      } else {
+        this.hud.showToast(
+          '⚡ Level 1 [3/3 停電する駐車場]: 停電中だけスマイラーが出現！壁の明るい避難場所を活用してLevel 2の扉を探せ！',
+          5000,
+        );
+      }
     } else if (this.levels.isDarkPhysicsLevel()) {
       this.hud.showToast('🌑 暗闇の階層！懐中電灯（空手＋Fキー/ライト）で壁を照らそう！', 3800);
     }
@@ -1073,11 +1113,29 @@ export class GameApp {
     const def = this.levels.definition;
     if (!def) return;
 
+    const isLevel1Stage3 = def.id === 'level-1' && this.levels.level1Stage === 3;
+    const playerInRefuge = isLevel1Stage3 && this.levels.isPlayerInSafeRefuge(this.player.position);
+
+    if (isLevel1Stage3 && this.levels.level1Blackout !== this.lastBlackoutState) {
+      this.lastBlackoutState = this.levels.level1Blackout;
+      this.hud.showToast(
+        this.levels.level1Blackout
+          ? '⚡ 停電発生！スマイラーが出現した！壁の明るい避難場所へ逃げろ！'
+          : '💡 照明復旧！スマイラーが消えた！今のうちに Level 2 の扉を探そう！',
+        3200,
+      );
+    }
+
     const { caughtBy, nearestDist, isChasing } = this.enemies.update(
       dt,
       this.elapsed,
       this.player.position,
       this.levels,
+      {
+        blackoutOnlySmiler: isLevel1Stage3,
+        blackoutActive: this.levels.level1Blackout,
+        playerInSafeRefuge: playerInRefuge,
+      },
     );
 
     const sanityDrain =
@@ -1130,6 +1188,17 @@ export class GameApp {
         this.levels.unlockExit();
         this.audio.playLevelClear();
         this.hud.showToast('🔑 エレベーターの鍵を拾った！Level 1 の出口が開錠された！', 3400);
+      } else if (pickup.kind === 'map') {
+        this.levels.removePickup(pickup.id);
+        const snap = this.levels.exportCurrentMapSnapshot();
+        if (snap) {
+          this.inventory.unlockLevelMap(snap);
+        }
+        this.audio.playLevelClear();
+        this.hud.showToast(
+          `🗺️ 「${def.levelNumber}」の地図を発見！メインメニューの「地図を見る」から確認できます！`,
+          3800,
+        );
       } else if (pickup.typeId) {
         const added = this.inventory.addItem(pickup.typeId);
         if (added) {
@@ -1282,8 +1351,17 @@ export class GameApp {
           return;
         }
 
+        // Level 1 は 3 段階（倉庫 → 暗闇の立体駐車場 → 停電する駐車場 → Level 2）
+        if (def.id === 'level-1' && this.currentLevel1Stage < 3) {
+          this.loadCurrentRouteLevel((this.currentLevel1Stage + 1) as 1 | 2 | 3);
+          window.setTimeout(() => {
+            this.levelTransitionLock = false;
+          }, 900);
+          return;
+        }
+
         this.currentStepIndex += 1;
-        this.loadCurrentRouteLevel();
+        this.loadCurrentRouteLevel(1);
         const nextDef = this.levels.definition!;
         if (!nextDef.isSafeLevel && nextDef.id !== 'level-1') {
           this.hud.showToast(

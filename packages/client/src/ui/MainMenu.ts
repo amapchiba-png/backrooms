@@ -11,8 +11,9 @@ export interface MainMenuCallbacks {
   onOpenBag: () => void;
   onOpenCrane: () => void;
   onOpenShop: () => void;
+  onOpenMaps: () => void;
   onOpenSettings: () => void;
-  onProfileChange: (playerName: string, roomId: string) => void;
+  onProfileChange: (playerName: string, roomId: string, serverUrl: string) => void;
 }
 
 export class MainMenu {
@@ -25,6 +26,7 @@ export class MainMenu {
   private readonly diffContainerEl: HTMLDivElement;
   private readonly nameInput: HTMLInputElement;
   private readonly roomInput: HTMLInputElement;
+  private readonly serverUrlInput: HTMLInputElement;
   private readonly onlineStatusEl: HTMLSpanElement;
   private readonly updateBtn: HTMLButtonElement;
   private updateAvailable = false;
@@ -52,6 +54,10 @@ export class MainMenu {
             <label>🌐 オンラインルーム名</label>
             <input type="text" data-room-id maxlength="24" placeholder="default" />
           </div>
+          <div class="online-field">
+            <label>🔌 サーバーURL（任意・外部オンライン時）</label>
+            <input type="text" data-server-url maxlength="120" placeholder="例: wss://your-server.onrender.com/ws" />
+          </div>
           <span class="online-pill" data-online-status>🌐 オンライン待機中</span>
         </div>
 
@@ -65,6 +71,7 @@ export class MainMenu {
           <button class="btn btn-secondary btn-lg" data-action="test-room">🧪 試し部屋に入る</button>
           <button class="btn btn-accent btn-lg" data-action="bag">🎒 カバン＆かご整理</button>
           <button class="btn btn-secondary btn-lg" data-action="shop">🏪 売店</button>
+          <button class="btn btn-secondary btn-lg" data-action="maps">🗺️ 地図を見る</button>
           <button class="btn btn-secondary btn-lg" data-action="crane">🕹️ クレーンゲーム</button>
           <button class="btn btn-secondary btn-lg" data-action="settings">⚙️ 設定・音楽</button>
           <button class="btn btn-secondary btn-lg" data-action="check-update">🔄 更新確認</button>
@@ -81,18 +88,29 @@ export class MainMenu {
     this.diffContainerEl = this.root.querySelector('[data-diff-grid]')!;
     this.nameInput = this.root.querySelector('[data-player-name]')!;
     this.roomInput = this.root.querySelector('[data-room-id]')!;
+    this.serverUrlInput = this.root.querySelector('[data-server-url]')!;
     this.onlineStatusEl = this.root.querySelector('[data-online-status]')!;
     this.updateBtn = this.root.querySelector('[data-action="check-update"]')!;
 
     this.nameInput.value = this.inventory.playerName;
     this.roomInput.value = this.inventory.roomId;
+    this.serverUrlInput.value = this.inventory.serverUrl;
 
     const commitProfile = () => {
-      this.inventory.setPlayerProfile(this.nameInput.value, this.roomInput.value);
-      this.callbacks.onProfileChange(this.inventory.playerName, this.inventory.roomId);
+      this.inventory.setPlayerProfile(
+        this.nameInput.value,
+        this.roomInput.value,
+        this.serverUrlInput.value,
+      );
+      this.callbacks.onProfileChange(
+        this.inventory.playerName,
+        this.inventory.roomId,
+        this.inventory.serverUrl,
+      );
     };
     this.nameInput.addEventListener('change', commitProfile);
     this.roomInput.addEventListener('change', commitProfile);
+    this.serverUrlInput.addEventListener('change', commitProfile);
 
     this.root.querySelector('[data-action="start"]')?.addEventListener('click', () => {
       commitProfile();
@@ -117,6 +135,9 @@ export class MainMenu {
     });
     this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => {
       this.callbacks.onOpenShop();
+    });
+    this.root.querySelector('[data-action="maps"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenMaps();
     });
     this.root.querySelector('[data-action="crane"]')?.addEventListener('click', () => {
       this.callbacks.onOpenCrane();

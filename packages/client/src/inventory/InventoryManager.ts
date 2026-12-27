@@ -31,6 +31,18 @@ export interface InventoryItem {
   letterMeta?: LetterMetadata;
 }
 
+export interface DiscoveredLevelMap {
+  levelId: string;
+  levelNumber: string;
+  name: string;
+  hint: string;
+  grid: number[][];
+  spawnGx: number;
+  spawnGz: number;
+  exitGx: number;
+  exitGz: number;
+}
+
 export interface SerializedInventoryState {
   version: number;
   items: Array<Omit<InventoryItem, 'bag'> & { bag: string }>;
@@ -42,10 +54,12 @@ export interface SerializedInventoryState {
   headphonesOwned: boolean;
   flashlightSeconds: number;
   plushChargeSeconds?: Record<string, number>;
+  unlockedMaps?: Record<string, DiscoveredLevelMap>;
   craneCredits: number;
   bestClearedDifficulty: string | null;
   playerName: string;
   roomId: string;
+  serverUrl?: string;
 }
 
 const STORAGE_KEY = 'backrooms_inventory_v1';
@@ -63,10 +77,12 @@ export class InventoryManager {
   flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
   /** モーター内蔵ぬいぐるみ（イルカ30分/ライオン20分/ワニ15分）の残り稼働秒数 */
   plushChargeSeconds: Record<string, number> = {};
+  unlockedMaps: Record<string, DiscoveredLevelMap> = {};
   craneCredits = 10;
   bestClearedDifficulty: string | null = null;
   playerName = 'Wanderer';
   roomId = 'default';
+  serverUrl = '';
 
   private readonly listeners = new Set<ChangeListener>();
   private readonly sharedBasketChannel: BroadcastChannel | null;
@@ -131,9 +147,17 @@ export class InventoryManager {
     this.emit(true);
   }
 
-  setPlayerProfile(playerName: string, roomId: string): void {
+  setPlayerProfile(playerName: string, roomId: string, serverUrl?: string): void {
     this.playerName = playerName.trim().slice(0, 24) || 'Wanderer';
     this.roomId = roomId.trim().slice(0, 24) || 'default';
+    if (typeof serverUrl === 'string') {
+      this.serverUrl = serverUrl.trim().slice(0, 120);
+    }
+    this.emit();
+  }
+
+  unlockLevelMap(map: DiscoveredLevelMap): void {
+    this.unlockedMaps[map.levelId] = map;
     this.emit();
   }
 
@@ -774,10 +798,12 @@ export class InventoryManager {
         headphonesOwned: this.headphonesOwned,
         flashlightSeconds: this.flashlightSeconds,
         plushChargeSeconds: this.plushChargeSeconds,
+        unlockedMaps: this.unlockedMaps,
         craneCredits: this.craneCredits,
         bestClearedDifficulty: this.bestClearedDifficulty,
         playerName: this.playerName,
         roomId: this.roomId,
+        serverUrl: this.serverUrl,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -825,6 +851,12 @@ export class InventoryManager {
         }
         if (data.plushChargeSeconds && typeof data.plushChargeSeconds === 'object') {
           this.plushChargeSeconds = { ...data.plushChargeSeconds };
+        }
+        if (data.unlockedMaps && typeof data.unlockedMaps === 'object') {
+          this.unlockedMaps = { ...data.unlockedMaps };
+        }
+        if (typeof data.serverUrl === 'string') {
+          this.serverUrl = data.serverUrl.trim().slice(0, 120);
         }
         if (typeof data.craneCredits === 'number' && Number.isFinite(data.craneCredits)) {
           this.craneCredits = Math.max(0, Math.floor(data.craneCredits));

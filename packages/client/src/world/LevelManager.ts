@@ -11,6 +11,7 @@ import {
   getCoinSpriteTexture,
   getItemSpriteTexture,
   getKeySpriteTexture,
+  getMapSpriteTexture,
 } from '../inventory/ItemArt';
 import {
   createCeilingTexture,
@@ -23,7 +24,7 @@ import {
 
 export interface WorldPickup {
   id: string;
-  kind: 'item' | 'coin' | 'key';
+  kind: 'item' | 'coin' | 'key' | 'map';
   typeId?: ItemTypeId;
   position: THREE.Vector3;
   sprite: THREE.Sprite;
@@ -90,7 +91,14 @@ export class LevelManager {
   arrivedBird: ArrivedBirdMail | null = null;
   level7: Level7State | null = null;
 
-  // Escape the Backrooms Level 1 gimmick (Key & Elevator Keypad)
+  // Escape the Backrooms Level 1 3-stage gimmick
+  // Stage 1: 倉庫（パスワード＆鍵） / Stage 2: 暗闇の立体駐車場（エレベーター探し） / Stage 3: 停電する駐車場（明るい避難場所＆停電時スマイラー → Level 2扉）
+  level1Stage: 1 | 2 | 3 = 1;
+  level1Blackout = false;
+  level1BlackoutTimer = 0;
+  level1Lights: THREE.PointLight[] = [];
+  level1HemiLight: THREE.HemisphereLight | null = null;
+  safeRefugePositions: THREE.Vector3[] = [];
   exitLocked = false;
   elevatorCode = '3999';
   hasLevelKey = false;
@@ -122,7 +130,48 @@ export class LevelManager {
   }
 
   isDarkPhysicsLevel(): boolean {
+    if (this.currentLevel === 'level-1' && (this.level1Stage === 2 || this.level1Blackout)) {
+      return true;
+    }
     return this.currentLevel ? DARK_PHYSICS_LEVELS.has(this.currentLevel) : false;
+  }
+
+  isPlayerInSafeRefuge(playerPos: THREE.Vector3, radius = 2.6): boolean {
+    for (const spot of this.safeRefugePositions) {
+      const dx = playerPos.x - spot.x;
+      const dz = playerPos.z - spot.z;
+      if (dx * dx + dz * dz <= radius * radius) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  exportCurrentMapSnapshot(): {
+    levelId: string;
+    levelNumber: string;
+    name: string;
+    hint: string;
+    grid: number[][];
+    spawnGx: number;
+    spawnGz: number;
+    exitGx: number;
+    exitGz: number;
+  } | null {
+    if (!this.currentLevel || !this.currentDef) return null;
+    const spawnG = this.worldToGrid(this.spawnPos.x, this.spawnPos.z);
+    const exitG = this.worldToGrid(this.exitPos.x, this.exitPos.z);
+    return {
+      levelId: this.currentLevel,
+      levelNumber: this.currentDef.levelNumber,
+      name: this.currentDef.name,
+      hint: this.currentDef.fandomRouteHint,
+      grid: this.grid.map((row) => [...row]),
+      spawnGx: spawnG.gx,
+      spawnGz: spawnG.gz,
+      exitGx: exitG.gx,
+      exitGz: exitG.gz,
+    };
   }
 
   getSpawnPosition(): THREE.Vector3 {
@@ -153,13 +202,16 @@ export class LevelManager {
     }
   }
 
-  load(levelId: LevelId, seedOffset = 0): void {
+  load(levelId: LevelId, seedOffset = 0, level1Stage: 1 | 2 | 3 = 1): void {
     this.clear();
     const def = getLevelDefinition(levelId);
     this.currentLevel = levelId;
     this.currentDef = def;
+    this.level1Stage = level1Stage;
+    this.level1Blackout = false;
+    this.level1BlackoutTimer = 0;
 
-    const isDark = DARK_PHYSICS_LEVELS.has(levelId);
+    const isDark = DARK_PHYSICS_LEVELS.has(levelId) || (levelId === 'level-1' && level1Stage === 2);
     const isOutdoorCity = levelId === 'level-11';
 
     if (levelId === 'level-7') {
@@ -188,6 +240,7 @@ export class LevelManager {
       ambientStrength,
     );
     this.root.add(hemi);
+    this.level1HemiLight = hemi;
 
     if (isOutdoorCity) {
       const sun = new THREE.DirectionalLight(0xfff8eb, 0.85);
@@ -291,8 +344,8 @@ export class LevelManager {
     }
     this.exitPos.set(bestCell.gx * CELL_SIZE, 1.5, bestCell.gz * CELL_SIZE);
 
-    // Level 1 Escape-the-Backrooms style Elevator Lock + Keypad + Key!
-    if (levelId === 'level-1') {
+    // Level 1 Stage 1: Warehouse Lock + Keypad + Key
+    if (levelId === 'level-1' && level1Stage === 1) {
       this.exitLocked = true;
       this.hasLevelKey = false;
       this.elevatorCode = String(1000 + Math.floor(Math.random() * 8999));
@@ -332,6 +385,7 @@ export class LevelManager {
             const pt = new THREE.PointLight(def.lightColor, def.isSafeLevel ? 1.25 : 0.95, 14, 1.6);
             pt.position.set(gx * CELL_SIZE, WALL_HEIGHT - 0.35, gz * CELL_SIZE);
             this.root.add(pt);
+            this.level1Lights.push(pt);
           }
         }
       }
@@ -451,26 +505,67 @@ export class LevelManager {
     }
 
     if (levelId === 'level-1') {
-      // Level 1: Warehouse supply crates + Elevator code wall hint!
-      const crateMat = new THREE.MeshStandardMaterial({ color: 0x785a3c, roughness: 0.88 });
-      const crateGeo = new THREE.BoxGeometry(1.1, 1.1, 1.1);
-      this.disposables.push(crateMat, crateGeo);
+      if (this.level1Stage === 1) {
+        // Stage 1: Warehouse supply crates + 4-digit Elevator code wall hint!
+        const crateMat = new THREE.MeshStandardMaterial({ color: 0x785a3c, roughness: 0.88 });
+        const crateGeo = new THREE.BoxGeometry(1.1, 1.1, 1.1);
+        this.disposables.push(crateMat, crateGeo);
 
-      for (let i = 0; i < Math.min(7, usable.length); i++) {
-        const cell = usable[Math.floor((i * usable.length) / 7)];
-        const crate = new THREE.Mesh(crateGeo, crateMat);
-        crate.position.set(cell.gx * CELL_SIZE + 1.1, 0.55, cell.gz * CELL_SIZE + 1.1);
-        this.root.add(crate);
+        for (let i = 0; i < Math.min(7, usable.length); i++) {
+          const cell = usable[Math.floor((i * usable.length) / 7)];
+          const crate = new THREE.Mesh(crateGeo, crateMat);
+          crate.position.set(cell.gx * CELL_SIZE + 1.1, 0.55, cell.gz * CELL_SIZE + 1.1);
+          this.root.add(crate);
+        }
+
+        const clueTex = createWallNoteTexture(`ELEVATOR CODE: ${this.elevatorCode}`);
+        const clueGeo = new THREE.PlaneGeometry(2.0, 0.9);
+        const clueMat = new THREE.MeshBasicMaterial({ map: clueTex, transparent: true, side: THREE.DoubleSide });
+        this.disposables.push(clueTex, clueGeo, clueMat);
+        const clueSign = new THREE.Mesh(clueGeo, clueMat);
+        clueSign.position.set(this.spawnPos.x, 1.9, this.spawnPos.z - 1.92);
+        this.root.add(clueSign);
+      } else {
+        // Stage 2 (Dark Parking) & Stage 3 (Blackout Parking): Parking pillars & painted lines
+        const lineMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+        const lineGeo = new THREE.PlaneGeometry(0.16, 2.8);
+        this.disposables.push(lineMat, lineGeo);
+        for (let i = 0; i < Math.min(10, usable.length); i++) {
+          const cell = usable[Math.floor((i * usable.length) / 10)];
+          const stripe = new THREE.Mesh(lineGeo, lineMat);
+          stripe.rotation.x = -Math.PI / 2;
+          stripe.position.set(cell.gx * CELL_SIZE + 1.1, 0.02, cell.gz * CELL_SIZE);
+          this.root.add(stripe);
+        }
+
+        // Stage 3: 壁に明るい避難場所（セーフゾーン）を3か所配置！停電中でもここだけは明るい！
+        if (this.level1Stage === 3) {
+          const refugeMat = new THREE.MeshStandardMaterial({
+            color: 0xfef08a,
+            emissive: 0xfacc15,
+            emissiveIntensity: 1.0,
+          });
+          const refugeGeo = new THREE.BoxGeometry(1.8, 2.4, 0.16);
+          const signTex = createWallNoteTexture('☀ 明るい避難場所 (SAFE)');
+          const signGeo = new THREE.PlaneGeometry(1.7, 0.7);
+          const signMat = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, side: THREE.DoubleSide });
+          this.disposables.push(refugeMat, refugeGeo, signTex, signGeo, signMat);
+
+          for (let i = 0; i < Math.min(3, usable.length); i++) {
+            const cell = usable[Math.floor(((i + 1) * usable.length) / 4)];
+            const rx = cell.gx * CELL_SIZE;
+            const rz = cell.gz * CELL_SIZE;
+            const panel = new THREE.Mesh(refugeGeo, refugeMat);
+            panel.position.set(rx, 1.35, rz - 1.75);
+            const sign = new THREE.Mesh(signGeo, signMat);
+            sign.position.set(rx, 2.2, rz - 1.62);
+            const safeLight = new THREE.PointLight(0xfff5b8, 3.8, 12);
+            safeLight.position.set(rx, 2.3, rz - 0.8);
+            this.root.add(panel, sign, safeLight);
+            this.safeRefugePositions.push(new THREE.Vector3(rx, 1.6, rz));
+          }
+        }
       }
-
-      // Mount a clear 4-digit Elevator Keypad code clue near spawn corridor!
-      const clueTex = createWallNoteTexture(`ELEVATOR CODE: ${this.elevatorCode}`);
-      const clueGeo = new THREE.PlaneGeometry(2.0, 0.9);
-      const clueMat = new THREE.MeshBasicMaterial({ map: clueTex, transparent: true, side: THREE.DoubleSide });
-      this.disposables.push(clueTex, clueGeo, clueMat);
-      const clueSign = new THREE.Mesh(clueGeo, clueMat);
-      clueSign.position.set(this.spawnPos.x, 1.9, this.spawnPos.z - 1.92);
-      this.root.add(clueSign);
       return;
     }
 
@@ -629,6 +724,26 @@ export class LevelManager {
       this.level7.boatMesh.position.y = 0.12 + Math.sin(elapsed * 2.2) * 0.08;
       if (this.level7.helmetMesh) {
         this.level7.helmetMesh.rotation.y += dt * 1.1;
+      }
+    }
+    // Level 1 Stage 3: 停電サイクル（10秒点灯 → 7秒停電）
+    if (this.currentLevel === 'level-1' && this.level1Stage === 3) {
+      this.level1BlackoutTimer += dt;
+      const cycle = this.level1BlackoutTimer % 17;
+      const nextBlackout = cycle >= 10;
+      if (nextBlackout !== this.level1Blackout) {
+        this.level1Blackout = nextBlackout;
+        for (const pt of this.level1Lights) {
+          pt.intensity = nextBlackout ? 0 : 0.95;
+        }
+        if (this.level1HemiLight) {
+          this.level1HemiLight.intensity = nextBlackout ? 0.03 : 0.45;
+        }
+        if (this.scene.fog instanceof THREE.FogExp2) {
+          this.scene.fog.color.set(nextBlackout ? '#020205' : '#25282c');
+          this.scene.fog.density = nextBlackout ? 0.12 : 0.055;
+        }
+        this.scene.background = new THREE.Color(nextBlackout ? '#020205' : '#25282c');
       }
     }
     if (this.exitPortalMesh) {
@@ -931,8 +1046,8 @@ export class LevelManager {
 
     let cursor = 0;
 
-    // Level 1: Spawn the Golden Elevator Key!
-    if (def.id === 'level-1' && filtered.length > 0) {
+    // Level 1 Stage 1: Spawn the Golden Elevator Key!
+    if (def.id === 'level-1' && this.level1Stage === 1 && filtered.length > 0) {
       const keyCell = filtered[cursor++];
       const keyTex = getKeySpriteTexture();
       const mat = new THREE.SpriteMaterial({ map: keyTex, transparent: true });
@@ -995,6 +1110,27 @@ export class LevelManager {
         sprite,
         baseY,
         phase: i * 1.6,
+        cooldown: 0,
+      });
+    }
+
+    // 道中に低確率（30%）でそのレベルの地図が落ちている！
+    if (def.id !== 'test-room' && cursor < filtered.length && Math.random() < 0.3) {
+      const mapCell = filtered[cursor++];
+      const mapTex = getMapSpriteTexture();
+      const mat = new THREE.SpriteMaterial({ map: mapTex, transparent: true });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.85, 0.85, 1);
+      const baseY = 0.82;
+      sprite.position.set(mapCell.gx * CELL_SIZE, baseY, mapCell.gz * CELL_SIZE);
+      this.root.add(sprite);
+      this.pickups.push({
+        id: `pickup_map_${def.id}_${Date.now().toString(36)}`,
+        kind: 'map',
+        position: new THREE.Vector3(mapCell.gx * CELL_SIZE, baseY, mapCell.gz * CELL_SIZE),
+        sprite,
+        baseY,
+        phase: 2.2,
         cooldown: 0,
       });
     }
@@ -1365,6 +1501,9 @@ export class LevelManager {
     this.removeWorldBasket();
     this.clearArrivedBird();
     this.level7 = null;
+    this.level1Lights = [];
+    this.level1HemiLight = null;
+    this.safeRefugePositions = [];
     this.pickups = [];
     this.wallMeshes.length = 0;
     this.mountedNotes = [];
