@@ -1,0 +1,195 @@
+export type ItemTypeId =
+  | 'almond_water'
+  | 'battery'
+  | 'juice'
+  | 'energy_bar'
+  | 'small_bag'
+  | 'axolotl_plush'
+  | 'transceiver'
+  | 'group_transceiver'
+  | 'pen';
+
+export type ItemCategory = 'consumable' | 'battery' | 'bag' | 'helper';
+
+export interface ItemDefinition {
+  id: ItemTypeId;
+  name: string;
+  shortName: string;
+  width: number;
+  height: number;
+  category: ItemCategory;
+  description: string;
+  cranePrize: boolean;
+  craneWeight: number;
+  accentColor: string;
+  bgColor: string;
+  effects?: {
+    sanity?: number;
+    stamina?: number;
+    speedBoost?: number; // multiplier addition e.g. 0.25 = +25%
+    speedDuration?: number; // seconds
+    rechargeFlashlight?: boolean;
+    unlockSmallBag?: boolean;
+    preventDeathInMainHand?: boolean;
+    commsMode?: 'direct' | 'group';
+    wallPen?: boolean;
+  };
+}
+
+export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
+  almond_water: {
+    id: 'almond_water',
+    name: 'アーモンドウォーター',
+    shortName: 'アーモンド水',
+    width: 3,
+    height: 5,
+    category: 'consumable',
+    description: '正気度を大きく回復し、スタミナと移動速度を少し上げる定番の飲料。',
+    cranePrize: true,
+    craneWeight: 18,
+    accentColor: '#7dd3fc',
+    bgColor: '#13324a',
+    effects: {
+      sanity: 42,
+      stamina: 28,
+      speedBoost: 0.18,
+      speedDuration: 18,
+    },
+  },
+  battery: {
+    id: 'battery',
+    name: '電池',
+    shortName: '電池',
+    width: 1,
+    height: 2,
+    category: 'battery',
+    description: '懐中電灯のバッテリーを満タン（1時間分）に回復する。',
+    cranePrize: true,
+    craneWeight: 22,
+    accentColor: '#facc15',
+    bgColor: '#3f3512',
+    effects: {
+      rechargeFlashlight: true,
+    },
+  },
+  juice: {
+    id: 'juice',
+    name: 'ジュース',
+    shortName: 'ジュース',
+    width: 3,
+    height: 5,
+    category: 'consumable',
+    description: '甘くて爽やか。正気度・スタミナ・移動速度をバランス良く増やす。',
+    cranePrize: true,
+    craneWeight: 16,
+    accentColor: '#fb923c',
+    bgColor: '#472512',
+    effects: {
+      sanity: 24,
+      stamina: 48,
+      speedBoost: 0.28,
+      speedDuration: 22,
+    },
+  },
+  energy_bar: {
+    id: 'energy_bar',
+    name: 'エネルギーバー',
+    shortName: 'エネバー',
+    width: 3,
+    height: 5,
+    category: 'consumable',
+    description: '高カロリー行動食。スタミナと移動速度を大幅に増やし、正気度も少し回復。',
+    cranePrize: true,
+    craneWeight: 16,
+    accentColor: '#f43f5e',
+    bgColor: '#451422',
+    effects: {
+      sanity: 16,
+      stamina: 65,
+      speedBoost: 0.38,
+      speedDuration: 25,
+    },
+  },
+  small_bag: {
+    id: 'small_bag',
+    name: '小さいカバン',
+    shortName: '小カバン',
+    width: 4,
+    height: 4,
+    category: 'bag',
+    description: '使用すると15×15の区切られたサブポケット（小さいカバン）が解放される。',
+    cranePrize: true,
+    craneWeight: 8,
+    accentColor: '#a78bfa',
+    bgColor: '#2c1f4a',
+    effects: {
+      unlockSmallBag: true,
+    },
+  },
+  axolotl_plush: {
+    id: 'axolotl_plush',
+    name: 'ウーパールーパーのぬいぐるみ',
+    shortName: 'ウーパー',
+    width: 5,
+    height: 5,
+    category: 'helper',
+    description: 'メインハンドに持つことで効果を発揮。敵に捕まった時、1回だけ死亡を免れる！',
+    cranePrize: true,
+    craneWeight: 9,
+    accentColor: '#f472b6',
+    bgColor: '#4a1b34',
+    effects: {
+      preventDeathInMainHand: true,
+    },
+  },
+  transceiver: {
+    id: 'transceiver',
+    name: 'トランシーバー',
+    shortName: '無線機',
+    width: 3,
+    height: 5,
+    category: 'helper',
+    description: 'メインハンドで使用可能。連絡したい相手の名前を打って連絡ボタンを押すと通信できる。',
+    cranePrize: true,
+    craneWeight: 10,
+    accentColor: '#4ade80',
+    bgColor: '#143b24',
+    effects: {
+      commsMode: 'direct',
+    },
+  },
+  group_transceiver: {
+    id: 'group_transceiver',
+    name: 'トランシーバー（グループ）',
+    shortName: 'グループ無線',
+    width: 3,
+    height: 5,
+    category: 'helper',
+    description: 'メインハンドで使用可能。グループ名を打って連絡を押すとそのグループ全員と通信できる。',
+    cranePrize: true,
+    craneWeight: 10,
+    accentColor: '#2dd4bf',
+    bgColor: '#133a38',
+    effects: {
+      commsMode: 'group',
+    },
+  },
+  pen: {
+    id: 'pen',
+    name: 'ペン',
+    shortName: 'ペン',
+    width: 1,
+    height: 4,
+    category: 'helper',
+    description: 'メインハンドで使用可能。目の前の壁に好きな文字・目印を書き残せる。',
+    cranePrize: true,
+    craneWeight: 12,
+    accentColor: '#e2e8f0',
+    bgColor: '#27303f',
+    effects: {
+      wallPen: true,
+    },
+  },
+};
+
+export const ITEM_TYPE_LIST: ItemTypeId[] = Object.keys(ITEM_DEFINITIONS) as ItemTypeId[];

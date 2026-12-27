@@ -1,0 +1,104 @@
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import {
+  DEFAULT_SERVER_PORT,
+  type ClientMessage,
+  type ServerMessage,
+} from '@backrooms/shared';
+import { WebSocket, WebSocketServer } from 'ws';
+import { RoomManager } from './RoomManager.js';
+
+const port = Number(process.env.PORT ?? DEFAULT_SERVER_PORT);
+const roomManager = new RoomManager();
+
+const httpServer = createServer((req, res) => {
+  if (req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ status: 'ok' }));
+    return;
+  }
+
+  res.writeHead(404);
+  res.end('Not Found');
+});
+
+const wss = new WebSocketServer({ server: httpServer, path: '/ws' });
+
+function send(socket: WebSocket, message: ServerMessage): void {
+  if (socket.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify(message));
+  }
+}
+
+wss.on('connection', (socket) => {
+  const playerId = randomUUID();
+  let currentRoomId: string | null = null;
+
+  socket.on('message', (raw) => {
+    let message: ClientMessage;
+    try {
+      message = JSON.parse(raw.toString()) as ClientMessage;
+    } catch {
+      send(socket, { type: 'error', message: 'Invalid JSON payload.' });
+      return;
+    }
+
+    switch (message.type) {
+      case 'join': {
+        if (currentRoomId) {
+          roomManager.removePlayer(currentRoomId, playerId);
+          currentRoomId = null;
+        }
+
+        const roomId = message.roomId.trim() || 'default';
+        const playerName = message.playerName.trim() || 'Wanderer';
+        const room = roomManager.getOrCreateRoom(roomId);
+
+        if (room.addPlayer(socket, playerId, playerName)) {
+          currentRoomId = roomId;
+        }
+        break;
+      }
+
+      case 'state': {
+        if (!currentRoomId) {
+          return;
+        }
+        const room = roomManager.getRoom(currentRoomId);
+        room?.updatePlayerState(playerId, message.position, message.rotationY);
+        break;
+      }
+
+      case 'ping': {
+        send(socket, {
+          type: 'pong',
+          timestamp: message.timestamp,
+          serverTime: Date.now(),
+        });
+        break;
+      }
+    }
+  });
+
+  socket.on('close', () => {
+    if (currentRoomId) {
+      roomManager.removePlayer(currentRoomId, playerId);
+      currentRoomId = null;
+    }
+  });
+});
+
+httpServer.listen(port, () => {
+  console.log(`[server] WebSocket server listening on ws://localhost:${port}/ws`);
+});
+
+function shutdown(): void {
+  roomManager.disposeAll();
+  wss.close();
+  httpServer.close(() => {
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

@@ -1,0 +1,289 @@
+import * as THREE from 'three';
+import type { InventoryManager } from '../inventory/InventoryManager';
+import type { LevelManager } from '../world/LevelManager';
+
+export class PlayerController {
+  readonly position = new THREE.Vector3(4, 1.6, 4);
+  yaw = 0;
+  pitch = 0;
+
+  sanity = 100;
+  stamina = 100;
+  speedBoost = 0;
+  speedBoostTimer = 0;
+  invincibleTimer = 0;
+
+  flashlightOn = false;
+  sprinting = false;
+
+  private readonly keys = new Set<string>();
+  private touchMoveX = 0;
+  private touchMoveY = 0;
+  private touchSprint = false;
+  private active = false;
+  private pointerLocked = false;
+  private mouseDragging = false;
+  private lastMouseX = 0;
+  private lastMouseY = 0;
+  private flashlightSaveAccum = 0;
+
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly domElement: HTMLElement;
+  private readonly flashlight: THREE.SpotLight;
+  private readonly flashlightTarget: THREE.Object3D;
+
+  constructor(
+    camera: THREE.PerspectiveCamera,
+    scene: THREE.Scene,
+    domElement: HTMLElement,
+  ) {
+    this.camera = camera;
+    this.domElement = domElement;
+
+    this.flashlight = new THREE.SpotLight(0xfff8e7, 0, 26, Math.PI / 4.8, 0.45, 1.1);
+    this.flashlightTarget = new THREE.Object3D();
+    scene.add(this.flashlight);
+    scene.add(this.flashlightTarget);
+    this.flashlight.target = this.flashlightTarget;
+
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    document.addEventListener('mousemove', this.onMouseMove);
+    this.domElement.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mouseup', this.onMouseUp);
+  }
+
+  setActive(active: boolean): void {
+    this.active = active;
+    if (!active) {
+      this.keys.clear();
+      this.touchMoveX = 0;
+      this.touchMoveY = 0;
+      this.touchSprint = false;
+      this.mouseDragging = false;
+      if (document.pointerLockElement === this.domElement) {
+        document.exitPointerLock();
+      }
+    }
+  }
+
+  resetForLevel(spawnPos: THREE.Vector3): void {
+    this.position.copy(spawnPos);
+    this.position.y = 1.6;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.invincibleTimer = 2.0;
+    this.syncCamera();
+  }
+
+  resetRunStats(): void {
+    this.sanity = 100;
+    this.stamina = 100;
+    this.speedBoost = 0;
+    this.speedBoostTimer = 0;
+    this.invincibleTimer = 2.0;
+    this.flashlightOn = false;
+  }
+
+  setTouchMove(x: number, y: number): void {
+    this.touchMoveX = x;
+    this.touchMoveY = y;
+  }
+
+  setTouchSprint(sprinting: boolean): void {
+    this.touchSprint = sprinting;
+  }
+
+  addLookDelta(dx: number, dy: number): void {
+    if (!this.active) return;
+    const sensitivity = 0.0042;
+    this.yaw -= dx * sensitivity;
+    this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch - dy * sensitivity));
+  }
+
+  toggleFlashlight(inventory: InventoryManager): { ok: boolean; reason?: string } {
+    if (inventory.mainHand !== null) {
+      this.flashlightOn = false;
+      return {
+        ok: false,
+        reason: 'メインハンドにアイテムを持っているため懐中電灯は使えません（手を空にしてください）',
+      };
+    }
+    if (inventory.flashlightSeconds <= 0) {
+      this.flashlightOn = false;
+      return {
+        ok: false,
+        reason: '懐中電灯の電池切れです！電池を使って満タンにしてください。',
+      };
+    }
+    this.flashlightOn = !this.flashlightOn;
+    return { ok: true };
+  }
+
+  applyConsumable(opts: {
+    sanity?: number;
+    stamina?: number;
+    speedBoost?: number;
+    speedDuration?: number;
+  }): void {
+    if (opts.sanity) {
+      this.sanity = Math.min(100, this.sanity + opts.sanity);
+    }
+    if (opts.stamina) {
+      this.stamina = Math.min(100, this.stamina + opts.stamina);
+    }
+    if (opts.speedBoost && opts.speedDuration) {
+      this.speedBoost = Math.max(this.speedBoost, opts.speedBoost);
+      this.speedBoostTimer = Math.max(this.speedBoostTimer, opts.speedDuration);
+    }
+  }
+
+  update(
+    dt: number,
+    levels: LevelManager,
+    inventory: InventoryManager,
+    sanityDrainPerSec: number,
+  ): void {
+    if (this.invincibleTimer > 0) {
+      this.invincibleTimer = Math.max(0, this.invincibleTimer - dt);
+    }
+
+    if (this.speedBoostTimer > 0) {
+      this.speedBoostTimer = Math.max(0, this.speedBoostTimer - dt);
+      if (this.speedBoostTimer <= 0) {
+        this.speedBoost = 0;
+      }
+    }
+
+    // Flashlight rule: only usable when main hand is empty and battery > 0
+    if (inventory.mainHand !== null || inventory.flashlightSeconds <= 0) {
+      this.flashlightOn = false;
+    }
+
+    if (this.flashlightOn && this.active) {
+      inventory.consumeFlashlight(dt);
+      this.flashlightSaveAccum += dt;
+      if (this.flashlightSaveAccum >= 5) {
+        this.flashlightSaveAccum = 0;
+        inventory.save();
+      }
+    }
+
+    // Update flashlight spotlight transform & intensity
+    this.flashlight.intensity = this.flashlightOn ? 3.8 : 0;
+
+    if (!this.active) {
+      this.syncCamera();
+      return;
+    }
+
+    // Movement input (keyboard + touch joystick)
+    let inputForward = 0;
+    let inputRight = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) inputForward += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) inputForward -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) inputRight += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) inputRight -= 1;
+
+    inputForward += -this.touchMoveY;
+    inputRight += this.touchMoveX;
+
+    const len = Math.hypot(inputForward, inputRight);
+    if (len > 1) {
+      inputForward /= len;
+      inputRight /= len;
+    }
+
+    const wantsSprint =
+      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint) && len > 0.1;
+
+    if (wantsSprint && this.stamina > 3) {
+      this.sprinting = true;
+      this.stamina = Math.max(0, this.stamina - 18 * dt);
+    } else {
+      this.sprinting = false;
+      this.stamina = Math.min(100, this.stamina + 12 * dt);
+    }
+
+    // Sanity drain (reduced when flashlight is on)
+    const sanityFactor = this.flashlightOn ? 0.55 : 1.0;
+    this.sanity = Math.max(0, this.sanity - sanityDrainPerSec * sanityFactor * dt);
+
+    const sanitySpeedPenalty = this.sanity < 20 ? 0.85 : 1.0;
+    const baseSpeed = this.sprinting ? 5.8 : 3.6;
+    const speed = baseSpeed * (1 + this.speedBoost) * sanitySpeedPenalty;
+
+    if (len > 0.01) {
+      const forwardX = -Math.sin(this.yaw);
+      const forwardZ = -Math.cos(this.yaw);
+      const rightX = Math.cos(this.yaw);
+      const rightZ = -Math.sin(this.yaw);
+
+      this.position.x += (forwardX * inputForward + rightX * inputRight) * speed * dt;
+      this.position.z += (forwardZ * inputForward + rightZ * inputRight) * speed * dt;
+      levels.resolveCollision(this.position, 0.48);
+    }
+
+    this.syncCamera();
+  }
+
+  private syncCamera(): void {
+    this.camera.position.copy(this.position);
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.y = this.yaw;
+    this.camera.rotation.x = this.pitch;
+
+    // Position flashlight slightly lower-right of camera
+    const forward = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);
+    this.flashlight.position.copy(this.camera.position);
+    this.flashlightTarget.position.copy(this.camera.position).addScaledVector(forward, 10);
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (!this.active) return;
+    this.keys.add(e.code);
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private readonly onPointerLockChange = (): void => {
+    this.pointerLocked = document.pointerLockElement === this.domElement;
+  };
+
+  private readonly onMouseDown = (e: MouseEvent): void => {
+    if (!this.active || e.button !== 0) return;
+    // Allow drag-to-look without forcing pointer lock (smooth on all browsers & embedded panes)
+    this.mouseDragging = true;
+    this.lastMouseX = e.clientX;
+    this.lastMouseY = e.clientY;
+  };
+
+  private readonly onMouseUp = (): void => {
+    this.mouseDragging = false;
+  };
+
+  private readonly onMouseMove = (e: MouseEvent): void => {
+    if (!this.active) return;
+    if (this.pointerLocked) {
+      this.addLookDelta(e.movementX, e.movementY);
+    } else if (this.mouseDragging) {
+      const dx = e.clientX - this.lastMouseX;
+      const dy = e.clientY - this.lastMouseY;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+      this.addLookDelta(dx * 1.4, dy * 1.4);
+    }
+  };
+
+  dispose(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.removeEventListener('mousemove', this.onMouseMove);
+    this.domElement.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mouseup', this.onMouseUp);
+  }
+}

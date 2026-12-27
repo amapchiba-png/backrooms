@@ -1,0 +1,361 @@
+import {
+  FLASHLIGHT_MAX_SECONDS,
+  ITEM_DEFINITIONS,
+  type LevelDefinition,
+} from '@backrooms/shared';
+import type { InventoryManager } from '../inventory/InventoryManager';
+import { getItemIconDataUrl } from '../inventory/ItemArt';
+
+export interface GameHudCallbacks {
+  onOpenBag: () => void;
+  onExitToMenu: () => void;
+  onToggleFlashlight: () => void;
+  onUseMainHand: () => void;
+  onSelectHandItem: (instanceId: string | null) => void;
+  onMoveVector: (x: number, y: number) => void;
+  onLookDelta: (dx: number, dy: number) => void;
+  onSprintChange: (sprinting: boolean) => void;
+}
+
+export class GameHud {
+  readonly root: HTMLDivElement;
+  private readonly inventory: InventoryManager;
+  private readonly callbacks: GameHudCallbacks;
+
+  private readonly levelTitleEl: HTMLDivElement;
+  private readonly levelRouteEl: HTMLDivElement;
+  private readonly sanityBarEl: HTMLDivElement;
+  private readonly staminaBarEl: HTMLDivElement;
+  private readonly speedBadgeEl: HTMLSpanElement;
+  private readonly flashlightBadgeEl: HTMLSpanElement;
+  private readonly handPreviewEl: HTMLDivElement;
+  private readonly quickBarEl: HTMLDivElement;
+  private readonly toastEl: HTMLDivElement;
+  private readonly dangerVignetteEl: HTMLDivElement;
+  private readonly flashlightBtn: HTMLButtonElement;
+  private readonly useBtn: HTMLButtonElement;
+  private readonly sprintBtn: HTMLButtonElement;
+  private readonly resultOverlayEl: HTMLDivElement;
+
+  private toastTimer: number | null = null;
+  private sprintActive = false;
+
+  // Touch joystick state
+  private joyPointerId: number | null = null;
+  private joyCenterX = 0;
+  private joyCenterY = 0;
+  private readonly joyKnobEl: HTMLDivElement;
+  private readonly joyBaseEl: HTMLDivElement;
+
+  // Touch look state
+  private lookPointerId: number | null = null;
+  private lookLastX = 0;
+  private lookLastY = 0;
+
+  constructor(inventory: InventoryManager, callbacks: GameHudCallbacks) {
+    this.inventory = inventory;
+    this.callbacks = callbacks;
+
+    this.root = document.createElement('div');
+    this.root.className = 'game-hud hidden';
+    this.root.innerHTML = `
+      <div class="danger-vignette" data-danger></div>
+      <div class="look-touch-zone" data-look-zone></div>
+
+      <div class="hud-top-left">
+        <div class="hud-level-title" data-level-title>Level 0</div>
+        <div class="hud-level-route" data-level-route>1 / 8 → Level 3999</div>
+        <div class="hud-bars">
+          <div class="stat-row">
+            <span>正気度</span>
+            <div class="stat-bar"><div class="stat-fill sanity-fill" data-sanity-bar></div></div>
+          </div>
+          <div class="stat-row">
+            <span>スタミナ</span>
+            <div class="stat-bar"><div class="stat-fill stamina-fill" data-stamina-bar></div></div>
+          </div>
+        </div>
+        <div class="hud-badges">
+          <span class="hud-badge" data-flashlight-badge>🔦 60:00</span>
+          <span class="hud-badge speed-badge hidden" data-speed-badge>⚡ 速度UP</span>
+        </div>
+      </div>
+
+      <div class="hud-top-right">
+        <button class="btn btn-accent hud-btn" data-action="bag">🎒 カバン</button>
+        <button class="btn btn-secondary hud-btn" data-action="exit">🚪 途中退出</button>
+      </div>
+
+      <div class="crosshair">+</div>
+      <div class="hud-toast hidden" data-toast></div>
+
+      <div class="hud-bottom-left">
+        <div class="joystick-base" data-joy-base>
+          <div class="joystick-knob" data-joy-knob></div>
+        </div>
+        <button class="btn btn-secondary hud-sprint-btn" data-action="sprint">🏃 ダッシュ</button>
+      </div>
+
+      <div class="hud-bottom-right">
+        <div class="hud-hand-row">
+          <div class="hud-hand-preview" data-hand-preview></div>
+          <div class="hud-action-col">
+            <button class="btn btn-primary hud-use-btn" data-action="use">使用する</button>
+            <button class="btn btn-secondary hud-fl-btn" data-action="flashlight">🔦 ライト</button>
+          </div>
+        </div>
+        <div class="hud-quick-bar" data-quick-bar></div>
+      </div>
+
+      <div class="result-overlay hidden" data-result-overlay></div>
+    `;
+
+    this.levelTitleEl = this.root.querySelector('[data-level-title]')!;
+    this.levelRouteEl = this.root.querySelector('[data-level-route]')!;
+    this.sanityBarEl = this.root.querySelector('[data-sanity-bar]')!;
+    this.staminaBarEl = this.root.querySelector('[data-stamina-bar]')!;
+    this.speedBadgeEl = this.root.querySelector('[data-speed-badge]')!;
+    this.flashlightBadgeEl = this.root.querySelector('[data-flashlight-badge]')!;
+    this.handPreviewEl = this.root.querySelector('[data-hand-preview]')!;
+    this.quickBarEl = this.root.querySelector('[data-quick-bar]')!;
+    this.toastEl = this.root.querySelector('[data-toast]')!;
+    this.dangerVignetteEl = this.root.querySelector('[data-danger]')!;
+    this.flashlightBtn = this.root.querySelector('[data-action="flashlight"]')!;
+    this.useBtn = this.root.querySelector('[data-action="use"]')!;
+    this.sprintBtn = this.root.querySelector('[data-action="sprint"]')!;
+    this.resultOverlayEl = this.root.querySelector('[data-result-overlay]')!;
+    this.joyBaseEl = this.root.querySelector('[data-joy-base]')!;
+    this.joyKnobEl = this.root.querySelector('[data-joy-knob]')!;
+
+    this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenBag();
+    });
+    this.root.querySelector('[data-action="exit"]')?.addEventListener('click', () => {
+      this.callbacks.onExitToMenu();
+    });
+    this.flashlightBtn.addEventListener('click', () => {
+      this.callbacks.onToggleFlashlight();
+    });
+    this.useBtn.addEventListener('click', () => {
+      this.callbacks.onUseMainHand();
+    });
+    this.sprintBtn.addEventListener('click', () => {
+      this.sprintActive = !this.sprintActive;
+      this.sprintBtn.classList.toggle('active', this.sprintActive);
+      this.callbacks.onSprintChange(this.sprintActive);
+    });
+
+    this.setupTouchJoystick();
+    this.setupTouchLook();
+
+    this.inventory.onChange(() => this.renderQuickHandBar());
+    this.renderQuickHandBar();
+  }
+
+  show(): void {
+    this.root.classList.remove('hidden');
+    this.resultOverlayEl.classList.add('hidden');
+    this.renderQuickHandBar();
+  }
+
+  hide(): void {
+    this.root.classList.add('hidden');
+    this.sprintActive = false;
+    this.sprintBtn.classList.remove('active');
+    this.callbacks.onSprintChange(false);
+    this.callbacks.onMoveVector(0, 0);
+  }
+
+  setLevelInfo(def: LevelDefinition, stepIndex: number, totalSteps: number): void {
+    this.levelTitleEl.textContent = `${def.levelNumber}: ${def.name}`;
+    this.levelRouteEl.textContent = `進行 ${stepIndex + 1} / ${totalSteps} ｜ ${def.fandomRouteHint}`;
+  }
+
+  updateStats(params: {
+    sanity: number;
+    stamina: number;
+    speedBoostTimer: number;
+    flashlightOn: boolean;
+    nearestEnemyDist: number;
+  }): void {
+    this.sanityBarEl.style.width = `${Math.max(0, Math.min(100, params.sanity))}%`;
+    this.staminaBarEl.style.width = `${Math.max(0, Math.min(100, params.stamina))}%`;
+
+    if (params.speedBoostTimer > 0) {
+      this.speedBadgeEl.classList.remove('hidden');
+      this.speedBadgeEl.textContent = `⚡ 速度UP (${Math.ceil(params.speedBoostTimer)}s)`;
+    } else {
+      this.speedBadgeEl.classList.add('hidden');
+    }
+
+    const secs = Math.ceil(this.inventory.flashlightSeconds);
+    const mins = Math.floor(secs / 60);
+    const rem = secs % 60;
+    const pct = Math.round((this.inventory.flashlightSeconds / FLASHLIGHT_MAX_SECONDS) * 100);
+    this.flashlightBadgeEl.textContent = `🔦 ${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')} (${pct}%)`;
+    this.flashlightBtn.classList.toggle('active', params.flashlightOn);
+    this.flashlightBtn.disabled = this.inventory.mainHand !== null;
+
+    // Danger red vignette when enemy is close
+    const dangerAlpha =
+      params.nearestEnemyDist < 10 ? Math.max(0, (10 - params.nearestEnemyDist) / 10) * 0.65 : 0;
+    this.dangerVignetteEl.style.opacity = dangerAlpha.toFixed(2);
+  }
+
+  renderQuickHandBar(): void {
+    const mh = this.inventory.mainHand;
+    if (mh) {
+      const def = ITEM_DEFINITIONS[mh.typeId];
+      this.handPreviewEl.innerHTML = `
+        <img src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" />
+        <div>
+          <div class="hp-label">メインハンド</div>
+          <div class="hp-name">${def.shortName}</div>
+        </div>
+      `;
+      this.useBtn.disabled = false;
+    } else {
+      this.handPreviewEl.innerHTML = `
+        <div class="hp-empty">🔦</div>
+        <div>
+          <div class="hp-label">メインハンド</div>
+          <div class="hp-name">空（ライト可）</div>
+        </div>
+      `;
+      this.useBtn.disabled = true;
+    }
+
+    this.quickBarEl.innerHTML = '';
+
+    // Button 0: Empty hand (for flashlight)
+    const emptyBtn = document.createElement('button');
+    emptyBtn.type = 'button';
+    emptyBtn.className = `quick-slot-btn ${mh === null ? 'active' : ''}`;
+    emptyBtn.innerHTML = `<span class="qs-emoji">🔦</span><span>空手</span>`;
+    emptyBtn.addEventListener('click', () => this.callbacks.onSelectHandItem(null));
+    this.quickBarEl.appendChild(emptyBtn);
+
+    // Buttons for items in bag (+ currently held item)
+    const uniqueVisible = this.inventory.items.slice(0, 8);
+    if (mh) {
+      const activeBtn = document.createElement('button');
+      activeBtn.type = 'button';
+      activeBtn.className = 'quick-slot-btn active';
+      const def = ITEM_DEFINITIONS[mh.typeId];
+      activeBtn.style.borderColor = def.accentColor;
+      activeBtn.innerHTML = `<img src="${getItemIconDataUrl(mh.typeId)}" alt="${def.shortName}" /><span>${def.shortName}</span>`;
+      activeBtn.addEventListener('click', () => this.callbacks.onSelectHandItem(mh.instanceId));
+      this.quickBarEl.appendChild(activeBtn);
+    }
+
+    for (const item of uniqueVisible) {
+      const def = ITEM_DEFINITIONS[item.typeId];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quick-slot-btn';
+      btn.style.borderColor = def.accentColor;
+      btn.innerHTML = `<img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" /><span>${def.shortName}</span>`;
+      btn.addEventListener('click', () => this.callbacks.onSelectHandItem(item.instanceId));
+      this.quickBarEl.appendChild(btn);
+    }
+  }
+
+  showToast(message: string, durationMs = 2800): void {
+    this.toastEl.textContent = message;
+    this.toastEl.classList.remove('hidden');
+    if (this.toastTimer !== null) {
+      clearTimeout(this.toastTimer);
+    }
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.classList.add('hidden');
+      this.toastTimer = null;
+    }, durationMs);
+  }
+
+  showResultScreen(opts: {
+    victory: boolean;
+    title: string;
+    subtitle: string;
+    onReturnToMenu: () => void;
+  }): void {
+    this.resultOverlayEl.classList.remove('hidden');
+    this.resultOverlayEl.innerHTML = `
+      <div class="result-card ${opts.victory ? 'victory' : 'gameover'}">
+        <h2>${opts.title}</h2>
+        <p>${opts.subtitle}</p>
+        <button class="btn btn-primary btn-lg" data-result-menu>メインメニューへ戻る</button>
+      </div>
+    `;
+    this.resultOverlayEl.querySelector('[data-result-menu]')?.addEventListener('click', () => {
+      this.resultOverlayEl.classList.add('hidden');
+      opts.onReturnToMenu();
+    });
+  }
+
+  private setupTouchJoystick(): void {
+    const maxRadius = 42;
+    this.joyBaseEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.joyPointerId = e.pointerId;
+      this.joyBaseEl.setPointerCapture(e.pointerId);
+      const rect = this.joyBaseEl.getBoundingClientRect();
+      this.joyCenterX = rect.left + rect.width / 2;
+      this.joyCenterY = rect.top + rect.height / 2;
+      this.updateJoystick(e.clientX, e.clientY, maxRadius);
+    });
+
+    this.joyBaseEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.joyPointerId) return;
+      this.updateJoystick(e.clientX, e.clientY, maxRadius);
+    });
+
+    const resetJoy = (e: PointerEvent) => {
+      if (e.pointerId !== this.joyPointerId) return;
+      this.joyPointerId = null;
+      this.joyKnobEl.style.transform = 'translate(0px, 0px)';
+      this.callbacks.onMoveVector(0, 0);
+    };
+    this.joyBaseEl.addEventListener('pointerup', resetJoy);
+    this.joyBaseEl.addEventListener('pointercancel', resetJoy);
+  }
+
+  private updateJoystick(clientX: number, clientY: number, maxRadius: number): void {
+    const dx = clientX - this.joyCenterX;
+    const dy = clientY - this.joyCenterY;
+    const dist = Math.hypot(dx, dy);
+    const clamped = Math.min(dist, maxRadius);
+    const angle = Math.atan2(dy, dx);
+    const kx = Math.cos(angle) * clamped;
+    const ky = Math.sin(angle) * clamped;
+    this.joyKnobEl.style.transform = `translate(${kx}px, ${ky}px)`;
+    this.callbacks.onMoveVector(kx / maxRadius, ky / maxRadius);
+  }
+
+  private setupTouchLook(): void {
+    const zone = this.root.querySelector('[data-look-zone]') as HTMLDivElement;
+    zone.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return; // Mouse look is handled directly on canvas
+      this.lookPointerId = e.pointerId;
+      this.lookLastX = e.clientX;
+      this.lookLastY = e.clientY;
+      zone.setPointerCapture(e.pointerId);
+    });
+
+    zone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.lookPointerId) return;
+      const dx = e.clientX - this.lookLastX;
+      const dy = e.clientY - this.lookLastY;
+      this.lookLastX = e.clientX;
+      this.lookLastY = e.clientY;
+      this.callbacks.onLookDelta(dx * 1.45, dy * 1.45);
+    });
+
+    const endLook = (e: PointerEvent) => {
+      if (e.pointerId !== this.lookPointerId) return;
+      this.lookPointerId = null;
+    };
+    zone.addEventListener('pointerup', endLook);
+    zone.addEventListener('pointercancel', endLook);
+  }
+}
