@@ -13,6 +13,8 @@ import {
 } from '../inventory/ItemArt';
 import {
   createCeilingTexture,
+  createCityBuildingTexture,
+  createCityRoadTexture,
   createFloorTexture,
   createWallNoteTexture,
   createWallTexture,
@@ -130,33 +132,49 @@ export class LevelManager {
     this.currentDef = def;
 
     const isDark = DARK_PHYSICS_LEVELS.has(levelId);
+    const isOutdoorCity = levelId === 'level-11';
 
-    // 暗い階層（Level 6 / Level 94 等）は光の物理演算を強調し、懐中電灯なしでは壁が見えにくい
-    this.scene.background = new THREE.Color(isDark ? '#020204' : def.fogColor);
+    // 暗い階層は光の物理演算を強調 / Level 11 は青白い曇り空の屋外大都市
+    const skyColor = isOutdoorCity ? '#8fb2d4' : isDark ? '#020204' : def.fogColor;
+    this.scene.background = new THREE.Color(skyColor);
     this.scene.fog = new THREE.FogExp2(
-      isDark ? '#020204' : def.fogColor,
-      isDark ? Math.max(def.fogDensity, 0.115) : def.fogDensity,
+      skyColor,
+      isOutdoorCity ? 0.022 : isDark ? Math.max(def.fogDensity, 0.115) : def.fogDensity,
     );
 
-    const ambientStrength = isDark
-      ? levelId === 'level-6'
-        ? 0.025
-        : 0.055
-      : def.ambientIntensity;
-    const hemi = new THREE.HemisphereLight(def.lightColor, def.floorColor, ambientStrength);
+    const ambientStrength = isOutdoorCity
+      ? 0.95
+      : isDark
+        ? levelId === 'level-6'
+          ? 0.025
+          : 0.055
+        : def.ambientIntensity;
+    const hemi = new THREE.HemisphereLight(
+      isOutdoorCity ? '#e6f2ff' : def.lightColor,
+      isOutdoorCity ? '#4b5563' : def.floorColor,
+      ambientStrength,
+    );
     this.root.add(hemi);
 
-    this.gridSize = def.mazeSize % 2 === 0 ? def.mazeSize + 1 : def.mazeSize;
-    this.grid = this.generateRoomyBackroomsMap(
-      this.gridSize,
-      this.hashString(`${levelId}_${seedOffset}`),
-      levelId,
-    );
+    if (isOutdoorCity) {
+      const sun = new THREE.DirectionalLight(0xfff8eb, 0.85);
+      sun.position.set(30, 50, 20);
+      this.root.add(sun);
+    }
+
+    this.gridSize = isOutdoorCity ? 15 : def.mazeSize % 2 === 0 ? def.mazeSize + 1 : def.mazeSize;
+    this.grid = isOutdoorCity
+      ? this.generateOutdoorCityGrid(this.gridSize, this.hashString(`${levelId}_${seedOffset}`))
+      : this.generateRoomyBackroomsMap(
+          this.gridSize,
+          this.hashString(`${levelId}_${seedOffset}`),
+          levelId,
+        );
 
     const totalSize = this.gridSize * CELL_SIZE;
 
-    const wallTex = createWallTexture(def);
-    const floorTex = createFloorTexture(def);
+    const wallTex = isOutdoorCity ? createCityBuildingTexture() : createWallTexture(def);
+    const floorTex = isOutdoorCity ? createCityRoadTexture() : createFloorTexture(def);
     floorTex.repeat.set(this.gridSize, this.gridSize);
     const ceilingTex = createCeilingTexture(def);
     ceilingTex.repeat.set(this.gridSize, this.gridSize);
@@ -180,10 +198,13 @@ export class LevelManager {
     floor.position.set(totalSize / 2 - CELL_SIZE / 2, 0, totalSize / 2 - CELL_SIZE / 2);
     this.root.add(floor);
 
-    const ceiling = new THREE.Mesh(planeGeo, ceilingMat);
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.set(totalSize / 2 - CELL_SIZE / 2, WALL_HEIGHT, totalSize / 2 - CELL_SIZE / 2);
-    this.root.add(ceiling);
+    // 屋外の Level 11 には天井を作らず空が見えるようにする！
+    if (!isOutdoorCity) {
+      const ceiling = new THREE.Mesh(planeGeo, ceilingMat);
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.set(totalSize / 2 - CELL_SIZE / 2, WALL_HEIGHT, totalSize / 2 - CELL_SIZE / 2);
+      this.root.add(ceiling);
+    }
 
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
     const wallMat = new THREE.MeshStandardMaterial({
@@ -198,10 +219,23 @@ export class LevelManager {
     for (let gz = 0; gz < this.gridSize; gz++) {
       for (let gx = 0; gx < this.gridSize; gx++) {
         if (this.grid[gz][gx] === 1) {
-          const wall = new THREE.Mesh(wallGeo, wallMat);
-          wall.position.set(gx * CELL_SIZE, WALL_HEIGHT / 2, gz * CELL_SIZE);
-          this.root.add(wall);
-          this.wallMeshes.push(wall);
+          if (isOutdoorCity) {
+            const isBorder = gx === 0 || gz === 0 || gx === this.gridSize - 1 || gz === this.gridSize - 1;
+            const bHeight = isBorder
+              ? 18 + ((gx * 7 + gz * 13) % 10)
+              : 10 + ((gx * 11 + gz * 17) % 14);
+            const bGeo = new THREE.BoxGeometry(CELL_SIZE, bHeight, CELL_SIZE);
+            this.disposables.push(bGeo);
+            const building = new THREE.Mesh(bGeo, wallMat);
+            building.position.set(gx * CELL_SIZE, bHeight / 2, gz * CELL_SIZE);
+            this.root.add(building);
+            this.wallMeshes.push(building);
+          } else {
+            const wall = new THREE.Mesh(wallGeo, wallMat);
+            wall.position.set(gx * CELL_SIZE, WALL_HEIGHT / 2, gz * CELL_SIZE);
+            this.root.add(wall);
+            this.wallMeshes.push(wall);
+          }
         } else {
           openCells.push({ gx, gz });
         }
@@ -253,8 +287,8 @@ export class LevelManager {
     // Level-specific 3D architectural props & decor!
     this.buildLevelDecorations(levelId, openCells, bestCell, def);
 
-    // Ceiling lights (disabled on dark physics levels so flashlight is truly needed!)
-    if (!isDark) {
+    // Ceiling lights (disabled on dark physics levels and outdoor city)
+    if (!isDark && !isOutdoorCity) {
       const lightStep = def.isSafeLevel ? 3 : 4;
       for (let gz = 1; gz < this.gridSize - 1; gz += lightStep) {
         for (let gx = 1; gx < this.gridSize - 1; gx += lightStep) {
@@ -282,6 +316,37 @@ export class LevelManager {
         Math.hypot(c.gx - 1, c.gz - 1) > 1.5 &&
         Math.hypot(c.gx - exitCell.gx, c.gz - exitCell.gz) > 1.5,
     );
+
+    if (levelId === 'level-11') {
+      // Level 11: Outdoor Endless City — Streetlamps & urban street props along wide avenues
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.5 });
+      const lampMat = new THREE.MeshStandardMaterial({
+        color: 0xfef9c3,
+        emissive: 0xfde047,
+        emissiveIntensity: 0.9,
+      });
+      const poleGeo = new THREE.CylinderGeometry(0.08, 0.11, 5.2, 8);
+      const headGeo = new THREE.BoxGeometry(0.45, 0.22, 0.45);
+      const benchMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+      const benchGeo = new THREE.BoxGeometry(1.4, 0.48, 0.52);
+      this.disposables.push(poleMat, lampMat, poleGeo, headGeo, benchMat, benchGeo);
+
+      for (let i = 0; i < Math.min(12, usable.length); i++) {
+        const cell = usable[Math.floor((i * usable.length) / 12)];
+        const pole = new THREE.Mesh(poleGeo, poleMat);
+        pole.position.set(cell.gx * CELL_SIZE + 1.45, 2.6, cell.gz * CELL_SIZE + 1.45);
+        const head = new THREE.Mesh(headGeo, lampMat);
+        head.position.set(cell.gx * CELL_SIZE + 1.45, 5.25, cell.gz * CELL_SIZE + 1.45);
+        this.root.add(pole, head);
+
+        if (i % 3 === 0) {
+          const bench = new THREE.Mesh(benchGeo, benchMat);
+          bench.position.set(cell.gx * CELL_SIZE - 1.2, 0.24, cell.gz * CELL_SIZE + 1.2);
+          this.root.add(bench);
+        }
+      }
+      return;
+    }
 
     if (levelId === 'level-4') {
       // Level 4: Office Desks + PCs (Monitors + Keyboards!)
@@ -779,6 +844,42 @@ export class LevelManager {
         cooldown: 0,
       });
     }
+  }
+
+  /**
+   * Level 11（The Endless City）専用：広い大通り・交差点・高層ビル群からなる屋外シティマップ
+   */
+  private generateOutdoorCityGrid(size: number, seed: number): number[][] {
+    let s = seed || 1111;
+    const rand = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 0xffffffff;
+    };
+
+    // Start fully open outdoors, with tall outer skyline border
+    const grid: number[][] = Array.from({ length: size }, (_, z) =>
+      Array.from({ length: size }, (__, x) =>
+        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+      ),
+    );
+
+    // Place spaced-out skyscraper blocks separated by wide 2-cell avenues
+    for (let z = 3; z < size - 2; z += 4) {
+      for (let x = 3; x < size - 2; x += 4) {
+        if (rand() < 0.85) {
+          grid[z][x] = 1;
+          if (x + 1 < size - 2 && rand() < 0.65) grid[z][x + 1] = 1;
+          if (z + 1 < size - 2 && rand() < 0.65) grid[z + 1][x] = 1;
+        }
+      }
+    }
+
+    // Ensure spawn (1,1) and exit corner area stay wide open
+    grid[1][1] = 0;
+    grid[1][2] = 0;
+    grid[2][1] = 0;
+    grid[size - 2][size - 2] = 0;
+    return grid;
   }
 
   /**

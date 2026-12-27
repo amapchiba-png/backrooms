@@ -273,3 +273,70 @@ export function createWallNoteTexture(text: string): THREE.CanvasTexture {
   texture.needsUpdate = true;
   return texture;
 }
+
+export function createCityBuildingTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [canvas, ctx] = createCanvas(size);
+
+  // Concrete skyscraper facade
+  ctx.fillStyle = '#64748b';
+  ctx.fillRect(0, 0, size, size);
+
+  // Horizontal floor ledges
+  ctx.fillStyle = '#475569';
+  for (let y = 0; y < size; y += 32) {
+    ctx.fillRect(0, y, size, 5);
+  }
+
+  // Rows of office windows (some dimly lit, some dark reflective blue)
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 4; col++) {
+      const wx = 12 + col * 62;
+      const wy = 9 + row * 32;
+      const lit = (row * 7 + col * 13) % 5 === 0;
+      ctx.fillStyle = lit ? '#fef3c7' : '#1e3a5f';
+      ctx.fillRect(wx, wy, 44, 18);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(wx, wy, 44, 18);
+      // Window reflection highlight
+      if (!lit) {
+        ctx.fillStyle = 'rgba(148, 197, 255, 0.22)';
+        ctx.fillRect(wx + 3, wy + 2, 16, 12);
+      }
+    }
+  }
+
+  addNoise(ctx, size, 0.06);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+export function createCityRoadTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [canvas, ctx] = createCanvas(size);
+
+  // Dark city asphalt
+  ctx.fillStyle = '#374151';
+  ctx.fillRect(0, 0, size, size);
+
+  // Sidewalk curb border hint
+  ctx.strokeStyle = '#6b7280';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, size - 10, size - 10);
+
+  // Dashed white lane line
+  ctx.fillStyle = 'rgba(241, 245, 249, 0.45)';
+  ctx.fillRect(size / 2 - 4, 20, 8, 56);
+  ctx.fillRect(size / 2 - 4, 130, 8, 56);
+
+  addNoise(ctx, size, 0.14);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
