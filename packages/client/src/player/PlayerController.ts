@@ -16,6 +16,7 @@ export class PlayerController {
   flashlightOn = false;
   sprinting = false;
   chasedInfiniteStamina = false;
+  staminaExhausted = false;
 
   private readonly keys = new Set<string>();
   private touchMoveX = 0;
@@ -88,6 +89,7 @@ export class PlayerController {
     this.invincibleTimer = 2.0;
     this.flashlightOn = false;
     this.chasedInfiniteStamina = false;
+    this.staminaExhausted = false;
   }
 
   setTouchMove(x: number, y: number): void {
@@ -203,12 +205,26 @@ export class PlayerController {
       (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint) && len > 0.1;
 
     // 敵に襲われている時はスタミナ無限！
+    // それ以外でスタミナが切れたら、マックス(100)になるまで歩きになる！
     if (isChasedByEnemy) {
       this.stamina = 100;
+      this.staminaExhausted = false;
       this.sprinting = wantsSprint;
-    } else if (wantsSprint && this.stamina > 3) {
+    } else if (this.staminaExhausted) {
+      this.sprinting = false;
+      this.stamina = Math.min(100, this.stamina + 14 * dt);
+      if (this.stamina >= 100) {
+        this.stamina = 100;
+        this.staminaExhausted = false;
+      }
+    } else if (wantsSprint && this.stamina > 0) {
       this.sprinting = true;
       this.stamina = Math.max(0, this.stamina - 18 * dt);
+      if (this.stamina <= 0) {
+        this.stamina = 0;
+        this.sprinting = false;
+        this.staminaExhausted = true;
+      }
     } else {
       this.sprinting = false;
       this.stamina = Math.min(100, this.stamina + 12 * dt);

@@ -146,7 +146,7 @@ export class GameApp {
 
     this.bagModal = new BagModal(this.inventory, {
       onUseItem: (item) => this.useItem(item),
-      onDropItemToWorld: (item) => this.dropItemFromPlayer(item),
+      onDropItemsToWorld: (item, count) => this.dropItemsFromPlayer(item, count),
       onDropBasketToWorld: () => this.dropBasketFromPlayer(),
       onClose: () => {
         if (this.mode === 'playing') {
@@ -439,16 +439,26 @@ export class GameApp {
     return this.player.position.clone().addScaledVector(forward, distance);
   }
 
-  private dropItemFromPlayer(item: InventoryItem): void {
+  private dropItemsFromPlayer(item: InventoryItem, count: number): void {
     if (this.mode !== 'playing') {
       this.hud.showToast('⚠ 地面に落とすのは探索中のみ可能です（消去は「捨てる」を使用）', 2600);
       return;
     }
     const def = ITEM_DEFINITIONS[item.typeId];
-    this.inventory.removeItem(item.instanceId);
-    this.levels.dropItemInWorld(item.typeId, this.getForwardDropPosition(1.7));
-    this.audio.playUseItem();
-    this.hud.showToast(`⬇ 「${def.name}」を足元に落としました！`, 2200);
+    const removed = this.inventory.removeMultipleOfType(item.typeId, count, item.instanceId);
+    const basePos = this.getForwardDropPosition(1.7);
+    removed.forEach((r, idx) => {
+      const angle = (idx / Math.max(1, removed.length)) * Math.PI * 2;
+      const spread = removed.length > 1 ? 0.35 : 0;
+      const dropPos = basePos.clone();
+      dropPos.x += Math.cos(angle) * spread;
+      dropPos.z += Math.sin(angle) * spread;
+      this.levels.dropItemInWorld(r.typeId, dropPos);
+    });
+    if (removed.length > 0) {
+      this.audio.playUseItem();
+      this.hud.showToast(`⬇ 「${def.name}」を ${removed.length}個 足元に落としました！`, 2200);
+    }
   }
 
   private dropBasketFromPlayer(): void {
@@ -562,14 +572,15 @@ export class GameApp {
     }
 
     if (eff.unlockSmallBag) {
-      if (this.inventory.smallBagUnlocked) {
-        this.hud.showToast('小さいカバン（15×15）はすでに解放済みです！');
+      if (!this.inventory.unlockSmallBag()) {
+        this.hud.showToast('小さいカバンは最大3つまで解放済みです！');
         return;
       }
-      this.inventory.unlockSmallBag();
       this.inventory.removeItem(item.instanceId);
       this.audio.playLevelClear();
-      this.hud.showToast('🎒 小さいカバン（15×15）が解放されました！');
+      this.hud.showToast(
+        `🎒 小さいカバン ${this.inventory.smallBagCount}/3（15×15）が解放されました！`,
+      );
       return;
     }
 
@@ -805,6 +816,7 @@ export class GameApp {
       flashlightOn: this.player.flashlightOn,
       nearestEnemyDist: nearestDist,
       isChased: isChasing,
+      staminaExhausted: this.player.staminaExhausted,
       onlinePeers,
     });
   }

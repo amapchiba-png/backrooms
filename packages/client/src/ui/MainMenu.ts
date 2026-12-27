@@ -150,7 +150,7 @@ export class MainMenu {
   private renderSummary(): void {
     const totalItems = this.inventory.getTotalItemCount();
     const flPct = Math.round((this.inventory.flashlightSeconds / FLASHLIGHT_MAX_SECONDS) * 100);
-    const smallBag = this.inventory.smallBagUnlocked ? '解放済(15×15)' : '未解放';
+    const smallBag = `${this.inventory.smallBagCount}/3個 (15×15)`;
     const basketCount = this.inventory.basket.length;
     this.summaryEl.innerHTML = `
       <span>🎒 持ち越し: <strong>${totalItems}個</strong></span>

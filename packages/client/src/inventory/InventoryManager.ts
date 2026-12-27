@@ -8,8 +8,10 @@ import {
   type ItemTypeId,
 } from '@backrooms/shared';
 
-export type BagKind = 'main' | 'small';
+export type BagKind = 'main' | 'small-1' | 'small-2' | 'small-3';
 
+export const MAX_SMALL_BAGS = 3;
+export const SMALL_BAG_KINDS: BagKind[] = ['small-1', 'small-2', 'small-3'];
 export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
 
@@ -24,11 +26,12 @@ export interface InventoryItem {
 
 export interface SerializedInventoryState {
   version: number;
-  items: InventoryItem[];
-  mainHand: InventoryItem | null;
-  subHand: InventoryItem | null;
-  basket: InventoryItem[];
-  smallBagUnlocked: boolean;
+  items: Array<Omit<InventoryItem, 'bag'> & { bag: string }>;
+  mainHand: (Omit<InventoryItem, 'bag'> & { bag: string }) | null;
+  subHand: (Omit<InventoryItem, 'bag'> & { bag: string }) | null;
+  basket: Array<Omit<InventoryItem, 'bag'> & { bag: string }>;
+  smallBagUnlocked?: boolean;
+  smallBagCount?: number;
   headphonesOwned: boolean;
   flashlightSeconds: number;
   craneCredits: number;
@@ -47,7 +50,7 @@ export class InventoryManager {
   subHand: InventoryItem | null = null;
   basket: InventoryItem[] = [];
   basketDroppedInWorld = false;
-  smallBagUnlocked = false;
+  smallBagCount = 0; // 0 〜 3 個まで解放可能
   headphonesOwned = false;
   flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
   craneCredits = 10;
@@ -66,13 +69,33 @@ export class InventoryManager {
       this.sharedBasketChannel.onmessage = (event) => {
         const msg = event.data as { roomId: string; basket: InventoryItem[] };
         if (!msg || msg.roomId !== this.roomId || !Array.isArray(msg.basket)) return;
-        this.basket = msg.basket.filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]));
+        this.basket = msg.basket
+          .filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]))
+          .map((i) => ({ ...i, bag: this.normalizeBagKind(i.bag) }));
         this.save();
         for (const listener of this.listeners) {
           listener();
         }
       };
     }
+  }
+
+  get smallBagUnlocked(): boolean {
+    return this.smallBagCount > 0;
+  }
+
+  isBagUnlocked(bag: BagKind): boolean {
+    if (bag === 'main') return true;
+    const idx = SMALL_BAG_KINDS.indexOf(bag);
+    return idx !== -1 && idx < this.smallBagCount;
+  }
+
+  getUnlockedBags(): BagKind[] {
+    const list: BagKind[] = ['main'];
+    for (let i = 0; i < this.smallBagCount; i++) {
+      list.push(SMALL_BAG_KINDS[i]);
+    }
+    return list;
   }
 
   onChange(listener: ChangeListener): () => void {
@@ -124,7 +147,7 @@ export class InventoryManager {
     h: number,
     ignoreInstanceId?: string,
   ): boolean {
-    if (bag === 'small' && !this.smallBagUnlocked) {
+    if (!this.isBagUnlocked(bag)) {
       return false;
     }
     const { cols, rows } = this.getBagDimensions(bag);
@@ -153,18 +176,13 @@ export class InventoryManager {
     typeId: ItemTypeId,
     preferredBag?: BagKind,
   ): { bag: BagKind; x: number; y: number; rotated: boolean } | null {
-    const bagsToTry: BagKind[] = preferredBag
-      ? preferredBag === 'main'
-        ? this.smallBagUnlocked
-          ? ['main', 'small']
-          : ['main']
-        : ['small', 'main']
-      : this.smallBagUnlocked
-        ? ['main', 'small']
-        : ['main'];
+    const unlocked = this.getUnlockedBags();
+    const bagsToTry: BagKind[] =
+      preferredBag && this.isBagUnlocked(preferredBag)
+        ? [preferredBag, ...unlocked.filter((b) => b !== preferredBag)]
+        : unlocked;
 
     for (const bag of bagsToTry) {
-      if (bag === 'small' && !this.smallBagUnlocked) continue;
       const { cols, rows } = this.getBagDimensions(bag);
       for (const rotated of [false, true]) {
         const { w, h } = this.getItemSize(typeId, rotated);
@@ -197,8 +215,7 @@ export class InventoryManager {
       return item;
     }
 
-    // Fallback: if bag is full, try adding to Item Basket (3 types, 2 per type)
-    if (this.canAddToBasket(typeId)) {
+    if (!this.basketDroppedInWorld && this.canAddToBasket(typeId)) {
       const item: InventoryItem = {
         instanceId: this.generateId(),
         typeId,
@@ -208,16 +225,13 @@ export class InventoryManager {
         rotated: false,
       };
       this.basket.push(item);
-      this.emit();
+      this.emit(true);
       return item;
     }
 
     return null;
   }
 
-  /**
-   * アイテムのかご（大きさ無関係・3種類まで・各種類2個まで）
-   */
   canAddToBasket(typeId: ItemTypeId, ignoreInstanceId?: string): boolean {
     const relevant = this.basket.filter((i) => i.instanceId !== ignoreInstanceId);
     const sameTypeCount = relevant.filter((i) => i.typeId === typeId).length;
@@ -239,8 +253,15 @@ export class InventoryManager {
     if (this.isInBasket(instanceId)) return true;
 
     const fromHand = this.mainHand?.instanceId === instanceId;
+    const fromSub = this.subHand?.instanceId === instanceId;
     const bagIdx = this.items.findIndex((i) => i.instanceId === instanceId);
-    const item = fromHand ? this.mainHand : bagIdx >= 0 ? this.items[bagIdx] : null;
+    const item = fromHand
+      ? this.mainHand
+      : fromSub
+        ? this.subHand
+        : bagIdx >= 0
+          ? this.items[bagIdx]
+          : null;
     if (!item) return false;
 
     if (!this.canAddToBasket(item.typeId, instanceId)) {
@@ -249,6 +270,8 @@ export class InventoryManager {
 
     if (fromHand) {
       this.mainHand = null;
+    } else if (fromSub) {
+      this.subHand = null;
     } else if (bagIdx >= 0) {
       this.items.splice(bagIdx, 1);
     }
@@ -285,17 +308,73 @@ export class InventoryManager {
   }
 
   getItemById(instanceId: string): InventoryItem | null {
-    if (this.mainHand?.instanceId === instanceId) {
-      return this.mainHand;
-    }
-    if (this.subHand?.instanceId === instanceId) {
-      return this.subHand;
-    }
+    if (this.mainHand?.instanceId === instanceId) return this.mainHand;
+    if (this.subHand?.instanceId === instanceId) return this.subHand;
     return (
       this.items.find((i) => i.instanceId === instanceId) ??
       this.basket.find((i) => i.instanceId === instanceId) ??
       null
     );
+  }
+
+  /**
+   * 同じ種類のアイテムをすべて取得する（選択中のアイテムを先頭にする）
+   */
+  getItemsOfType(typeId: ItemTypeId, prioritizeInstanceId?: string): InventoryItem[] {
+    const all: InventoryItem[] = [
+      ...this.items,
+      ...(this.mainHand ? [this.mainHand] : []),
+      ...(this.subHand ? [this.subHand] : []),
+      ...(this.basketDroppedInWorld ? [] : this.basket),
+    ].filter((i) => i.typeId === typeId);
+
+    if (prioritizeInstanceId) {
+      all.sort((a, b) =>
+        a.instanceId === prioritizeInstanceId ? -1 : b.instanceId === prioritizeInstanceId ? 1 : 0,
+      );
+    }
+    return all;
+  }
+
+  /**
+   * 指定した個数だけ同じ種類のアイテムをまとめて削除して返す（まとめて捨てる／落とす用）
+   */
+  removeMultipleOfType(
+    typeId: ItemTypeId,
+    count: number,
+    prioritizeInstanceId?: string,
+  ): InventoryItem[] {
+    const targets = this.getItemsOfType(typeId, prioritizeInstanceId).slice(0, Math.max(0, count));
+    const removed: InventoryItem[] = [];
+    let touchedBasket = false;
+
+    for (const t of targets) {
+      if (this.mainHand?.instanceId === t.instanceId) {
+        removed.push(this.mainHand);
+        this.mainHand = null;
+        continue;
+      }
+      if (this.subHand?.instanceId === t.instanceId) {
+        removed.push(this.subHand);
+        this.subHand = null;
+        continue;
+      }
+      const bagIdx = this.items.findIndex((i) => i.instanceId === t.instanceId);
+      if (bagIdx !== -1) {
+        removed.push(this.items.splice(bagIdx, 1)[0]);
+        continue;
+      }
+      const basketIdx = this.basket.findIndex((i) => i.instanceId === t.instanceId);
+      if (basketIdx !== -1) {
+        removed.push(this.basket.splice(basketIdx, 1)[0]);
+        touchedBasket = true;
+      }
+    }
+
+    if (removed.length > 0) {
+      this.emit(touchedBasket);
+    }
+    return removed;
   }
 
   isHoldingTwoHanded(): boolean {
@@ -378,14 +457,8 @@ export class InventoryManager {
     return false;
   }
 
-  /**
-   * メインハンドに入れるアイテムの大きさは関係なく入れられる。
-   * カバンからも、アイテムのかごからも装備可能。
-   */
   equipToMainHand(instanceId: string): boolean {
-    if (this.mainHand?.instanceId === instanceId) {
-      return true;
-    }
+    if (this.mainHand?.instanceId === instanceId) return true;
 
     const fromSub = this.subHand?.instanceId === instanceId;
     const bagIdx = this.items.findIndex((i) => i.instanceId === instanceId);
@@ -407,7 +480,6 @@ export class InventoryManager {
       this.basket.splice(basketIdx, 1);
     }
 
-    // If equipping a two-handed item, return subHand to bag first
     if (ITEM_DEFINITIONS[targetItem.typeId].twoHanded && this.subHand) {
       this.returnItemToStorage(this.subHand);
       this.subHand = null;
@@ -428,9 +500,7 @@ export class InventoryManager {
   }
 
   equipToSubHand(instanceId: string): boolean {
-    if (this.subHand?.instanceId === instanceId) {
-      return true;
-    }
+    if (this.subHand?.instanceId === instanceId) return true;
 
     const fromMain = this.mainHand?.instanceId === instanceId;
     const bagIdx = this.items.findIndex((i) => i.instanceId === instanceId);
@@ -443,12 +513,10 @@ export class InventoryManager {
         ? this.items[bagIdx]
         : this.basket[basketIdx];
 
-    // Two-handed items must be held in mainHand (both hands)
     if (ITEM_DEFINITIONS[targetItem.typeId].twoHanded) {
       return this.equipToMainHand(instanceId);
     }
 
-    // If currently holding a two-handed item in mainHand, return it first
     if (this.mainHand && ITEM_DEFINITIONS[this.mainHand.typeId].twoHanded && !fromMain) {
       if (!this.unequipMainHand()) return false;
     }
@@ -476,6 +544,15 @@ export class InventoryManager {
     return true;
   }
 
+  unequipMainHand(): boolean {
+    if (!this.mainHand) return true;
+    const item = this.mainHand;
+    if (!this.returnItemToStorage(item)) return false;
+    this.mainHand = null;
+    this.emit();
+    return true;
+  }
+
   unequipSubHand(): boolean {
     if (!this.subHand) return true;
     const item = this.subHand;
@@ -497,29 +574,6 @@ export class InventoryManager {
     }
     if (!this.basketDroppedInWorld && this.canAddToBasket(item.typeId)) {
       this.basket.push(item);
-      return true;
-    }
-    return false;
-  }
-
-  unequipMainHand(): boolean {
-    if (!this.mainHand) return true;
-    const item = this.mainHand;
-    const slot = this.findFreeSlot(item.typeId, item.bag);
-    if (slot) {
-      item.bag = slot.bag;
-      item.x = slot.x;
-      item.y = slot.y;
-      item.rotated = slot.rotated;
-      this.items.push(item);
-      this.mainHand = null;
-      this.emit();
-      return true;
-    }
-    if (this.canAddToBasket(item.typeId)) {
-      this.basket.push(item);
-      this.mainHand = null;
-      this.emit();
       return true;
     }
     return false;
@@ -553,9 +607,12 @@ export class InventoryManager {
     return null;
   }
 
+  /**
+   * 小さいカバンを1つ解放する（最大3つまで）
+   */
   unlockSmallBag(): boolean {
-    if (this.smallBagUnlocked) return false;
-    this.smallBagUnlocked = true;
+    if (this.smallBagCount >= MAX_SMALL_BAGS) return false;
+    this.smallBagCount += 1;
     this.emit();
     return true;
   }
@@ -603,12 +660,13 @@ export class InventoryManager {
   save(): void {
     try {
       const payload: SerializedInventoryState = {
-        version: 3,
+        version: 4,
         items: this.items,
         mainHand: this.mainHand,
         subHand: this.subHand,
         basket: this.basket,
-        smallBagUnlocked: this.smallBagUnlocked,
+        smallBagUnlocked: this.smallBagCount > 0,
+        smallBagCount: this.smallBagCount,
         headphonesOwned: this.headphonesOwned,
         flashlightSeconds: this.flashlightSeconds,
         craneCredits: this.craneCredits,
@@ -618,8 +676,15 @@ export class InventoryManager {
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
-      // Ignore storage errors
+      // Ignore
     }
+  }
+
+  private normalizeBagKind(raw: string | undefined): BagKind {
+    if (raw === 'small' || raw === 'small-1') return 'small-1';
+    if (raw === 'small-2') return 'small-2';
+    if (raw === 'small-3') return 'small-3';
+    return 'main';
   }
 
   private load(): void {
@@ -627,19 +692,28 @@ export class InventoryManager {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const data = JSON.parse(raw) as Partial<SerializedInventoryState>;
+        // いままでのアイテムはすべて残したまま安全に移行する
         if (Array.isArray(data.items)) {
-          this.items = data.items.filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]));
+          this.items = data.items
+            .filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]))
+            .map((i) => ({ ...i, bag: this.normalizeBagKind(i.bag) }));
         }
         if (data.mainHand && ITEM_DEFINITIONS[data.mainHand.typeId]) {
-          this.mainHand = data.mainHand;
+          this.mainHand = { ...data.mainHand, bag: this.normalizeBagKind(data.mainHand.bag) };
         }
         if (data.subHand && ITEM_DEFINITIONS[data.subHand.typeId]) {
-          this.subHand = data.subHand;
+          this.subHand = { ...data.subHand, bag: this.normalizeBagKind(data.subHand.bag) };
         }
         if (Array.isArray(data.basket)) {
-          this.basket = data.basket.filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]));
+          this.basket = data.basket
+            .filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]))
+            .map((i) => ({ ...i, bag: this.normalizeBagKind(i.bag) }));
         }
-        this.smallBagUnlocked = Boolean(data.smallBagUnlocked);
+        if (typeof data.smallBagCount === 'number' && Number.isFinite(data.smallBagCount)) {
+          this.smallBagCount = Math.max(0, Math.min(MAX_SMALL_BAGS, Math.floor(data.smallBagCount)));
+        } else if (data.smallBagUnlocked) {
+          this.smallBagCount = 1;
+        }
         this.headphonesOwned = Boolean(data.headphonesOwned);
         if (typeof data.flashlightSeconds === 'number' && Number.isFinite(data.flashlightSeconds)) {
           this.flashlightSeconds = Math.max(0, Math.min(FLASHLIGHT_MAX_SECONDS, data.flashlightSeconds));
@@ -664,8 +738,9 @@ export class InventoryManager {
 
     this.items = [];
     this.mainHand = null;
+    this.subHand = null;
     this.basket = [];
-    this.smallBagUnlocked = false;
+    this.smallBagCount = 0;
     this.flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
     this.craneCredits = 10;
     this.addItem('almond_water', 'main');

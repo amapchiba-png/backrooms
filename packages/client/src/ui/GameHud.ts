@@ -38,6 +38,7 @@ export class GameHud {
   private readonly staminaBarEl: HTMLDivElement;
   private readonly speedBadgeEl: HTMLSpanElement;
   private readonly chaseBadgeEl: HTMLSpanElement;
+  private readonly exhaustedBadgeEl: HTMLSpanElement;
   private readonly safeBadgeEl: HTMLSpanElement;
   private readonly onlineBadgeEl: HTMLSpanElement;
   private readonly flashlightBadgeEl: HTMLSpanElement;
@@ -115,6 +116,7 @@ export class GameHud {
           <span class="hud-badge online-hud-badge" data-online-badge>👤 Wanderer</span>
           <span class="hud-badge safe-badge hidden" data-safe-badge>🛡 安全階層</span>
           <span class="hud-badge chase-badge hidden" data-chase-badge>🔥 逃走中：スタミナ無限</span>
+          <span class="hud-badge exhausted-badge hidden" data-exhausted-badge>😮‍💨 息切れ中（満タンまで歩き）</span>
           <span class="hud-badge speed-badge hidden" data-speed-badge>⚡ 速度UP</span>
         </div>
       </div>
@@ -168,6 +170,7 @@ export class GameHud {
     this.staminaBarEl = this.root.querySelector('[data-stamina-bar]')!;
     this.speedBadgeEl = this.root.querySelector('[data-speed-badge]')!;
     this.chaseBadgeEl = this.root.querySelector('[data-chase-badge]')!;
+    this.exhaustedBadgeEl = this.root.querySelector('[data-exhausted-badge]')!;
     this.safeBadgeEl = this.root.querySelector('[data-safe-badge]')!;
     this.onlineBadgeEl = this.root.querySelector('[data-online-badge]')!;
     this.flashlightBadgeEl = this.root.querySelector('[data-flashlight-badge]')!;
@@ -286,12 +289,15 @@ export class GameHud {
     flashlightOn: boolean;
     nearestEnemyDist: number;
     isChased: boolean;
+    staminaExhausted: boolean;
     onlinePeers: number;
   }): void {
     this.sanityBarEl.style.width = `${Math.max(0, Math.min(100, params.sanity))}%`;
     this.staminaBarEl.style.width = `${Math.max(0, Math.min(100, params.stamina))}%`;
     this.staminaBarEl.classList.toggle('stamina-infinite', params.isChased);
+    this.staminaBarEl.classList.toggle('stamina-exhausted', params.staminaExhausted && !params.isChased);
     this.chaseBadgeEl.classList.toggle('hidden', !params.isChased);
+    this.exhaustedBadgeEl.classList.toggle('hidden', !params.staminaExhausted || params.isChased);
 
     this.onlineBadgeEl.textContent = `👤 ${this.inventory.playerName} ｜ 🌐 ${this.inventory.roomId} (${params.onlinePeers + 1}人)`;
 
