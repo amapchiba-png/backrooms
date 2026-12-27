@@ -904,7 +904,7 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
 
 export function getItemIconDataUrl(itemType: ItemTypeId): string {
   if (HIGH_RES_PLUSH_IMAGES.has(itemType)) {
-    return `./plushies/${itemType}.png`;
+    return `./plushies/${itemType}.png?v=2`;
   }
   let cached = dataUrlCache.get(itemType);
   if (!cached) {
@@ -919,7 +919,7 @@ export function getItemSpriteTexture(itemType: ItemTypeId): THREE.Texture {
   let cached = textureCache.get(itemType);
   if (!cached) {
     if (HIGH_RES_PLUSH_IMAGES.has(itemType)) {
-      cached = imageLoader.load(`./plushies/${itemType}.png`);
+      cached = imageLoader.load(`./plushies/${itemType}.png?v=2`);
       cached.colorSpace = THREE.SRGBColorSpace;
     } else {
       const canvas = drawItemToCanvas(itemType, 128);
