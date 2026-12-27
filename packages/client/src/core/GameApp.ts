@@ -143,6 +143,9 @@ export class GameApp {
       onInspectWorldBasket: () => this.openWorldBasket(),
       onInspectArrivedBird: () => this.openArrivedBirdMessage(),
       onOpenKeypad: () => this.openLevel1Keypad(),
+      onToggleBoat: () => this.handleToggleBoat(),
+      onToggleDiveHelmet: () => this.handleToggleDiveHelmet(),
+      onDiveUnderwater: () => this.handleDiveUnderwater(),
       onUseHeadphones: () => this.openHeadphones(),
       onRemoveHeadphones: () => {
         this.playlist.removeHeadphones();
@@ -417,17 +420,30 @@ export class GameApp {
     this.remotePlayers.setContext(this.inventory.roomId, levelId);
 
     const enemyCount =
-      def.isGoal || def.isSafeLevel
+      def.isGoal || def.isSafeLevel || levelId === 'level-7'
         ? 0
         : def.enemyCount + this.activeDifficulty.enemyCountBonus;
     const enemySpeed = def.enemySpeed * this.activeDifficulty.enemySpeedMultiplier;
     this.enemies.spawnForLevel(this.levels, enemyCount, enemySpeed, def.enemyStyle);
 
     this.hud.setLevelInfo(def, this.currentStepIndex, this.activeDifficulty.route.length);
+    this.hud.setLevel7Ui({
+      showBoatBtn: false,
+      inBoat: false,
+      showHelmetBtn: false,
+      wearingHelmet: false,
+      showDiveBtn: false,
+      submerged: false,
+    });
     // レベル固有の音楽を開始（このレベルにいる間は消せない）
     this.playlist.startLevelMusic(levelId);
 
-    if (def.isSafeLevel && def.safeFeatureNote) {
+    if (levelId === 'level-7') {
+      this.hud.showToast(
+        '🌊 Level 7: 桟橋のボートか泳ぎで進もう！途中の家に潜水用ヘルメットあり（濃霧の海で泳ぐと魚に丸呑み！）',
+        5000,
+      );
+    } else if (def.isSafeLevel && def.safeFeatureNote) {
       this.hud.showToast(`🛡 ${def.safeFeatureNote}`, 4200);
     } else if (levelId === 'level-1') {
       this.hud.showToast(
@@ -672,12 +688,58 @@ export class GameApp {
     if (this.inventory.subHand) this.useItem(this.inventory.subHand);
   }
 
+  private handleToggleBoat(): void {
+    const l7 = this.levels.level7;
+    if (!l7 || l7.submerged) return;
+    l7.inBoat = !l7.inBoat;
+    if (l7.inBoat) {
+      this.player.position.x = l7.boatPos.x;
+      this.player.position.z = l7.boatPos.z;
+      this.player.position.y = 1.75;
+      this.hud.showToast('🚣 ボートに乗りました！濃霧の海も魚に襲われず安全に進めます！', 2800);
+    } else {
+      this.player.position.y = 1.45;
+      this.hud.showToast('🌊 ボートから降りました（泳ぎ移動）', 2000);
+    }
+  }
+
+  private handleToggleDiveHelmet(): void {
+    const l7 = this.levels.level7;
+    if (!l7) return;
+    if (l7.submerged && l7.wearingHelmet) {
+      this.hud.showToast('⚠ 水中では潜水用ヘルメットを外せません！', 2200);
+      return;
+    }
+    l7.wearingHelmet = !l7.wearingHelmet;
+    if (l7.wearingHelmet && l7.helmetMesh) {
+      l7.helmetMesh.visible = false;
+      this.audio.playPickup();
+      this.hud.showToast('🤿 潜水用ヘルメット装着！海に潜れるようになりました（装着中は飲食不可）', 3400);
+    } else {
+      this.hud.showToast('🤿 潜水用ヘルメットを外しました（飲食可能）', 2200);
+    }
+  }
+
+  private handleDiveUnderwater(): void {
+    const l7 = this.levels.level7;
+    if (!l7 || !l7.wearingHelmet) return;
+    l7.inBoat = false;
+    l7.submerged = true;
+    this.player.position.y = -3.2;
+    this.audio.playUseItem();
+    this.hud.showToast('🤿 海に潜った！水中洞窟を進み、水に満たされていない乾いた空間を目指そう！', 4000);
+  }
+
   private useItem(item: InventoryItem): void {
     const def = ITEM_DEFINITIONS[item.typeId];
     const eff = def.effects;
     if (!eff) return;
 
     if (def.category === 'consumable') {
+      if (this.levels.level7?.wearingHelmet) {
+        this.hud.showToast('🤿 潜水用ヘルメット装着中は食べ物を食べられません！外してから使ってください。', 3000);
+        return;
+      }
       this.player.applyConsumable({
         sanity: eff.sanity,
         stamina: eff.stamina,
@@ -1108,6 +1170,91 @@ export class GameApp {
         this.triggerGameOver();
         return;
       }
+    }
+
+    // Level 7（Thalassophobia）専用のボート・濃霧・巨大魚・潜水用ヘルメット・水中洞窟更新
+    if (this.levels.level7) {
+      const l7 = this.levels.level7;
+      if (l7.inBoat) {
+        l7.boatPos.set(this.player.position.x, 0.12, this.player.position.z);
+        l7.boatMesh.position.set(l7.boatPos.x, l7.boatMesh.position.y, l7.boatPos.z);
+        l7.boatMesh.rotation.y = this.player.yaw;
+      }
+
+      // ゴール(z=62+)に近づくほど霧が濃くなる！
+      const fogFactor = Math.max(0, Math.min(1, (this.player.position.z - 22) / 40));
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.density = l7.inDryCave ? 0.035 : 0.024 + fogFactor * 0.105;
+      }
+
+      // 途中の家の潜水用ヘルメットに触れたら自動装着
+      const distHelmet = Math.hypot(
+        this.player.position.x - l7.helmetPos.x,
+        this.player.position.z - l7.helmetPos.z,
+      );
+      if (distHelmet < 1.8 && !l7.wearingHelmet && l7.helmetMesh?.visible) {
+        this.handleToggleDiveHelmet();
+      }
+
+      // 濃霧の海(z > 46)でボートに乗らず泳ぐと巨大深海魚に丸呑みされる！
+      const inThickFogSwimming =
+        this.player.position.z > 46 && !l7.inBoat && !l7.submerged && !l7.inDryCave;
+      if (inThickFogSwimming) {
+        l7.fogDangerTimer += dt;
+        if (l7.fogDangerTimer > 0.6 && !l7.fishMesh.visible) {
+          l7.fishMesh.visible = true;
+          this.hud.showToast('🦈 濃霧の海の下から巨大な魚が迫ってくる！！ボートに乗れ！', 2400);
+        }
+        l7.fishMesh.position.set(
+          this.player.position.x,
+          -6 + Math.min(6.2, l7.fogDangerTimer * 3.1),
+          this.player.position.z + 2.2,
+        );
+        l7.fishMesh.lookAt(this.player.position);
+
+        if (l7.fogDangerTimer >= 2.2 && this.player.invincibleTimer <= 0) {
+          if (this.inventory.hasAxolotlInMainHand()) {
+            this.inventory.consumeAxolotlInMainHand();
+            this.player.invincibleTimer = 4.5;
+            l7.fogDangerTimer = 0;
+            l7.fishMesh.visible = false;
+            this.audio.playAxolotlRescue();
+            this.hud.showToast('🩷 ウーパールーパーが巨大魚から守ってくれた！', 3800);
+          } else {
+            this.audio.playDanger();
+            this.triggerGameOver();
+            return;
+          }
+        }
+      } else {
+        l7.fogDangerTimer = Math.max(0, l7.fogDangerTimer - dt * 2);
+        if (l7.fogDangerTimer <= 0) l7.fishMesh.visible = false;
+      }
+
+      // 水中洞窟から「水に満たされていない乾いた空間」(z >= 73)へ到達！
+      if (l7.submerged && this.player.position.z >= 73) {
+        l7.submerged = false;
+        l7.inDryCave = true;
+        this.audio.playLevelClear();
+        this.hud.showToast('✨ 水に満たされていない乾いた洞窟に到達！緑の出口から Level 8 へ！', 3800);
+      }
+
+      const distBoat = Math.hypot(
+        this.player.position.x - l7.boatPos.x,
+        this.player.position.z - l7.boatPos.z,
+      );
+      const distDive = Math.hypot(
+        this.player.position.x - l7.diveZonePos.x,
+        this.player.position.z - l7.diveZonePos.z,
+      );
+      this.hud.setLevel7Ui({
+        showBoatBtn: !l7.submerged && !l7.inDryCave && (l7.inBoat || distBoat < 4.2),
+        inBoat: l7.inBoat,
+        showHelmetBtn: l7.wearingHelmet || distHelmet < 3.6,
+        wearingHelmet: l7.wearingHelmet,
+        showDiveBtn: l7.wearingHelmet && !l7.submerged && !l7.inDryCave && distDive < 9.5,
+        submerged: l7.submerged,
+      });
     }
 
     const nearBasket = this.levels.isNearWorldBasket(this.player.position);

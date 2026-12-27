@@ -22,6 +22,9 @@ export interface GameHudCallbacks {
   onInspectWorldBasket: () => void;
   onInspectArrivedBird: () => void;
   onOpenKeypad: () => void;
+  onToggleBoat: () => void;
+  onToggleDiveHelmet: () => void;
+  onDiveUnderwater: () => void;
   onUseHeadphones: () => void;
   onRemoveHeadphones: () => void;
   onMoveVector: (x: number, y: number) => void;
@@ -60,6 +63,12 @@ export class GameHud {
   private readonly worldBasketBtn: HTMLButtonElement;
   private readonly arrivedBirdBtn: HTMLButtonElement;
   private readonly keypadBtn: HTMLButtonElement;
+  private readonly boatBtn: HTMLButtonElement;
+  private readonly helmetBtn: HTMLButtonElement;
+  private readonly diveBtn: HTMLButtonElement;
+  private readonly divingOverlayEl: HTMLDivElement;
+  private readonly underwaterOverlayEl: HTMLDivElement;
+  private readonly boatBowEl: HTMLDivElement;
   private readonly fpStageEl: HTMLDivElement;
   private readonly paperOverlayEl: HTMLDivElement;
   private readonly resultOverlayEl: HTMLDivElement;
@@ -92,6 +101,12 @@ export class GameHud {
     this.root.className = 'game-hud hidden';
     this.root.innerHTML = `
       <div class="danger-vignette" data-danger></div>
+      <div class="underwater-overlay hidden" data-underwater-overlay></div>
+      <div class="diving-helmet-overlay hidden" data-diving-helmet-overlay>
+        <div class="dh-viewport-ring"></div>
+        <div class="dh-label">🤿 DIVING HELMET ON（飲食不可）</div>
+      </div>
+      <div class="boat-bow-overlay hidden" data-boat-bow></div>
       <div class="look-touch-zone" data-look-zone></div>
 
       <!-- 紙＋ペン両手持ち時に画面の大部分を覆う紙（歩ける） -->
@@ -145,6 +160,9 @@ export class GameHud {
         <button class="btn btn-accent hidden" data-action="inspect-basket">🧺 アイテムのかごの中身を見る</button>
         <button class="btn btn-primary hidden" data-action="inspect-bird">🐦 鳥のぬいぐるみの手紙を読む</button>
         <button class="btn btn-primary hidden" data-action="open-keypad">🔢 キーパッドを入力</button>
+        <button class="btn btn-primary hidden" data-action="toggle-boat">🚣 ボートに乗る</button>
+        <button class="btn btn-accent hidden" data-action="toggle-helmet">🤿 潜水用ヘルメットを着ける</button>
+        <button class="btn btn-primary hidden" data-action="dive-underwater">⬇ 海に潜る（水中洞窟へ）</button>
       </div>
       <div class="hud-toast hidden" data-toast></div>
 
@@ -213,6 +231,12 @@ export class GameHud {
     this.worldBasketBtn = this.root.querySelector('[data-action="inspect-basket"]')!;
     this.arrivedBirdBtn = this.root.querySelector('[data-action="inspect-bird"]')!;
     this.keypadBtn = this.root.querySelector('[data-action="open-keypad"]')!;
+    this.boatBtn = this.root.querySelector('[data-action="toggle-boat"]')!;
+    this.helmetBtn = this.root.querySelector('[data-action="toggle-helmet"]')!;
+    this.diveBtn = this.root.querySelector('[data-action="dive-underwater"]')!;
+    this.divingOverlayEl = this.root.querySelector('[data-diving-helmet-overlay]')!;
+    this.underwaterOverlayEl = this.root.querySelector('[data-underwater-overlay]')!;
+    this.boatBowEl = this.root.querySelector('[data-boat-bow]')!;
     this.fpStageEl = this.root.querySelector('[data-fp-stage]')!;
     this.paperOverlayEl = this.root.querySelector('[data-paper-overlay]')!;
     this.resultOverlayEl = this.root.querySelector('[data-result-overlay]')!;
@@ -242,6 +266,15 @@ export class GameHud {
     });
     this.keypadBtn.addEventListener('click', () => {
       this.callbacks.onOpenKeypad();
+    });
+    this.boatBtn.addEventListener('click', () => {
+      this.callbacks.onToggleBoat();
+    });
+    this.helmetBtn.addEventListener('click', () => {
+      this.callbacks.onToggleDiveHelmet();
+    });
+    this.diveBtn.addEventListener('click', () => {
+      this.callbacks.onDiveUnderwater();
     });
     this.flashlightBtn.addEventListener('click', () => {
       this.callbacks.onToggleFlashlight();
@@ -309,6 +342,26 @@ export class GameHud {
       this.levelRouteEl.textContent = `進行 ${stepIndex + 1} / ${totalSteps} ｜ ${def.fandomRouteHint}`;
     }
     this.safeBadgeEl.classList.toggle('hidden', !def.isSafeLevel);
+  }
+
+  setLevel7Ui(opts: {
+    showBoatBtn: boolean;
+    inBoat: boolean;
+    showHelmetBtn: boolean;
+    wearingHelmet: boolean;
+    showDiveBtn: boolean;
+    submerged: boolean;
+  }): void {
+    this.boatBtn.classList.toggle('hidden', !opts.showBoatBtn);
+    this.boatBtn.textContent = opts.inBoat ? '🚣 ボートから降りる' : '🚣 ボートに乗る';
+    this.helmetBtn.classList.toggle('hidden', !opts.showHelmetBtn);
+    this.helmetBtn.textContent = opts.wearingHelmet
+      ? '🤿 潜水用ヘルメットを外す'
+      : '🤿 潜水用ヘルメットを着ける';
+    this.diveBtn.classList.toggle('hidden', !opts.showDiveBtn);
+    this.divingOverlayEl.classList.toggle('hidden', !opts.wearingHelmet);
+    this.underwaterOverlayEl.classList.toggle('hidden', !opts.submerged);
+    this.boatBowEl.classList.toggle('hidden', !opts.inBoat);
   }
 
   setWorldInteractPrompts(opts: {

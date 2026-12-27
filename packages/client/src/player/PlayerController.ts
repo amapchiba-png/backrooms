@@ -288,11 +288,17 @@ export class PlayerController {
     if (holdingCat) plushSpeedBonus += 0.35;
     if (dolphinActive) plushSpeedBonus += isWaterLevel ? 0.65 : 0.15;
 
-    const waterPenalty = isWaterLevel && !dolphinActive ? 0.8 : 1.0;
+    const inBoat = Boolean(levels.level7?.inBoat);
+    const waterPenalty = isWaterLevel && !dolphinActive && !inBoat ? 0.8 : 1.0;
+    const boatBonus = inBoat ? 1.55 : 1.0;
     const sanitySpeedPenalty = this.sanity < 20 ? 0.85 : 1.0;
     const baseSpeed = this.sprinting ? 5.8 : juiceActive ? 5.2 : 3.6;
     const speed =
-      baseSpeed * (1 + this.speedBoost + plushSpeedBonus) * sanitySpeedPenalty * waterPenalty;
+      baseSpeed *
+      (1 + this.speedBoost + plushSpeedBonus) *
+      sanitySpeedPenalty *
+      waterPenalty *
+      boatBonus;
 
     if (len > 0.01) {
       const forwardX = -Math.sin(this.yaw);

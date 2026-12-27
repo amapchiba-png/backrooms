@@ -60,6 +60,22 @@ interface MountedWallNote {
   mesh: THREE.Mesh;
 }
 
+export interface Level7State {
+  active: boolean;
+  boatMesh: THREE.Group;
+  boatPos: THREE.Vector3;
+  helmetMesh: THREE.Group | null;
+  helmetPos: THREE.Vector3;
+  diveZonePos: THREE.Vector3;
+  dryCavePos: THREE.Vector3;
+  fishMesh: THREE.Group;
+  fishAttackProgress: number;
+  inBoat: boolean;
+  wearingHelmet: boolean;
+  submerged: boolean;
+  inDryCave: boolean;
+  fogDangerTimer: number;
+}
 export const CELL_SIZE = 4;
 export const WALL_HEIGHT = 3.4;
 
@@ -72,6 +88,7 @@ export class LevelManager {
   pickups: WorldPickup[] = [];
   worldBasket: WorldBasketEntity | null = null;
   arrivedBird: ArrivedBirdMail | null = null;
+  level7: Level7State | null = null;
 
   // Escape the Backrooms Level 1 gimmick (Key & Elevator Keypad)
   exitLocked = false;
@@ -144,6 +161,11 @@ export class LevelManager {
 
     const isDark = DARK_PHYSICS_LEVELS.has(levelId);
     const isOutdoorCity = levelId === 'level-11';
+
+    if (levelId === 'level-7') {
+      this.buildLevel7Thalassophobia(def);
+      return;
+    }
 
     // 暗い階層は光の物理演算を強調 / Level 11 は青白い曇り空の屋外大都市
     const skyColor = isOutdoorCity ? '#8fb2d4' : isDark ? '#020204' : def.fogColor;
@@ -602,6 +624,13 @@ export class LevelManager {
       this.arrivedBird.sprite.position.y =
         this.arrivedBird.baseY + Math.sin(elapsed * 4.0) * 0.18;
     }
+    if (this.level7) {
+      // Gentle ocean bob for boat & helmet
+      this.level7.boatMesh.position.y = 0.12 + Math.sin(elapsed * 2.2) * 0.08;
+      if (this.level7.helmetMesh) {
+        this.level7.helmetMesh.rotation.y += dt * 1.1;
+      }
+    }
     if (this.exitPortalMesh) {
       this.exitPortalMesh.rotation.y += dt * 0.7;
     }
@@ -634,6 +663,12 @@ export class LevelManager {
   }
 
   resolveCollision(pos: THREE.Vector3, radius = 0.48): void {
+    if (this.level7) {
+      // Open ocean bounds: X in [-24, 24], Z in [-6, 84]
+      pos.x = Math.max(-23, Math.min(23, pos.x));
+      pos.z = Math.max(-5, Math.min(82, pos.z));
+      return;
+    }
     const minGx = Math.max(0, Math.floor((pos.x - radius) / CELL_SIZE + 0.5) - 1);
     const maxGx = Math.min(this.gridSize - 1, Math.floor((pos.x + radius) / CELL_SIZE + 0.5) + 1);
     const minGz = Math.max(0, Math.floor((pos.z - radius) / CELL_SIZE + 0.5) - 1);
@@ -966,6 +1001,231 @@ export class LevelManager {
   }
 
   /**
+   * Level 7（Thalassophobia）専用：
+   * ・スタート地点の物資のある家 ＋ 途中の物資のある家（潜水用ヘルメットあり）
+   * ・ボート（乗って高速＆安全移動）／泳ぎ移動
+   * ・ゴール付近は濃霧（泳ぐと巨大深海魚に丸呑みされる！）
+   * ・海に潜ると水中洞窟 → 水に満たされていない乾いた空間から Level 8 へ！
+   */
+  private buildLevel7Thalassophobia(def: LevelDefinition): void {
+    this.scene.background = new THREE.Color('#13293d');
+    this.scene.fog = new THREE.FogExp2('#13293d', 0.024);
+
+    const hemi = new THREE.HemisphereLight('#99c7e6', '#0c2233', 0.72);
+    this.root.add(hemi);
+
+    const moon = new THREE.DirectionalLight('#bfe0ff', 0.55);
+    moon.position.set(12, 30, 10);
+    this.root.add(moon);
+
+    // Vast ocean surface plane
+    const oceanGeo = new THREE.PlaneGeometry(120, 140);
+    const oceanMat = new THREE.MeshStandardMaterial({
+      color: 0x0e3a59,
+      roughness: 0.25,
+      metalness: 0.3,
+      transparent: true,
+      opacity: 0.9,
+    });
+    this.disposables.push(oceanGeo, oceanMat);
+    const ocean = new THREE.Mesh(oceanGeo, oceanMat);
+    ocean.rotation.x = -Math.PI / 2;
+    ocean.position.set(0, 0, 40);
+    this.root.add(ocean);
+
+    // Deep seabed floor (for when diving underwater)
+    const bedGeo = new THREE.PlaneGeometry(120, 140);
+    const bedMat = new THREE.MeshStandardMaterial({ color: 0x091a26, roughness: 0.95 });
+    this.disposables.push(bedGeo, bedMat);
+    const bed = new THREE.Mesh(bedGeo, bedMat);
+    bed.rotation.x = -Math.PI / 2;
+    bed.position.set(0, -6.2, 40);
+    this.root.add(bed);
+
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.88 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.9 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.95 });
+    this.disposables.push(woodMat, roofMat, stoneMat);
+
+    // Helper to build a cozy flooded supply house on stilts
+    const buildSupplyHouse = (cx: number, cz: number, lightColor: number) => {
+      const floorGeo = new THREE.BoxGeometry(8, 0.5, 8);
+      const floor = new THREE.Mesh(floorGeo, woodMat);
+      floor.position.set(cx, 0.2, cz);
+      this.root.add(floor);
+
+      const wallBack = new THREE.Mesh(new THREE.BoxGeometry(8, 3.4, 0.35), woodMat);
+      wallBack.position.set(cx, 2.0, cz - 3.8);
+      const wallLeft = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.4, 8), woodMat);
+      wallLeft.position.set(cx - 3.8, 2.0, cz);
+      const wallRight = new THREE.Mesh(new THREE.BoxGeometry(0.35, 3.4, 8), woodMat);
+      wallRight.position.set(cx + 3.8, 2.0, cz);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(8.6, 0.4, 8.6), roofMat);
+      roof.position.set(cx, 3.8, cz);
+      this.root.add(wallBack, wallLeft, wallRight, roof);
+      this.wallMeshes.push(wallBack, wallLeft, wallRight);
+
+      const pt = new THREE.PointLight(lightColor, 2.2, 18);
+      pt.position.set(cx, 3.1, cz);
+      this.root.add(pt);
+    };
+
+    // 1. スタート地点の物資のある家 (0, 0)
+    buildSupplyHouse(0, 0, 0xffe4b5);
+    this.spawnPos.set(0, 1.6, 0);
+
+    // 2. 途中の物資のある家 (4, 34) — 潜水用ヘルメットあり！
+    buildSupplyHouse(4, 34, 0x7dd3fc);
+
+    // Spawn supplies in Start House & Mid House
+    const supplyPoints: Array<[number, number, ItemTypeId]> = [
+      [-2.2, -1.5, 'almond_water'],
+      [2.2, -1.5, 'battery'],
+      [-2.0, 1.2, 'energy_bar'],
+      [2.2, 32.5, 'almond_water'],
+      [5.8, 32.5, 'juice'],
+      [2.0, 35.5, 'battery'],
+      [6.0, 35.5, 'battery'],
+    ];
+    supplyPoints.forEach(([x, z, typeId], idx) => {
+      const tex = getItemSpriteTexture(typeId);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      const sprite = new THREE.Sprite(mat);
+      const { sx, sy } = this.getRealisticWorldScale(typeId);
+      sprite.scale.set(sx, sy, 1);
+      const baseY = 1.05;
+      sprite.position.set(x, baseY, z);
+      this.root.add(sprite);
+      this.pickups.push({
+        id: `l7_supply_${idx}`,
+        kind: 'item',
+        typeId,
+        position: new THREE.Vector3(x, baseY, z),
+        sprite,
+        baseY,
+        phase: idx,
+        cooldown: 0,
+      });
+    });
+
+    // 3. ボート（スタート家の桟橋に停泊）
+    const boatGroup = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.55, 3.4), woodMat);
+    hull.position.y = 0.25;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.15, 0.6), roofMat);
+    seat.position.set(0, 0.52, 0);
+    boatGroup.add(hull, seat);
+    const boatPos = new THREE.Vector3(0, 0.12, 6.2);
+    boatGroup.position.copy(boatPos);
+    this.root.add(boatGroup);
+
+    // 4. 潜水用ヘルメット（途中の物資のある家の中に配置）
+    const helmetGroup = new THREE.Group();
+    const brassMat = new THREE.MeshStandardMaterial({
+      color: 0xd97706,
+      metalness: 0.7,
+      roughness: 0.3,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.35,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0x7dd3fc,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.6,
+      roughness: 0.15,
+    });
+    this.disposables.push(brassMat, glassMat);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 14), brassMat);
+    const visor = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.14, 12), glassMat);
+    visor.rotation.x = Math.PI / 2;
+    visor.position.z = 0.36;
+    helmetGroup.add(dome, visor);
+    const helmetPos = new THREE.Vector3(4, 1.05, 34);
+    helmetGroup.position.copy(helmetPos);
+    this.root.add(helmetGroup);
+
+    // 5. 海に潜るポイント＆水中洞窟 → 水に満たされていない乾いた空間（ゴール）
+    const diveZonePos = new THREE.Vector3(0, 0.5, 62);
+    const buoyLight = new THREE.PointLight(0x38bdf8, 3.2, 22);
+    buoyLight.position.set(0, 2.2, 62);
+    this.root.add(buoyLight);
+
+    // Underwater cave tunnel walls from Z=62 to Z=76
+    const caveTunnelGeo = new THREE.CylinderGeometry(3.8, 3.8, 16, 12, 1, true);
+    const caveTunnelMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.95,
+      side: THREE.BackSide,
+    });
+    this.disposables.push(caveTunnelGeo, caveTunnelMat);
+    const tunnel = new THREE.Mesh(caveTunnelGeo, caveTunnelMat);
+    tunnel.rotation.x = Math.PI / 2;
+    tunnel.position.set(0, -3.5, 69);
+    this.root.add(tunnel);
+
+    // 水に満たされていない乾いた洞窟空間（Z=78, Y=-3.2）
+    const dryCavePos = new THREE.Vector3(0, -3.2, 78);
+    const dryFloor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 10), stoneMat);
+    dryFloor.position.set(0, -4.9, 78);
+    const dryLight = new THREE.PointLight(0x4ade80, 3.0, 18);
+    dryLight.position.set(0, -1.5, 78);
+    this.root.add(dryFloor, dryLight);
+
+    // Exit Portal inside the dry cavern -> Level 8!
+    this.exitPos.set(0, -3.2, 79.5);
+    const doorGeo = new THREE.BoxGeometry(1.7, 2.8, 0.3);
+    const doorMat = new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
+      emissive: 0x4ade80,
+      emissiveIntensity: 0.95,
+    });
+    this.disposables.push(doorGeo, doorMat);
+    const door = new THREE.Mesh(doorGeo, doorMat);
+    door.position.set(0, -3.2, 79.5);
+    this.root.add(door);
+    this.exitPortalMesh = door;
+
+    // 6. 濃霧の海から現れる巨大深海魚（敵：Thing on Level 7）
+    const fishGroup = new THREE.Group();
+    const fishMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+    this.disposables.push(fishMat, eyeMat);
+    const fishBody = new THREE.Mesh(new THREE.SphereGeometry(1.4, 14, 14), fishMat);
+    fishBody.scale.set(1.0, 0.9, 2.2);
+    const jaw = new THREE.Mesh(new THREE.ConeGeometry(1.2, 1.5, 10), fishMat);
+    jaw.rotation.x = Math.PI / 2;
+    jaw.position.z = 2.6;
+    const fEyeL = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), eyeMat);
+    fEyeL.position.set(-0.6, 0.5, 1.8);
+    const fEyeR = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), eyeMat);
+    fEyeR.position.set(0.6, 0.5, 1.8);
+    fishGroup.add(fishBody, jaw, fEyeL, fEyeR);
+    fishGroup.position.set(0, -12, 54);
+    fishGroup.visible = false;
+    this.root.add(fishGroup);
+
+    this.level7 = {
+      active: true,
+      boatMesh: boatGroup,
+      boatPos,
+      helmetMesh: helmetGroup,
+      helmetPos,
+      diveZonePos,
+      dryCavePos,
+      fishMesh: fishGroup,
+      fishAttackProgress: 0,
+      inBoat: false,
+      wearingHelmet: false,
+      submerged: false,
+      inDryCave: false,
+      fogDangerTimer: 0,
+    };
+
+    // Keep def referenced
+    void def;
+  }
+
+  /**
    * メインメニューのお試し小部屋（外周だけ壁で中が完全に広い 7×7 スタジオ）
    */
   private generateTestRoomGrid(size: number): number[][] {
@@ -1104,6 +1364,7 @@ export class LevelManager {
     }
     this.removeWorldBasket();
     this.clearArrivedBird();
+    this.level7 = null;
     this.pickups = [];
     this.wallMeshes.length = 0;
     this.mountedNotes = [];

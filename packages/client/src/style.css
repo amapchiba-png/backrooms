@@ -1963,3 +1963,67 @@ canvas {
     font-size: 11px;
   }
 }
+
+/* Level 7: Diving Helmet Viewport Overlay, Underwater Tint, and Boat Bow */
+.diving-helmet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at center,
+    transparent 44%,
+    rgba(92, 58, 22, 0.72) 64%,
+    rgba(42, 26, 10, 0.96) 78%
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dh-viewport-ring {
+  width: min(82vw, 82vh);
+  height: min(82vw, 82vh);
+  border-radius: 50%;
+  border: 14px solid rgba(180, 118, 42, 0.78);
+  box-shadow:
+    inset 0 0 28px rgba(125, 211, 252, 0.35),
+    0 0 36px rgba(0, 0, 0, 0.75);
+}
+
+.dh-label {
+  position: fixed;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(42, 26, 10, 0.85);
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid #d97706;
+}
+
+.underwater-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(14, 116, 144, 0.25), rgba(8, 47, 73, 0.62));
+}
+
+.boat-bow-overlay {
+  position: fixed;
+  left: 50%;
+  bottom: -18px;
+  transform: translateX(-50%);
+  width: min(320px, 68vw);
+  height: 76px;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(180deg, #8b5e34, #5c3a1e);
+  border: 4px solid #3f2612;
+  border-radius: 60% 60% 10px 10px / 100% 100% 10px 10px;
+  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.55);
+}
