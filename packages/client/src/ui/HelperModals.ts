@@ -13,7 +13,12 @@ export class TransceiverModal {
   private readonly targetInput: HTMLInputElement;
   private readonly messageInput: HTMLInputElement;
   private readonly logEl: HTMLDivElement;
+  private readonly voiceBtn: HTMLButtonElement;
+  private readonly voiceStatusEl: HTMLSpanElement;
   private readonly channel: BroadcastChannel | null;
+  private voiceStream: MediaStream | null = null;
+  private mediaRecorder: MediaRecorder | null = null;
+  private voiceActive = false;
 
   constructor(callbacks: TransceiverCallbacks) {
     this.callbacks = callbacks;
@@ -30,7 +35,11 @@ export class TransceiverModal {
           <input type="text" data-target-input placeholder="例: Wanderer / M.E.G.隊員" maxlength="32" />
           <label>メッセージ（任意）</label>
           <input type="text" data-msg-input placeholder="例: Level 0にいます、応答せよ！" maxlength="120" />
-          <button class="btn btn-primary" data-action="send">📡 連絡する</button>
+          <div class="transceiver-btn-row">
+            <button class="btn btn-primary" data-action="send">📡 連絡する</button>
+            <button class="btn btn-accent" data-action="voice">🎙️ ボイスチャット開始</button>
+          </div>
+          <span class="voice-status" data-voice-status>🎙️ ボイスチャット: 待機中</span>
         </div>
         <div class="comms-log" data-log></div>
       </div>
@@ -41,16 +50,36 @@ export class TransceiverModal {
     this.targetInput = this.root.querySelector('[data-target-input]')!;
     this.messageInput = this.root.querySelector('[data-msg-input]')!;
     this.logEl = this.root.querySelector('[data-log]')!;
+    this.voiceBtn = this.root.querySelector('[data-action="voice"]')!;
+    this.voiceStatusEl = this.root.querySelector('[data-voice-status]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
     this.root.querySelector('[data-action="send"]')?.addEventListener('click', () => this.submit());
+    this.voiceBtn.addEventListener('click', () => {
+      void this.toggleVoiceChat();
+    });
 
-    // Cross-tab BroadcastChannel so transceiver works live across tabs even on GitHub Pages!
-    this.channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('backrooms_transceiver') : null;
+    this.channel =
+      typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('backrooms_transceiver') : null;
     if (this.channel) {
       this.channel.onmessage = (event) => {
-        const data = event.data as { mode: string; target: string; sender: string; text: string };
-        if (data && data.text) {
+        const data = event.data as {
+          kind?: 'voice' | 'text';
+          mode: string;
+          target: string;
+          sender: string;
+          text?: string;
+          audioData?: ArrayBuffer;
+          mimeType?: string;
+        };
+        if (data?.kind === 'voice' && data.audioData) {
+          const blob = new Blob([data.audioData], { type: data.mimeType || 'audio/webm' });
+          const url = URL.createObjectURL(blob);
+          const audio = new Audio(url);
+          audio.onended = () => URL.revokeObjectURL(url);
+          void audio.play().catch(() => URL.revokeObjectURL(url));
+          this.appendLog(`🔊 [ボイス受信 / ${data.target}] ${data.sender} が通話中...`, 'incoming');
+        } else if (data && data.text) {
           this.appendLog(
             `[受信/${data.mode === 'group' ? `グループ:${data.target}` : `宛先:${data.target}`}] ${data.sender}: ${data.text}`,
             'incoming',
@@ -58,6 +87,68 @@ export class TransceiverModal {
         }
       };
     }
+  }
+
+  private async toggleVoiceChat(): Promise<void> {
+    if (this.voiceActive) {
+      this.stopVoiceChat();
+      return;
+    }
+    const target = this.targetInput.value.trim() || '全体チャンネル';
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.voiceStatusEl.textContent = '⚠ このブラウザはマイク通話に対応していません';
+      return;
+    }
+    try {
+      this.voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.voiceActive = true;
+      this.voiceBtn.textContent = '🔇 ボイスチャット終了';
+      this.voiceBtn.classList.remove('btn-accent');
+      this.voiceBtn.classList.add('btn-danger');
+      this.voiceStatusEl.textContent = `🎙️ ボイス通話中（宛先: ${target}）— マイク音声を送信中`;
+      this.appendLog(`🎙️ [ボイス開始 → ${target}] マイク接続完了`, 'sent');
+
+      if (typeof MediaRecorder !== 'undefined') {
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+        const recorder = mimeType
+          ? new MediaRecorder(this.voiceStream, { mimeType })
+          : new MediaRecorder(this.voiceStream);
+        this.mediaRecorder = recorder;
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0 && this.channel && this.voiceActive) {
+            void ev.data.arrayBuffer().then((buf) => {
+              this.channel?.postMessage({
+                kind: 'voice',
+                mode: this.mode,
+                target,
+                sender: 'あなた',
+                audioData: buf,
+                mimeType: ev.data.type,
+              });
+            });
+          }
+        };
+        recorder.start(1600);
+      }
+    } catch {
+      this.voiceStatusEl.textContent = '⚠ マイクの許可が必要です（ブラウザ設定を確認してください）';
+    }
+  }
+
+  private stopVoiceChat(): void {
+    this.voiceActive = false;
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      this.mediaRecorder.stop();
+    }
+    this.mediaRecorder = null;
+    if (this.voiceStream) {
+      this.voiceStream.getTracks().forEach((t) => t.stop());
+      this.voiceStream = null;
+    }
+    this.voiceBtn.textContent = '🎙️ ボイスチャット開始';
+    this.voiceBtn.classList.remove('btn-danger');
+    this.voiceBtn.classList.add('btn-accent');
+    this.voiceStatusEl.textContent = '🎙️ ボイスチャット: 待機中';
   }
 
   open(mode: 'direct' | 'group'): void {
@@ -76,6 +167,7 @@ export class TransceiverModal {
   }
 
   close(): void {
+    this.stopVoiceChat();
     this.root.classList.add('hidden');
     this.callbacks.onClose();
   }
@@ -386,7 +478,11 @@ export class WorldBasketModal {
 export class WallImageModal {
   readonly root: HTMLDivElement;
   private readonly fileInput: HTMLInputElement;
+  private readonly recipientInput: HTMLInputElement;
+  private readonly levelDiffInput: HTMLInputElement;
+  private readonly letterTextInput: HTMLInputElement;
   private onPickImage: ((url: string) => void) | null = null;
+  private onWriteLetter: ((recipient: string, targetLevelStep: number, message: string) => void) | null = null;
   private readonly onCloseCb: () => void;
 
   constructor(onClose: () => void) {
@@ -396,20 +492,38 @@ export class WallImageModal {
     this.root.innerHTML = `
       <div class="modal-card helper-modal-card">
         <div class="modal-header">
-          <h2>🖼️ 紙＋ペン（壁に画像を貼る）</h2>
+          <h2>📄 紙 ＋ ペン</h2>
           <button class="btn btn-secondary" data-action="close">キャンセル</button>
         </div>
-        <div class="helper-form">
-          <p class="modal-sub">目の前の壁に貼り付けたい画像ファイルを選んでください（消しゴムで消すこともできます）</p>
-          <label class="btn btn-primary file-upload-btn" style="justify-content:center; padding:14px;">
+
+        <div class="settings-section">
+          <h3>🖼️ 壁に画像を貼る</h3>
+          <label class="btn btn-primary file-upload-btn" style="justify-content:center; padding:11px;">
             📁 画像ファイルを選んで壁に貼る
             <input type="file" accept="image/*" data-wall-img-input hidden />
           </label>
+        </div>
+
+        <div class="settings-section">
+          <h3>✉️ 鳥のぬいぐるみ用の手紙を書く（手紙 2×3）</h3>
+          <div class="helper-form">
+            <label>宛先（相手の名前）</label>
+            <input type="text" data-letter-recipient placeholder="例: タロウ / Wanderer" maxlength="24" />
+            <label>相手のレベル（現在との差: 同じ=4秒 / 1レベルごと=10秒）</label>
+            <input type="number" data-letter-level min="0" max="40" value="0" />
+            <label>メッセージ</label>
+            <input type="text" data-letter-msg placeholder="例: 出口は右の通路にあるよ！" maxlength="120" />
+            <button class="btn btn-accent" data-action="write-letter">✉️ 手紙を書く（手紙アイテム作成）</button>
+          </div>
         </div>
       </div>
     `;
 
     this.fileInput = this.root.querySelector('[data-wall-img-input]')!;
+    this.recipientInput = this.root.querySelector('[data-letter-recipient]')!;
+    this.levelDiffInput = this.root.querySelector('[data-letter-level]')!;
+    this.letterTextInput = this.root.querySelector('[data-letter-msg]')!;
+
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
     this.fileInput.addEventListener('change', () => {
       const file = this.fileInput.files?.[0];
@@ -420,10 +534,63 @@ export class WallImageModal {
       this.close();
       cb?.(url);
     });
+
+    this.root.querySelector('[data-action="write-letter"]')?.addEventListener('click', () => {
+      const recipient = this.recipientInput.value.trim() || 'Wanderer';
+      const targetLevel = Math.max(0, parseInt(this.levelDiffInput.value, 10) || 0);
+      const msg = this.letterTextInput.value.trim();
+      if (!msg) return;
+      this.letterTextInput.value = '';
+      const cb = this.onWriteLetter;
+      this.close();
+      cb?.(recipient, targetLevel, msg);
+    });
   }
 
-  open(onPickImage: (url: string) => void): void {
+  open(
+    currentStepIndex: number,
+    onPickImage: (url: string) => void,
+    onWriteLetter: (recipient: string, targetLevelStep: number, message: string) => void,
+  ): void {
     this.onPickImage = onPickImage;
+    this.onWriteLetter = onWriteLetter;
+    this.levelDiffInput.value = String(currentStepIndex);
+    this.root.classList.remove('hidden');
+  }
+
+  close(): void {
+    this.root.classList.add('hidden');
+    this.onCloseCb();
+  }
+}
+
+export class BirdMessageModal {
+  readonly root: HTMLDivElement;
+  private readonly bodyEl: HTMLDivElement;
+  private readonly onCloseCb: () => void;
+
+  constructor(onClose: () => void) {
+    this.onCloseCb = onClose;
+    this.root = document.createElement('div');
+    this.root.className = 'modal-overlay hidden';
+    this.root.innerHTML = `
+      <div class="modal-card helper-modal-card">
+        <div class="modal-header">
+          <h2>🐦 鳥のぬいぐるみが手紙を届けました！</h2>
+          <button class="btn btn-secondary" data-action="close">閉じる</button>
+        </div>
+        <div class="bird-mail-card" data-bird-body></div>
+      </div>
+    `;
+    this.bodyEl = this.root.querySelector('[data-bird-body]')!;
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+  }
+
+  open(sender: string, recipient: string, message: string): void {
+    this.bodyEl.innerHTML = `
+      <div class="bird-mail-meta">差出人: <strong>${sender}</strong> → 宛先: <strong>${recipient}</strong></div>
+      <div class="bird-mail-text">${message}</div>
+    `;
     this.root.classList.remove('hidden');
   }
 

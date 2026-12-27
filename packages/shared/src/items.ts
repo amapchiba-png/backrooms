@@ -11,6 +11,8 @@ export type ItemTypeId =
   | 'dolphin_plush'
   | 'lion_plush'
   | 'crocodile_plush'
+  | 'bird_plush'
+  | 'letter'
   | 'cloth'
   | 'needle'
   | 'sewing_kit'
@@ -54,6 +56,8 @@ export interface ItemDefinition {
     dolphinSwimPlush?: boolean;
     lionAttackPlush?: boolean;
     crocodileDevourPlush?: boolean;
+    birdMailPlush?: boolean;
+    isLetter?: boolean;
     sewingCraft?: boolean;
     commsMode?: 'direct' | 'group';
     wallPen?: boolean;
@@ -298,6 +302,43 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
       crocodileDevourPlush: true,
     },
   },
+  bird_plush: {
+    id: 'bird_plush',
+    name: '鳥のぬいぐるみ',
+    shortName: '鳥ぬい',
+    width: 5,
+    height: 5,
+    category: 'plush',
+    description: '手紙を相手へ届けてくれる可愛い青い鳥ぬい！電池6つ必須（1回30分使用可）。同階層4秒・1階層ごとに10秒で到着。',
+    cranePrize: true,
+    craneWeight: 7,
+    accentColor: '#60a5fa',
+    bgColor: '#132d4f',
+    twoHanded: true,
+    shopPrice: 7,
+    batteriesRequired: 6,
+    motorDurationSeconds: 1800,
+    clothCost: 5,
+    effects: {
+      birdMailPlush: true,
+    },
+  },
+  letter: {
+    id: 'letter',
+    name: '手紙',
+    shortName: '手紙',
+    width: 2,
+    height: 3,
+    category: 'helper',
+    description: '紙とペンで書いた鳥のぬいぐるみ用の手紙。鳥のぬいぐるみを使うと相手へ届けられる！',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#fde68a',
+    bgColor: '#423314',
+    effects: {
+      isLetter: true,
+    },
+  },
   cloth: {
     id: 'cloth',
     name: '布',
@@ -330,10 +371,10 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     id: 'sewing_kit',
     name: '裁縫セット',
     shortName: '裁縫セット',
-    width: 3,
-    height: 3,
+    width: 4,
+    height: 6,
     category: 'helper',
-    description: '布と針を持っている時に使用すると、布の数に応じて可愛いぬいぐるみを作ることができる！',
+    description: '整理画面で使用するとメインカバンの下に裁縫画面が開く！布と針を入れてぬいぐるみを作れる（針は20%で折れる）。',
     cranePrize: true,
     craneWeight: 8,
     accentColor: '#f472b6',
@@ -436,6 +477,7 @@ export const PLUSH_CRAFT_LIST: ItemTypeId[] = [
   'turtle_plush',
   'axolotl_plush',
   'dolphin_plush',
+  'bird_plush',
   'lion_plush',
   'crocodile_plush',
 ];

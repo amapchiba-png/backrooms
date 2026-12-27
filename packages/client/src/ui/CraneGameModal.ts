@@ -22,6 +22,7 @@ const CRANE_PRIZE_POOL: ItemTypeId[] = [
   'dolphin_plush',
   'lion_plush',
   'crocodile_plush',
+  'bird_plush',
   'sewing_kit',
   'cloth',
   'needle',

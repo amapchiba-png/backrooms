@@ -7,6 +7,7 @@ import type { InventoryManager } from '../inventory/InventoryManager';
 
 export interface MainMenuCallbacks {
   onStartGame: (difficulty: DifficultyId) => void;
+  onStartTestRoom: () => void;
   onOpenBag: () => void;
   onOpenCrane: () => void;
   onOpenShop: () => void;
@@ -25,6 +26,8 @@ export class MainMenu {
   private readonly nameInput: HTMLInputElement;
   private readonly roomInput: HTMLInputElement;
   private readonly onlineStatusEl: HTMLSpanElement;
+  private readonly updateBtn: HTMLButtonElement;
+  private updateAvailable = false;
 
   constructor(inventory: InventoryManager, callbacks: MainMenuCallbacks) {
     this.inventory = inventory;
@@ -59,10 +62,12 @@ export class MainMenu {
 
         <div class="menu-actions">
           <button class="btn btn-primary btn-lg" data-action="start">▶ 探索開始（持ち込み可）</button>
+          <button class="btn btn-secondary btn-lg" data-action="test-room">🧪 試し部屋に入る</button>
           <button class="btn btn-accent btn-lg" data-action="bag">🎒 カバン＆かご整理</button>
           <button class="btn btn-secondary btn-lg" data-action="shop">🏪 売店</button>
           <button class="btn btn-secondary btn-lg" data-action="crane">🕹️ クレーンゲーム</button>
           <button class="btn btn-secondary btn-lg" data-action="settings">⚙️ 設定・音楽</button>
+          <button class="btn btn-secondary btn-lg" data-action="check-update">🔄 更新確認</button>
         </div>
 
         <div class="menu-footer-note">
@@ -77,6 +82,7 @@ export class MainMenu {
     this.nameInput = this.root.querySelector('[data-player-name]')!;
     this.roomInput = this.root.querySelector('[data-room-id]')!;
     this.onlineStatusEl = this.root.querySelector('[data-online-status]')!;
+    this.updateBtn = this.root.querySelector('[data-action="check-update"]')!;
 
     this.nameInput.value = this.inventory.playerName;
     this.roomInput.value = this.inventory.roomId;
@@ -92,6 +98,20 @@ export class MainMenu {
       commitProfile();
       this.callbacks.onStartGame(this.selectedDifficulty);
     });
+    this.root.querySelector('[data-action="test-room"]')?.addEventListener('click', () => {
+      commitProfile();
+      this.callbacks.onStartTestRoom();
+    });
+    this.updateBtn.addEventListener('click', () => {
+      if (this.updateAvailable) {
+        window.location.reload();
+      } else {
+        void this.checkForUpdate(true);
+      }
+    });
+
+    // 起動時にもバックグラウンドで更新をチェック
+    void this.checkForUpdate(false);
     this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => {
       this.callbacks.onOpenBag();
     });
@@ -112,6 +132,42 @@ export class MainMenu {
 
   setOnlineStatus(text: string): void {
     this.onlineStatusEl.textContent = text;
+  }
+
+  private async checkForUpdate(manual: boolean): Promise<void> {
+    if (manual) {
+      this.updateBtn.textContent = '🔄 更新確認中...';
+    }
+    try {
+      const currentScript =
+        document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src') ??
+        '';
+      const res = await fetch(`./index.html?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('fetch failed');
+      const html = await res.text();
+      const match = html.match(/src="([^"]+\.js)"/);
+      const latestScript = match?.[1] ?? '';
+
+      if (currentScript && latestScript && currentScript !== latestScript) {
+        this.updateAvailable = true;
+        this.updateBtn.textContent = '✨ 新しい更新あり！クリックでロード';
+        this.updateBtn.classList.remove('btn-secondary');
+        this.updateBtn.classList.add('btn-primary');
+        if (manual) {
+          window.location.reload();
+        }
+      } else if (manual) {
+        this.updateBtn.textContent = '✅ 最新版です（再読込）';
+        window.setTimeout(() => {
+          if (!this.updateAvailable) this.updateBtn.textContent = '🔄 更新確認';
+        }, 2500);
+      }
+    } catch {
+      if (manual) {
+        this.updateBtn.textContent = '🔄 再読込して更新';
+        this.updateAvailable = true;
+      }
+    }
   }
 
   show(): void {

@@ -14,6 +14,7 @@ const SHOP_ITEM_IDS: ItemTypeId[] = [
   'dolphin_plush',
   'lion_plush',
   'crocodile_plush',
+  'bird_plush',
   'sewing_kit',
   'cloth',
   'needle',

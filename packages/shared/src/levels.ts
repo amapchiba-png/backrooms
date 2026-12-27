@@ -66,6 +66,31 @@ export interface DifficultyConfig {
 }
 
 export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
+  'test-room': {
+    id: 'test-room',
+    levelNumber: 'Test Room',
+    name: 'お試しルーム',
+    subtitle: 'アイテム・ぬいぐるみ・ペン・かご・ヘッドホンを自由に試せる安全な小部屋',
+    fandomRouteHint: '試し部屋：安全エリア（右上の「退出」でいつでもメインメニューへ戻れます）',
+    wallColor: '#d8d0b8',
+    wallAccent: '#b5ab90',
+    floorColor: '#7a7462',
+    ceilingColor: '#e6e1d3',
+    fogColor: '#3a372f',
+    fogDensity: 0.02,
+    lightColor: '#fff9e6',
+    ambientIntensity: 0.85,
+    pattern: 'office',
+    mazeSize: 7,
+    enemyCount: 0,
+    enemySpeed: 0,
+    enemyStyle: 'shadow',
+    sanityDrainPerSec: -2.0,
+    isSafeLevel: true,
+    safeFeatureNote: '🧪 お試しルーム：敵なし！アイテム・壁イラスト・ぬいぐるみ・手紙を自由に試せます',
+    bonusCoins: 3,
+    bonusPickups: 2,
+  },
   'level-0': {
     id: 'level-0',
     levelNumber: 'Level 0',

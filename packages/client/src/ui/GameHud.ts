@@ -20,6 +20,7 @@ export interface GameHudCallbacks {
   onUseCombined: () => void;
   onSelectHandItem: (instanceId: string | null, hand: 'main' | 'sub') => void;
   onInspectWorldBasket: () => void;
+  onInspectArrivedBird: () => void;
   onOpenKeypad: () => void;
   onUseHeadphones: () => void;
   onRemoveHeadphones: () => void;
@@ -54,6 +55,7 @@ export class GameHud {
   private readonly flashlightBtn: HTMLButtonElement;
   private readonly sprintBtn: HTMLButtonElement;
   private readonly worldBasketBtn: HTMLButtonElement;
+  private readonly arrivedBirdBtn: HTMLButtonElement;
   private readonly keypadBtn: HTMLButtonElement;
   private readonly fpStageEl: HTMLDivElement;
   private readonly paperOverlayEl: HTMLDivElement;
@@ -93,7 +95,7 @@ export class GameHud {
       <div class="fp-paper-fullscreen hidden" data-paper-overlay>
         <div class="fp-paper-sheet">
           <div class="fp-paper-title">📄 紙 ＋ ペン を両手に装備中</div>
-          <div class="fp-paper-sub">壁の前まで歩いて「まとめて使用」を押すと、好きな画像ファイルを壁に貼れます！</div>
+          <div class="fp-paper-sub">「まとめて使用」で壁に画像ファイルを貼る、または鳥のぬいぐるみ用の手紙を書けます！</div>
         </div>
       </div>
 
@@ -135,6 +137,7 @@ export class GameHud {
       <div class="crosshair">+</div>
       <div class="hud-interact-stack">
         <button class="btn btn-accent hidden" data-action="inspect-basket">🧺 アイテムのかごの中身を見る</button>
+        <button class="btn btn-primary hidden" data-action="inspect-bird">🐦 鳥のぬいぐるみの手紙を読む</button>
         <button class="btn btn-primary hidden" data-action="open-keypad">🔢 キーパッドを入力</button>
       </div>
       <div class="hud-toast hidden" data-toast></div>
@@ -189,6 +192,7 @@ export class GameHud {
     this.flashlightBtn = this.root.querySelector('[data-action="flashlight"]')!;
     this.sprintBtn = this.root.querySelector('[data-action="sprint"]')!;
     this.worldBasketBtn = this.root.querySelector('[data-action="inspect-basket"]')!;
+    this.arrivedBirdBtn = this.root.querySelector('[data-action="inspect-bird"]')!;
     this.keypadBtn = this.root.querySelector('[data-action="open-keypad"]')!;
     this.fpStageEl = this.root.querySelector('[data-fp-stage]')!;
     this.paperOverlayEl = this.root.querySelector('[data-paper-overlay]')!;
@@ -213,6 +217,9 @@ export class GameHud {
     });
     this.worldBasketBtn.addEventListener('click', () => {
       this.callbacks.onInspectWorldBasket();
+    });
+    this.arrivedBirdBtn.addEventListener('click', () => {
+      this.callbacks.onInspectArrivedBird();
     });
     this.keypadBtn.addEventListener('click', () => {
       this.callbacks.onOpenKeypad();
@@ -285,9 +292,14 @@ export class GameHud {
     this.safeBadgeEl.classList.toggle('hidden', !def.isSafeLevel);
   }
 
-  setWorldInteractPrompts(opts: { nearBasket: boolean; nearLockedElevator: boolean }): void {
+  setWorldInteractPrompts(opts: {
+    nearBasket: boolean;
+    nearLockedElevator: boolean;
+    nearArrivedBird: boolean;
+  }): void {
     this.worldBasketBtn.classList.toggle('hidden', !opts.nearBasket);
     this.keypadBtn.classList.toggle('hidden', !opts.nearLockedElevator);
+    this.arrivedBirdBtn.classList.toggle('hidden', !opts.nearArrivedBird);
   }
 
   updateStats(params: {

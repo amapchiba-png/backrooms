@@ -1746,3 +1746,88 @@ canvas {
   background: rgba(154, 52, 18, 0.9);
   color: #fed7aa;
 }
+
+/* Inline Sewing Panel under Main Bag, Voice Chat, and Bird Mail Card */
+.bag-left-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.inline-sewing-panel {
+  width: min(360px, 84vw);
+  background: rgba(59, 19, 44, 0.72);
+  border: 2px solid #f472b6;
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inline-sewing-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.sewing-slots-row {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+}
+
+.sewing-slot-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.sewing-recipes-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sewing-recipe-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.transceiver-btn-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.voice-status {
+  font-size: 12px;
+  color: #a5f3fc;
+  font-weight: 700;
+}
+
+.bird-mail-card {
+  background: #fef3c7;
+  color: #451a03;
+  border: 2px solid #d97706;
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bird-mail-meta {
+  font-size: 12.5px;
+  border-bottom: 1px dashed #b45309;
+  padding-bottom: 6px;
+}
+
+.bird-mail-text {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}

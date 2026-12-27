@@ -17,6 +17,7 @@ import { BasketQuickModal } from '../ui/BasketQuickModal';
 import { CraneGameModal } from '../ui/CraneGameModal';
 import { GameHud } from '../ui/GameHud';
 import {
+  BirdMessageModal,
   KeypadModal,
   TransceiverModal,
   WallImageModal,
@@ -73,8 +74,11 @@ export class GameApp {
   private readonly transceiverModal: TransceiverModal;
   private readonly penModal: WallPenModal;
   private readonly wallImageModal: WallImageModal;
+  private readonly birdMessageModal: BirdMessageModal;
   private readonly keypadModal: KeypadModal;
   private readonly worldBasketModal: WorldBasketModal;
+  private readonly birdMailChannel: BroadcastChannel | null;
+  private isTestRoomMode = false;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -104,6 +108,7 @@ export class GameApp {
 
     this.mainMenu = new MainMenu(this.inventory, {
       onStartGame: (difficulty) => this.startRun(difficulty),
+      onStartTestRoom: () => this.startTestRoom(),
       onOpenBag: () => this.openBag(),
       onOpenCrane: () => this.openCrane(),
       onOpenShop: () => this.openShop(),
@@ -136,6 +141,7 @@ export class GameApp {
       onUseCombined: () => this.handleUseCombined(),
       onSelectHandItem: (instanceId, hand) => this.handleSelectHandItem(instanceId, hand),
       onInspectWorldBasket: () => this.openWorldBasket(),
+      onInspectArrivedBird: () => this.openArrivedBirdMessage(),
       onOpenKeypad: () => this.openLevel1Keypad(),
       onUseHeadphones: () => this.openHeadphones(),
       onRemoveHeadphones: () => {
@@ -228,6 +234,13 @@ export class GameApp {
       }
     });
 
+    this.birdMessageModal = new BirdMessageModal(() => {
+      this.levels.clearArrivedBird();
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
+    });
+
     this.keypadModal = new KeypadModal(() => {
       if (this.mode === 'playing') {
         this.player.setActive(true);
@@ -260,8 +273,25 @@ export class GameApp {
     this.container.appendChild(this.transceiverModal.root);
     this.container.appendChild(this.penModal.root);
     this.container.appendChild(this.wallImageModal.root);
+    this.container.appendChild(this.birdMessageModal.root);
     this.container.appendChild(this.keypadModal.root);
     this.container.appendChild(this.worldBasketModal.root);
+
+    this.birdMailChannel =
+      typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('backrooms_bird_mail') : null;
+    if (this.birdMailChannel) {
+      this.birdMailChannel.onmessage = (event) => {
+        const mail = event.data as {
+          roomId: string;
+          sender: string;
+          recipient: string;
+          message: string;
+          delayMs: number;
+        };
+        if (!mail || mail.roomId !== this.inventory.roomId) return;
+        this.scheduleBirdArrival(mail.sender, mail.recipient, mail.message, mail.delayMs);
+      };
+    }
 
     this.applyAudioSettings();
     this.settings.onChange(() => this.applyAudioSettings());
@@ -332,6 +362,7 @@ export class GameApp {
   }
 
   private startRun(difficultyId: DifficultyId): void {
+    this.isTestRoomMode = false;
     this.activeDifficulty = DIFFICULTIES[difficultyId];
     this.currentStepIndex = 0;
     this.mode = 'playing';
@@ -348,6 +379,31 @@ export class GameApp {
     this.hud.showToast(
       `難易度「${this.activeDifficulty.label}」開始！Level 3999 を目指して出口を探そう`,
       3600,
+    );
+  }
+
+  private startTestRoom(): void {
+    this.isTestRoomMode = true;
+    this.currentStepIndex = 0;
+    this.mode = 'playing';
+    this.levelTransitionLock = false;
+    this.lastIsChased = false;
+    this.inventory.setBasketDropped(false);
+
+    this.mainMenu.hide();
+    this.hud.show();
+    this.player.resetRunStats();
+    this.levels.load('test-room', 0);
+    const def = this.levels.definition!;
+    this.player.resetForLevel(this.levels.getSpawnPosition());
+    this.remotePlayers.setContext(this.inventory.roomId, 'test-room');
+    this.enemies.clear();
+    this.hud.setLevelInfo(def, 0, 1);
+    this.playlist.startLevelMusic('level-37');
+    this.player.setActive(true);
+    this.hud.showToast(
+      '🧪 お試しルームへようこそ！アイテム・ぬいぐるみ・壁イラスト・鳥の手紙を自由に試せます',
+      3800,
     );
   }
 
@@ -457,6 +513,31 @@ export class GameApp {
     this.worldBasketModal.open();
   }
 
+  private openArrivedBirdMessage(): void {
+    if (this.mode !== 'playing' || !this.levels.arrivedBird) return;
+    const bird = this.levels.arrivedBird;
+    this.player.setActive(false);
+    this.birdMessageModal.open(bird.sender, bird.recipient, bird.message);
+  }
+
+  private scheduleBirdArrival(
+    sender: string,
+    recipient: string,
+    message: string,
+    delayMs: number,
+  ): void {
+    window.setTimeout(() => {
+      if (this.mode !== 'playing') return;
+      const arrivalPos = this.getForwardDropPosition(2.1);
+      this.levels.spawnArrivedBird(arrivalPos, sender, recipient, message);
+      this.audio.playPickup();
+      this.hud.showToast(
+        `🐦 ${sender} からの手紙を運んだ鳥のぬいぐるみが近くに来ました！触れて読もう！`,
+        4200,
+      );
+    }, delayMs);
+  }
+
   private openLevel1Keypad(): void {
     if (this.mode !== 'playing' || !this.levels.exitLocked) return;
     this.player.setActive(false);
@@ -559,15 +640,30 @@ export class GameApp {
         return;
       }
       this.player.setActive(false);
-      this.wallImageModal.open((imgUrl) => {
-        const placed = this.levels.addWallImageAtRay(this.camera, imgUrl);
-        if (placed) {
-          this.audio.playUseItem();
-          this.hud.showToast('🖼️ 壁に画像を貼り付けました！', 2600);
-        } else {
-          this.hud.showToast('⚠ 目の前に壁がありません。壁に近づいて向いてください。', 2600);
-        }
-      });
+      this.wallImageModal.open(
+        this.currentStepIndex,
+        (imgUrl) => {
+          const placed = this.levels.addWallImageAtRay(this.camera, imgUrl);
+          if (placed) {
+            this.audio.playUseItem();
+            this.hud.showToast('🖼️ 壁に画像を貼り付けました！', 2600);
+          } else {
+            this.hud.showToast('⚠ 目の前に壁がありません。壁に近づいて向いてください。', 2600);
+          }
+        },
+        (recipient, targetLevelStep, message) => {
+          const letter = this.inventory.addLetterItem({ recipient, targetLevelStep, message });
+          if (letter) {
+            this.audio.playUseItem();
+            this.hud.showToast(
+              `✉️ 「${recipient}」宛ての手紙(2×3)を作成しました！鳥のぬいぐるみで送ろう！`,
+              3200,
+            );
+          } else {
+            this.hud.showToast('⚠ カバンがいっぱいで手紙を入れられません！', 2400);
+          }
+        },
+      );
       return;
     }
 
@@ -726,10 +822,84 @@ export class GameApp {
       return;
     }
 
+    if (eff.birdMailPlush) {
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      let rem = this.inventory.getPlushChargeSeconds('bird_plush');
+      if (rem <= 0) {
+        const res = this.inventory.chargePlushWithBatteries('bird_plush');
+        if (!res.ok) {
+          this.hud.showToast(res.reason ?? '電池が6個必要です', 3200);
+          return;
+        }
+        rem = this.inventory.getPlushChargeSeconds('bird_plush');
+        this.audio.playLevelClear();
+        this.hud.showToast('🐦 電池6個で鳥のぬいぐるみを起動（30分使用可能）！');
+      }
+
+      const letters = this.inventory.getItemsOfType('letter');
+      if (letters.length === 0) {
+        this.hud.showToast(
+          `🐦 鳥ぬい稼働中（残り${Math.ceil(rem / 60)}分）！紙＋ペンで手紙を書くと相手に届けられます！`,
+          3200,
+        );
+        return;
+      }
+
+      const letterItem = letters[0];
+      const meta = letterItem.letterMeta ?? {
+        recipient: this.inventory.playerName,
+        targetLevelStep: this.currentStepIndex,
+        message: 'こんにちは！Backroomsから手紙を送りました！',
+      };
+      this.inventory.removeItem(letterItem.instanceId);
+
+      // 配達時間: 同じレベルなら4秒、違うレベルなら1レベルにつき10秒！
+      const levelDiff = Math.abs(meta.targetLevelStep - this.currentStepIndex);
+      const delaySeconds = levelDiff === 0 ? 4 : levelDiff * 10;
+
+      this.birdMailChannel?.postMessage({
+        roomId: this.inventory.roomId,
+        sender: this.inventory.playerName,
+        recipient: meta.recipient,
+        message: meta.message,
+        delayMs: delaySeconds * 1000,
+      });
+      // ソロ・試し部屋でも動作確認できるよう自分側にも到着スケジュール
+      this.scheduleBirdArrival(
+        this.inventory.playerName,
+        meta.recipient,
+        meta.message,
+        delaySeconds * 1000,
+      );
+      this.audio.playUseItem();
+      this.hud.showToast(
+        `🐦 鳥のぬいぐるみが「${meta.recipient}」へ手紙を運びに出発！（到着まで約${delaySeconds}秒）`,
+        3800,
+      );
+      return;
+    }
+
+    if (eff.isLetter) {
+      const m = item.letterMeta;
+      this.hud.showToast(
+        m
+          ? `✉️ 宛先: ${m.recipient} / 内容:「${m.message}」（鳥のぬいぐるみを使うと配達できます）`
+          : '✉️ 手紙です。鳥のぬいぐるみを使うと相手へ配達できます！',
+        3400,
+      );
+      return;
+    }
+
     if (eff.sewingCraft) {
-      if (this.bagModal.opened) this.bagModal.close();
-      if (this.mode === 'playing') this.player.setActive(false);
-      this.sewingModal.open();
+      if (this.bagModal.opened) {
+        // 整理画面で使用すると、メインカバンの下に裁縫画面が出る！
+        this.bagModal.openInlineSewing();
+      } else {
+        if (this.mode === 'playing') this.player.setActive(false);
+        this.sewingModal.open();
+      }
       return;
     }
 
@@ -785,7 +955,8 @@ export class GameApp {
   }
 
   private readonly handleWorldClick = (e: MouseEvent): void => {
-    if (this.mode !== 'playing' || !this.levels.worldBasket) return;
+    if (this.mode !== 'playing') return;
+    if (!this.levels.worldBasket && !this.levels.arrivedBird) return;
     const target = e.target as HTMLElement | null;
     if (target && target.closest('button, input, .modal-card, .joystick-base')) return;
 
@@ -796,10 +967,20 @@ export class GameApp {
     );
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(ndc, this.camera);
-    raycaster.far = 5.5;
-    const hits = raycaster.intersectObject(this.levels.worldBasket.sprite, false);
-    if (hits.length > 0) {
-      this.openWorldBasket();
+    raycaster.far = 6.0;
+
+    if (this.levels.arrivedBird) {
+      const birdHits = raycaster.intersectObject(this.levels.arrivedBird.sprite, false);
+      if (birdHits.length > 0) {
+        this.openArrivedBirdMessage();
+        return;
+      }
+    }
+    if (this.levels.worldBasket) {
+      const hits = raycaster.intersectObject(this.levels.worldBasket.sprite, false);
+      if (hits.length > 0) {
+        this.openWorldBasket();
+      }
     }
   };
 
@@ -930,13 +1111,19 @@ export class GameApp {
     }
 
     const nearBasket = this.levels.isNearWorldBasket(this.player.position);
+    const nearArrivedBird = this.levels.isNearArrivedBird(this.player.position);
     const nearExit = this.levels.isNearExit(this.player.position);
     this.hud.setWorldInteractPrompts({
       nearBasket,
       nearLockedElevator: nearExit && this.levels.exitLocked,
+      nearArrivedBird,
     });
 
     if (!this.levelTransitionLock && nearExit) {
+      if (this.isTestRoomMode) {
+        this.exitToMenuMidRun();
+        return;
+      }
       if (this.levels.exitLocked) {
         // Locked Level 1 elevator — prompt keypad
       } else {

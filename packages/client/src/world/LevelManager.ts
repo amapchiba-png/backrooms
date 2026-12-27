@@ -38,6 +38,15 @@ export interface WorldBasketEntity {
   baseY: number;
 }
 
+export interface ArrivedBirdMail {
+  sender: string;
+  recipient: string;
+  message: string;
+  position: THREE.Vector3;
+  sprite: THREE.Sprite;
+  baseY: number;
+}
+
 export interface WallNoteData {
   id: string;
   levelId: string;
@@ -62,6 +71,7 @@ export class LevelManager {
   readonly wallMeshes: THREE.Mesh[] = [];
   pickups: WorldPickup[] = [];
   worldBasket: WorldBasketEntity | null = null;
+  arrivedBird: ArrivedBirdMail | null = null;
 
   // Escape the Backrooms Level 1 gimmick (Key & Elevator Keypad)
   exitLocked = false;
@@ -164,13 +174,16 @@ export class LevelManager {
     }
 
     this.gridSize = isOutdoorCity ? 15 : def.mazeSize % 2 === 0 ? def.mazeSize + 1 : def.mazeSize;
-    this.grid = isOutdoorCity
-      ? this.generateOutdoorCityGrid(this.gridSize, this.hashString(`${levelId}_${seedOffset}`))
-      : this.generateRoomyBackroomsMap(
-          this.gridSize,
-          this.hashString(`${levelId}_${seedOffset}`),
-          levelId,
-        );
+    this.grid =
+      levelId === 'test-room'
+        ? this.generateTestRoomGrid(this.gridSize)
+        : isOutdoorCity
+          ? this.generateOutdoorCityGrid(this.gridSize, this.hashString(`${levelId}_${seedOffset}`))
+          : this.generateRoomyBackroomsMap(
+              this.gridSize,
+              this.hashString(`${levelId}_${seedOffset}`),
+              levelId,
+            );
 
     const totalSize = this.gridSize * CELL_SIZE;
 
@@ -533,6 +546,50 @@ export class LevelManager {
     return dx * dx + dz * dz <= radius * radius;
   }
 
+  /**
+   * 手紙を運んできた鳥のぬいぐるみをプレイヤーの近くに出現させる
+   */
+  spawnArrivedBird(
+    nearPos: THREE.Vector3,
+    sender: string,
+    recipient: string,
+    message: string,
+  ): void {
+    this.clearArrivedBird();
+    const pos = nearPos.clone();
+    this.resolveCollision(pos, 0.5);
+    const tex = getItemSpriteTexture('bird_plush');
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(1.1, 1.1, 1);
+    const baseY = 1.25;
+    sprite.position.set(pos.x, baseY, pos.z);
+    this.root.add(sprite);
+
+    this.arrivedBird = {
+      sender,
+      recipient,
+      message,
+      position: new THREE.Vector3(pos.x, baseY, pos.z),
+      sprite,
+      baseY,
+    };
+  }
+
+  clearArrivedBird(): void {
+    if (!this.arrivedBird) return;
+    this.root.remove(this.arrivedBird.sprite);
+    this.arrivedBird.sprite.material.dispose();
+    this.arrivedBird = null;
+  }
+
+  isNearArrivedBird(playerPos: THREE.Vector3, radius = 3.2): boolean {
+    if (!this.arrivedBird) return false;
+    const dx = playerPos.x - this.arrivedBird.position.x;
+    const dz = playerPos.z - this.arrivedBird.position.z;
+    return dx * dx + dz * dz <= radius * radius;
+  }
+
   update(dt: number, elapsed: number): void {
     for (const p of this.pickups) {
       if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dt);
@@ -540,6 +597,10 @@ export class LevelManager {
     }
     if (this.worldBasket) {
       this.worldBasket.sprite.position.y = this.worldBasket.baseY + Math.sin(elapsed * 2.2) * 0.08;
+    }
+    if (this.arrivedBird) {
+      this.arrivedBird.sprite.position.y =
+        this.arrivedBird.baseY + Math.sin(elapsed * 4.0) * 0.18;
     }
     if (this.exitPortalMesh) {
       this.exitPortalMesh.rotation.y += dt * 0.7;
@@ -905,6 +966,17 @@ export class LevelManager {
   }
 
   /**
+   * メインメニューのお試し小部屋（外周だけ壁で中が完全に広い 7×7 スタジオ）
+   */
+  private generateTestRoomGrid(size: number): number[][] {
+    return Array.from({ length: size }, (_, z) =>
+      Array.from({ length: size }, (__, x) =>
+        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+      ),
+    );
+  }
+
+  /**
    * Level 11（The Endless City）専用：広い大通り・交差点・高層ビル群からなる屋外シティマップ
    */
   private generateOutdoorCityGrid(size: number, seed: number): number[][] {
@@ -1031,6 +1103,7 @@ export class LevelManager {
       p.sprite.material.dispose();
     }
     this.removeWorldBasket();
+    this.clearArrivedBird();
     this.pickups = [];
     this.wallMeshes.length = 0;
     this.mountedNotes = [];

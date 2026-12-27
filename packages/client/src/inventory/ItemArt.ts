@@ -602,6 +602,93 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       break;
     }
 
+    case 'bird_plush': {
+      // Adorable round pastel bluebird plushie with tiny wings & yellow beak!
+      ctx.fillStyle = '#60a5fa';
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.lineWidth = 2.4 * s;
+      // Cute fluffy wings
+      ctx.beginPath();
+      ctx.ellipse(13 * s, 35 * s, 7 * s, 10 * s, 0.3, 0, Math.PI * 2);
+      ctx.ellipse(51 * s, 35 * s, 7 * s, 10 * s, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Round chubby bird body
+      ctx.fillStyle = '#93c5fd';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 35 * s, 17 * s, 18 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cream chest
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 43 * s, 11 * s, 9 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Head tuft feathers
+      ctx.fillStyle = '#60a5fa';
+      ctx.beginPath();
+      ctx.ellipse(30 * s, 14 * s, 3 * s, 5 * s, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(35 * s, 15 * s, 2.5 * s, 4.5 * s, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Sparkling eyes
+      for (const ex of [24.5, 39.5]) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(ex * s, 28 * s, 3.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc((ex - 1) * s, 26.8 * s, 1.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Rosy cheeks
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(19 * s, 32 * s, 3 * s, 1.9 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(45 * s, 32 * s, 3 * s, 1.9 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Cute golden beak
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.moveTo(28 * s, 31 * s);
+      ctx.lineTo(36 * s, 31 * s);
+      ctx.lineTo(32 * s, 36.5 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'letter': {
+      // Cream envelope sealed with a pink heart!
+      ctx.fillStyle = '#fef3c7';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 2.4 * s;
+      ctx.beginPath();
+      ctx.roundRect(10 * s, 16 * s, 44 * s, 32 * s, 5 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Envelope flap
+      ctx.beginPath();
+      ctx.moveTo(11 * s, 18 * s);
+      ctx.lineTo(32 * s, 34 * s);
+      ctx.lineTo(53 * s, 18 * s);
+      ctx.stroke();
+      // Heart seal
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.arc(30 * s, 33 * s, 3.2 * s, 0, Math.PI * 2);
+      ctx.arc(34 * s, 33 * s, 3.2 * s, 0, Math.PI * 2);
+      ctx.moveTo(27 * s, 34.5 * s);
+      ctx.lineTo(32 * s, 40 * s);
+      ctx.lineTo(37 * s, 34.5 * s);
+      ctx.fill();
+      break;
+    }
+
     case 'cloth': {
       // Folded pastel pink/cream fluffy fabric
       ctx.fillStyle = '#fbcfe8';

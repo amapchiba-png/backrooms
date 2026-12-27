@@ -3,6 +3,7 @@ import {
   ITEM_DEFINITIONS,
   MAIN_BAG_COLS,
   MAIN_BAG_ROWS,
+  PLUSH_CRAFT_LIST,
   SMALL_BAG_COLS,
   SMALL_BAG_ROWS,
 } from '@backrooms/shared';
@@ -33,6 +34,10 @@ export class BagModal {
   private bulkQty = 1;
   private isOpen = false;
   private basketSectionOpen = false;
+  private sewingSectionOpen = false;
+  private sewingClothSlot = 0;
+  private sewingNeedleSlot = 0;
+  private sewingStatusMsg = '';
 
   private longPressTimer: number | null = null;
   private draggingItem: InventoryItem | null = null;
@@ -42,6 +47,7 @@ export class BagModal {
   private previewEl: HTMLDivElement | null = null;
 
   private mainGridEl!: HTMLDivElement;
+  private sewingPanelEl!: HTMLDivElement;
   private smallBagsContainerEl!: HTMLDivElement;
   private smallGridEls = new Map<BagKind, HTMLDivElement>();
   private handSlotEl!: HTMLDivElement;
@@ -87,9 +93,12 @@ export class BagModal {
 
         <div class="bag-workspace">
           <div class="bag-grids-area">
-            <div class="bag-section">
-              <div class="section-label">メインのカバン（${MAIN_BAG_COLS}×${MAIN_BAG_ROWS}）</div>
-              <div class="bag-grid main-bag-grid" data-bag="main"></div>
+            <div class="bag-left-column">
+              <div class="bag-section">
+                <div class="section-label">メインのカバン（${MAIN_BAG_COLS}×${MAIN_BAG_ROWS}）</div>
+                <div class="bag-grid main-bag-grid" data-bag="main"></div>
+              </div>
+              <div class="inline-sewing-panel hidden" data-inline-sewing></div>
             </div>
 
             <div class="bag-divider"></div>
@@ -120,6 +129,7 @@ export class BagModal {
     `;
 
     this.mainGridEl = this.root.querySelector('[data-bag="main"]')!;
+    this.sewingPanelEl = this.root.querySelector('[data-inline-sewing]')!;
     this.smallBagsContainerEl = this.root.querySelector('[data-small-bags-list]')!;
     this.handSlotEl = this.root.querySelector('[data-hand-slot]')!;
     this.subHandSlotEl = this.root.querySelector('[data-subhand-slot]')!;
@@ -168,6 +178,15 @@ export class BagModal {
     this.isOpen = false;
     this.root.classList.add('hidden');
     this.callbacks.onClose();
+  }
+
+  openInlineSewing(): void {
+    this.sewingSectionOpen = true;
+    this.sewingStatusMsg = '';
+    // Clamp slots to owned counts
+    this.sewingClothSlot = Math.min(this.sewingClothSlot, this.inventory.countItemType('cloth'));
+    this.sewingNeedleSlot = Math.min(this.sewingNeedleSlot, this.inventory.countItemType('needle'));
+    this.render();
   }
 
   get opened(): boolean {
@@ -234,6 +253,9 @@ export class BagModal {
 
     // Main Bag 24x24
     this.renderGrid(this.mainGridEl, 'main', MAIN_BAG_COLS, MAIN_BAG_ROWS);
+
+    // メインカバンの下の裁縫画面（整理画面で裁縫セットを使用すると出現）
+    this.renderInlineSewing();
 
     // Small Bags (up to 3 separated 15x15 grids!)
     this.smallBagsContainerEl.innerHTML = '';
@@ -302,6 +324,115 @@ export class BagModal {
     }
 
     this.renderInfoPanel();
+  }
+
+  private renderInlineSewing(): void {
+    if (!this.sewingSectionOpen) {
+      this.sewingPanelEl.classList.add('hidden');
+      return;
+    }
+    this.sewingPanelEl.classList.remove('hidden');
+
+    const ownedCloth = this.inventory.countItemType('cloth');
+    const ownedNeedle = this.inventory.countItemType('needle');
+    this.sewingClothSlot = Math.max(0, Math.min(ownedCloth, this.sewingClothSlot));
+    this.sewingNeedleSlot = Math.max(0, Math.min(ownedNeedle, this.sewingNeedleSlot));
+
+    this.sewingPanelEl.innerHTML = `
+      <div class="inline-sewing-header">
+        <div class="section-label">🧵 裁縫画面（布と針のみセット可・針は20%で折れる）</div>
+        <button type="button" class="btn btn-small btn-secondary" data-close-sewing>閉じる</button>
+      </div>
+
+      <div class="sewing-slots-row">
+        <div class="sewing-slot-card">
+          <button type="button" class="quick-slot-btn ${this.sewingClothSlot > 0 ? 'active' : ''}" data-add-cloth>
+            <img src="${getItemIconDataUrl('cloth')}" alt="布" />
+            <span class="qs-name">布を入れる</span>
+            <span class="qs-count">*${this.sewingClothSlot}/${ownedCloth}</span>
+          </button>
+          <button type="button" class="btn btn-small btn-secondary" data-sub-cloth>-1</button>
+        </div>
+
+        <div class="sewing-slot-card">
+          <button type="button" class="quick-slot-btn ${this.sewingNeedleSlot > 0 ? 'active' : ''}" data-add-needle>
+            <img src="${getItemIconDataUrl('needle')}" alt="針" />
+            <span class="qs-name">針を入れる</span>
+            <span class="qs-count">*${this.sewingNeedleSlot}/${ownedNeedle}</span>
+          </button>
+          <button type="button" class="btn btn-small btn-secondary" data-sub-needle>-1</button>
+        </div>
+      </div>
+
+      ${this.sewingStatusMsg ? `<div class="shop-status">${this.sewingStatusMsg}</div>` : ''}
+
+      <div class="sewing-recipes-grid" data-sewing-recipes></div>
+    `;
+
+    this.sewingPanelEl.querySelector('[data-close-sewing]')?.addEventListener('click', () => {
+      this.sewingSectionOpen = false;
+      this.render();
+    });
+    this.sewingPanelEl.querySelector('[data-add-cloth]')?.addEventListener('click', () => {
+      if (this.sewingClothSlot < ownedCloth) {
+        this.sewingClothSlot += 1;
+        this.renderInlineSewing();
+      }
+    });
+    this.sewingPanelEl.querySelector('[data-sub-cloth]')?.addEventListener('click', () => {
+      if (this.sewingClothSlot > 0) {
+        this.sewingClothSlot -= 1;
+        this.renderInlineSewing();
+      }
+    });
+    this.sewingPanelEl.querySelector('[data-add-needle]')?.addEventListener('click', () => {
+      if (this.sewingNeedleSlot < ownedNeedle) {
+        this.sewingNeedleSlot += 1;
+        this.renderInlineSewing();
+      }
+    });
+    this.sewingPanelEl.querySelector('[data-sub-needle]')?.addEventListener('click', () => {
+      if (this.sewingNeedleSlot > 0) {
+        this.sewingNeedleSlot -= 1;
+        this.renderInlineSewing();
+      }
+    });
+
+    const recipesEl = this.sewingPanelEl.querySelector('[data-sewing-recipes]')!;
+    for (const plushId of PLUSH_CRAFT_LIST) {
+      const def = ITEM_DEFINITIONS[plushId];
+      const cost = def.clothCost ?? 2;
+      const canCraft = this.sewingNeedleSlot >= 1 && this.sewingClothSlot >= cost;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `quick-slot-btn sewing-recipe-btn ${canCraft ? 'active' : ''}`;
+      btn.disabled = !canCraft;
+      btn.innerHTML = `
+        <img src="${getItemIconDataUrl(plushId)}" alt="${def.shortName}" />
+        <span class="qs-name">${def.shortName}</span>
+        <span class="qs-count">布*${cost}</span>
+      `;
+      btn.addEventListener('click', () => {
+        const res = this.inventory.craftPlushWithSewing(
+          plushId,
+          this.sewingClothSlot,
+          this.sewingNeedleSlot,
+        );
+        if (res.ok) {
+          this.sewingClothSlot = Math.max(0, this.sewingClothSlot - cost);
+          if (res.needleBroke) {
+            this.sewingNeedleSlot = Math.max(0, this.sewingNeedleSlot - 1);
+            this.sewingStatusMsg = `🎉 ${def.name}を作成！（⚠ 針が折れて1本消えてしまった！）`;
+          } else {
+            this.sewingStatusMsg = `🎉 ${def.name}を作成しました！`;
+          }
+        } else {
+          this.sewingStatusMsg = res.reason ?? '作成できません';
+        }
+        this.render();
+      });
+      recipesEl.appendChild(btn);
+    }
   }
 
   private renderGrid(container: HTMLDivElement, bag: BagKind, cols: number, rows: number): void {

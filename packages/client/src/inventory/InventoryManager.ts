@@ -15,6 +15,12 @@ export const SMALL_BAG_KINDS: BagKind[] = ['small-1', 'small-2', 'small-3'];
 export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
 
+export interface LetterMetadata {
+  recipient: string;
+  targetLevelStep: number;
+  message: string;
+}
+
 export interface InventoryItem {
   instanceId: string;
   typeId: ItemTypeId;
@@ -22,6 +28,7 @@ export interface InventoryItem {
   x: number;
   y: number;
   rotated: boolean;
+  letterMeta?: LetterMetadata;
 }
 
 export interface SerializedInventoryState {
@@ -667,19 +674,36 @@ export class InventoryManager {
     this.plushChargeSeconds[typeId] = Math.max(0, cur - dtSeconds);
   }
 
+  addLetterItem(meta: LetterMetadata): InventoryItem | null {
+    const item = this.addItem('letter');
+    if (!item) return null;
+    item.letterMeta = meta;
+    this.emit();
+    return item;
+  }
+
   /**
    * 裁縫セット（布＋針）でぬいぐるみをクラフトする
+   * ・布はクラフトする量に応じてその数ぶん減る
+   * ・針は20%の確率で折れて1本消えてしまう
    */
-  craftPlushWithSewing(targetPlushId: ItemTypeId): { ok: boolean; reason?: string } {
+  craftPlushWithSewing(
+    targetPlushId: ItemTypeId,
+    availableCloth?: number,
+    availableNeedle?: number,
+  ): { ok: boolean; needleBroke?: boolean; reason?: string } {
     const def = ITEM_DEFINITIONS[targetPlushId];
     const clothNeeded = def.clothCost ?? 2;
-    if (this.countItemType('needle') < 1) {
-      return { ok: false, reason: '🪡 針が1本必要です！' };
+    const needleCount = availableNeedle ?? this.countItemType('needle');
+    const clothCount = availableCloth ?? this.countItemType('cloth');
+
+    if (needleCount < 1) {
+      return { ok: false, reason: '🪡 針スロットに針を1本以上入れてください！' };
     }
-    if (this.countItemType('cloth') < clothNeeded) {
+    if (clothCount < clothNeeded) {
       return {
         ok: false,
-        reason: `🧵 ${def.name}を作るには布が${clothNeeded}枚必要です（現在${this.countItemType('cloth')}枚）`,
+        reason: `🧵 ${def.name}を作るには布が${clothNeeded}枚必要です（スロット内: ${clothCount}枚）`,
       };
     }
     const created = this.addItem(targetPlushId);
@@ -687,7 +711,13 @@ export class InventoryManager {
       return { ok: false, reason: '⚠ カバンがいっぱいでぬいぐるみを作れません！' };
     }
     this.removeMultipleOfType('cloth', clothNeeded);
-    return { ok: true };
+
+    // 針は20%の確率で折れて1本消える
+    const needleBroke = Math.random() < 0.2;
+    if (needleBroke) {
+      this.removeMultipleOfType('needle', 1);
+    }
+    return { ok: true, needleBroke };
   }
 
   hasTurtleInMainHand(): boolean {

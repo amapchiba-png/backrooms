@@ -185,6 +185,8 @@ export class PlayerController {
       inventory.consumePlushCharge('lion_plush', dt);
     } else if (heldType === 'crocodile_plush' && inventory.getPlushChargeSeconds('crocodile_plush') > 0 && this.active) {
       inventory.consumePlushCharge('crocodile_plush', dt);
+    } else if (heldType === 'bird_plush' && inventory.getPlushChargeSeconds('bird_plush') > 0 && this.active) {
+      inventory.consumePlushCharge('bird_plush', dt);
     }
 
     if (inventory.mainHand !== null || inventory.flashlightSeconds <= 0) {
