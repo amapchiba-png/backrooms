@@ -36,6 +36,9 @@ export class GameHud {
 
   private readonly levelTitleEl: HTMLDivElement;
   private readonly levelRouteEl: HTMLDivElement;
+  private readonly topLeftEl: HTMLDivElement;
+  private readonly detailsToggleBtn: HTMLButtonElement;
+  private mobileCollapsed = window.innerWidth <= 760;
   private readonly sanityBarEl: HTMLDivElement;
   private readonly staminaBarEl: HTMLDivElement;
   private readonly speedBadgeEl: HTMLSpanElement;
@@ -102,8 +105,11 @@ export class GameHud {
       <!-- 一人称の手＋アイテム描画（両手・片手・サイズ別） -->
       <div class="fp-stage" data-fp-stage></div>
 
-      <div class="hud-top-left">
-        <div class="hud-level-title" data-level-title>Level 0</div>
+      <div class="hud-top-left" data-hud-top-left>
+        <div class="hud-level-header">
+          <div class="hud-level-title" data-level-title>Level 0</div>
+          <button type="button" class="hud-collapse-btn" data-action="toggle-details" title="詳細を折りたたむ">▼</button>
+        </div>
         <div class="hud-level-route" data-level-route>1 / 8 → Level 3999</div>
         <div class="hud-bars">
           <div class="stat-row">
@@ -171,8 +177,21 @@ export class GameHud {
       <div class="result-overlay hidden" data-result-overlay></div>
     `;
 
+    this.topLeftEl = this.root.querySelector('[data-hud-top-left]')!;
+    this.detailsToggleBtn = this.root.querySelector('[data-action="toggle-details"]')!;
     this.levelTitleEl = this.root.querySelector('[data-level-title]')!;
     this.levelRouteEl = this.root.querySelector('[data-level-route]')!;
+
+    const syncCollapseUi = () => {
+      this.topLeftEl.classList.toggle('is-collapsed', this.mobileCollapsed);
+      this.detailsToggleBtn.textContent = this.mobileCollapsed ? '▼' : '▲';
+    };
+    syncCollapseUi();
+    this.detailsToggleBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.mobileCollapsed = !this.mobileCollapsed;
+      syncCollapseUi();
+    });
     this.sanityBarEl = this.root.querySelector('[data-sanity-bar]')!;
     this.staminaBarEl = this.root.querySelector('[data-stamina-bar]')!;
     this.speedBadgeEl = this.root.querySelector('[data-speed-badge]')!;
