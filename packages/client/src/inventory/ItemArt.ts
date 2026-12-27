@@ -2,7 +2,19 @@ import { ITEM_DEFINITIONS, type ItemTypeId } from '@backrooms/shared';
 import * as THREE from 'three';
 
 const dataUrlCache = new Map<ItemTypeId, string>();
-const textureCache = new Map<ItemTypeId, THREE.CanvasTexture>();
+const textureCache = new Map<ItemTypeId, THREE.Texture>();
+const imageLoader = new THREE.TextureLoader();
+
+const HIGH_RES_PLUSH_IMAGES = new Set<ItemTypeId>([
+  'axolotl_plush',
+  'dog_plush',
+  'cat_plush',
+  'turtle_plush',
+  'dolphin_plush',
+  'lion_plush',
+  'crocodile_plush',
+  'bird_plush',
+]);
 
 function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
@@ -891,6 +903,9 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
 }
 
 export function getItemIconDataUrl(itemType: ItemTypeId): string {
+  if (HIGH_RES_PLUSH_IMAGES.has(itemType)) {
+    return `./plushies/${itemType}.png`;
+  }
   let cached = dataUrlCache.get(itemType);
   if (!cached) {
     const canvas = drawItemToCanvas(itemType, 128);
@@ -900,13 +915,18 @@ export function getItemIconDataUrl(itemType: ItemTypeId): string {
   return cached;
 }
 
-export function getItemSpriteTexture(itemType: ItemTypeId): THREE.CanvasTexture {
+export function getItemSpriteTexture(itemType: ItemTypeId): THREE.Texture {
   let cached = textureCache.get(itemType);
   if (!cached) {
-    const canvas = drawItemToCanvas(itemType, 128);
-    cached = new THREE.CanvasTexture(canvas);
-    cached.colorSpace = THREE.SRGBColorSpace;
-    cached.needsUpdate = true;
+    if (HIGH_RES_PLUSH_IMAGES.has(itemType)) {
+      cached = imageLoader.load(`./plushies/${itemType}.png`);
+      cached.colorSpace = THREE.SRGBColorSpace;
+    } else {
+      const canvas = drawItemToCanvas(itemType, 128);
+      cached = new THREE.CanvasTexture(canvas);
+      cached.colorSpace = THREE.SRGBColorSpace;
+      cached.needsUpdate = true;
+    }
     textureCache.set(itemType, cached);
   }
   return cached;

@@ -1831,3 +1831,43 @@ canvas {
   line-height: 1.6;
   white-space: pre-wrap;
 }
+
+/* Large Fullscreen-Centered Held Plushie Viewmodel */
+.fp-two-handed {
+  position: fixed;
+  inset: 0;
+  left: 0;
+  bottom: 0;
+  transform: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  animation: fpBob 2.6s ease-in-out infinite;
+}
+
+.fp-size-large {
+  width: min(76vw, 72vh) !important;
+  height: min(76vw, 72vh) !important;
+  margin-bottom: 0 !important;
+  object-fit: contain;
+  filter: drop-shadow(0 16px 32px rgba(0, 0, 0, 0.45));
+}
+
+.fp-two-handed .fp-fist-left,
+.fp-two-handed .fp-fist-right {
+  position: fixed;
+  bottom: -16px;
+  width: 96px;
+  height: 92px;
+}
+
+.fp-two-handed .fp-fist-left {
+  left: 22%;
+  transform: rotate(18deg);
+}
+
+.fp-two-handed .fp-fist-right {
+  right: 22%;
+  transform: rotate(-18deg);
+}
