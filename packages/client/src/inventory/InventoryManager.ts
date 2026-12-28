@@ -361,6 +361,34 @@ export class InventoryManager {
   }
 
   /**
+   * アイテムを指定したカバン（メイン／小さいカバン1〜3）の空きマスへワンタップで直接移動する
+   */
+  moveItemToBagAuto(instanceId: string, targetBag: BagKind): boolean {
+    if (!this.isBagUnlocked(targetBag)) return false;
+    const item = this.getItemById(instanceId);
+    if (!item) return false;
+
+    const { cols, rows } = this.getBagDimensions(targetBag);
+    let found: { x: number; y: number; rotated: boolean } | null = null;
+    for (const rotated of [item.rotated, !item.rotated]) {
+      const { w, h } = this.getItemSize(item.typeId, rotated);
+      for (let y = 0; y <= rows - h; y++) {
+        for (let x = 0; x <= cols - w; x++) {
+          if (this.canPlace(targetBag, x, y, w, h, instanceId)) {
+            found = { x, y, rotated };
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (found) break;
+    }
+
+    if (!found) return false;
+    return this.moveItem(instanceId, targetBag, found.x, found.y, found.rotated);
+  }
+
+  /**
    * 同じ種類のアイテムをすべて取得する（選択中のアイテムを先頭にする）
    */
   getItemsOfType(typeId: ItemTypeId, prioritizeInstanceId?: string): InventoryItem[] {

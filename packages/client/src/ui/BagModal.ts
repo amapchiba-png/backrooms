@@ -45,6 +45,9 @@ export class BagModal {
   private dragGhost: HTMLDivElement | null = null;
   private dragSourceEl: HTMLElement | null = null;
   private previewEl: HTMLDivElement | null = null;
+  private dragPointerX = 0;
+  private dragPointerY = 0;
+  private autoScrollRaf: number | null = null;
 
   private mainGridEl!: HTMLDivElement;
   private sewingPanelEl!: HTMLDivElement;
@@ -504,6 +507,27 @@ export class BagModal {
           ? 'アイテムのかご内'
           : bagLabel;
 
+    const unlockedBags = this.inventory.getUnlockedBags();
+    const directMoveTargets = unlockedBags.filter(
+      (b) => inHand || inSubHand || inBasket || selected.bag !== b,
+    );
+    const directMoveHtml =
+      directMoveTargets.length > 0
+        ? `
+          <div class="direct-bag-move-row">
+            ${directMoveTargets
+              .map((b) => {
+                const label =
+                  b === 'main'
+                    ? '🎒 メインへ'
+                    : `📦 小さいカバン${SMALL_BAG_KINDS.indexOf(b) + 1}へ`;
+                return `<button type="button" class="btn btn-small btn-secondary" data-direct-bag="${b}">${label}</button>`;
+              })
+              .join('')}
+          </div>
+        `
+        : '';
+
     this.infoPanelEl.innerHTML = `
       <div class="info-header">
         <img class="info-icon" src="${getItemIconDataUrl(selected.typeId)}" alt="${def.name}" />
@@ -535,6 +559,7 @@ export class BagModal {
             : ''
         }
         ${!inHand && !inSubHand && !inBasket ? `<button class="btn btn-secondary" data-item-action="rotate">回転 (${h}×${w})</button>` : ''}
+        ${directMoveHtml}
 
         <div class="bulk-qty-box">
           <div class="bulk-qty-label">落とす／捨てる個数: <strong>${this.bulkQty} / ${maxQty}個</strong></div>
@@ -599,6 +624,16 @@ export class BagModal {
         alert('回転すると他のアイテムや枠に重なるため回転できません。');
       }
       this.render();
+    });
+
+    this.infoPanelEl.querySelectorAll<HTMLButtonElement>('[data-direct-bag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetBag = btn.dataset.directBag as BagKind;
+        if (!this.inventory.moveItemToBagAuto(selected.instanceId, targetBag)) {
+          alert('移動先のカバンに空きスペースがありません！');
+        }
+        this.render();
+      });
     });
 
     // Bulk quantity controls
@@ -688,7 +723,44 @@ export class BagModal {
     `;
     document.body.appendChild(ghost);
     this.dragGhost = ghost;
+    this.dragPointerX = clientX;
+    this.dragPointerY = clientY;
     this.updateGhostAndPreview(clientX, clientY);
+    this.startAutoScrollLoop();
+  }
+
+  private startAutoScrollLoop(): void {
+    this.stopAutoScrollLoop();
+    const modalCard = this.root.querySelector('.bag-modal-card') as HTMLElement | null;
+    if (!modalCard) return;
+
+    const tick = () => {
+      if (!this.draggingItem) {
+        this.autoScrollRaf = null;
+        return;
+      }
+      const edge = 74;
+      const vh = window.innerHeight;
+      let delta = 0;
+      if (this.dragPointerY < edge) {
+        delta = -Math.ceil(((edge - this.dragPointerY) / edge) * 14);
+      } else if (this.dragPointerY > vh - edge) {
+        delta = Math.ceil(((this.dragPointerY - (vh - edge)) / edge) * 14);
+      }
+      if (delta !== 0) {
+        modalCard.scrollTop += delta;
+        this.updateGhostAndPreview(this.dragPointerX, this.dragPointerY);
+      }
+      this.autoScrollRaf = requestAnimationFrame(tick);
+    };
+    this.autoScrollRaf = requestAnimationFrame(tick);
+  }
+
+  private stopAutoScrollLoop(): void {
+    if (this.autoScrollRaf !== null) {
+      cancelAnimationFrame(this.autoScrollRaf);
+      this.autoScrollRaf = null;
+    }
   }
 
   private findBatteryCaseElementAt(clientX: number, clientY: number): HTMLElement | null {
@@ -783,6 +855,8 @@ export class BagModal {
   private readonly onPointerMove = (e: PointerEvent): void => {
     if (!this.isOpen) return;
     if (this.draggingItem) {
+      this.dragPointerX = e.clientX;
+      this.dragPointerY = e.clientY;
       this.updateGhostAndPreview(e.clientX, e.clientY);
     }
   };
@@ -899,6 +973,7 @@ export class BagModal {
   }
 
   private cancelDrag(): void {
+    this.stopAutoScrollLoop();
     this.clearLongPress();
     this.clearPlacementPreview();
     this.clearBatteryCaseHighlight();
