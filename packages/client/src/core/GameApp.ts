@@ -5,6 +5,7 @@ import {
   type DifficultyId,
   type ItemTypeId,
   type LevelId,
+  type PlayerState,
 } from '@backrooms/shared';
 import * as THREE from 'three';
 import { AmbientAudio } from '../audio/AmbientAudio';
@@ -65,6 +66,7 @@ export class GameApp {
   private enemySyncAccum = 0;
   private myServerPlayerId: string | null = null;
   private isEnemySyncHost = true;
+  private lastServerPlayers: PlayerState[] = [];
 
   private mode: AppMode = 'menu';
   private activeDifficulty: DifficultyConfig = DIFFICULTIES.easy;
@@ -134,6 +136,7 @@ export class GameApp {
           const fresh = this.levels.buildLiveMapSnapshot(
             lvlId as LevelId,
             lvlId === 'level-1' ? this.levels.level1Stage : 1,
+            this.inventory.roomId,
           );
           this.inventory.unlockLevelMap(fresh);
         }
@@ -456,6 +459,7 @@ export class GameApp {
     this.network.onMessage((msg) => {
       if (msg.type === 'welcome') {
         this.myServerPlayerId = msg.playerId;
+        this.lastServerPlayers = msg.players;
         this.updateEnemyHostRole(msg.players);
         this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
         // Send our actual position & level immediately upon joining
@@ -470,6 +474,7 @@ export class GameApp {
           levelKey: this.getCurrentLevelKey(),
         });
       } else if (msg.type === 'state_snapshot') {
+        this.lastServerPlayers = msg.players;
         this.updateEnemyHostRole(msg.players);
         this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
       } else if (msg.type === 'player_joined') {
@@ -513,6 +518,10 @@ export class GameApp {
             );
           }
         }
+      } else if (msg.type === 'world_event') {
+        this.handleIncomingWorldEvent(msg);
+      } else if (msg.type === 'party_advance') {
+        this.handleIncomingPartyAdvance(msg);
       }
     });
 
@@ -594,7 +603,7 @@ export class GameApp {
     if (idxInRoute >= 0) {
       this.loadCurrentRouteLevel(level1Stage);
     } else {
-      this.levels.load(levelId, level1Stage, level1Stage);
+      this.levels.load(levelId, level1Stage, level1Stage, this.inventory.roomId);
       const def = this.levels.definition!;
       this.syncUnlockedMapIfOwned();
       this.player.resetForLevel(this.levels.getSpawnPosition());
@@ -639,7 +648,7 @@ export class GameApp {
     this.lastBlackoutState = false;
     this.shelterCalmTimer = 0;
     this.player.sprintingIntoWallTimer = 0;
-    this.levels.load(levelId, level1Stage, level1Stage);
+    this.levels.load(levelId, level1Stage, level1Stage, this.inventory.roomId);
     const def = this.levels.definition!;
     this.syncUnlockedMapIfOwned();
 
@@ -881,6 +890,7 @@ export class GameApp {
       this.levels.getFoundColorCluesText(),
       () => {
         this.levels.unlockExit();
+        this.broadcastWorldEvent('exit_unlocked');
         this.audio.playLevelClear();
         this.hud.showToast('🔓 色パスワード認証成功！エレベーターに乗ってボタンを押そう！', 3400);
       },
@@ -888,11 +898,34 @@ export class GameApp {
   }
 
   /**
-   * エレベーターの中に入ってボタンを押す → 両開き扉が閉まって 3 秒後に次のステージ／レベルへ！
+   * エレベーターの中に入ってボタンを押す → 同じレベルのプレイヤー（最大4人）が全員入っていれば扉が閉まって3秒後に移動！
    */
   private handlePressElevatorButton(): void {
     if (this.levelTransitionLock) return;
     if (!this.levels.hasWalkInElevator() || this.levels.exitLocked) return;
+
+    const myKey = this.getCurrentLevelKey();
+    const exitPos = this.levels.getExitPosition();
+    const sameLevelPeers = this.lastServerPlayers.filter(
+      (p) => p.id !== this.myServerPlayerId && (p.levelKey ?? 'menu') === myKey,
+    );
+    const totalSameLevel = 1 + sameLevelPeers.length;
+    const requiredPlayers = Math.min(4, totalSameLevel);
+    let insideCount = 1;
+    for (const p of sameLevelPeers) {
+      const d = Math.hypot(p.position.x - exitPos.x, p.position.z - exitPos.z);
+      const dy = Math.abs(p.position.y - exitPos.y);
+      if (d <= 2.9 && dy <= 2.2) {
+        insideCount += 1;
+      }
+    }
+    if (insideCount < requiredPlayers) {
+      this.hud.showToast(
+        `🛗 エレベーター待機中（${insideCount} / ${requiredPlayers}人）— 同じレベルのプレイヤー（最大4人）が入ると動かせます！`,
+        3200,
+      );
+      return;
+    }
 
     this.levelTransitionLock = true;
     this.levels.closeElevatorDoors();
@@ -911,6 +944,7 @@ export class GameApp {
           ? 'Level 1 [2/4] — 鍵集め＆窓付き安全地帯'
           : 'Level 1 [4/4] — 停電する2階建て駐車場';
 
+      this.broadcastPartyAdvance(this.currentStepIndex, nextStage, narrative, title, true);
       window.setTimeout(() => {
         this.hud.playLevelTransition(narrative, title, () => {
           this.loadCurrentRouteLevel(nextStage);
@@ -922,10 +956,14 @@ export class GameApp {
       return;
     }
 
-    // Level 3 / Level 4 などのエレベーターから次のレベルへ！
     const fromId = this.levels.levelId ?? 'level-3';
     const nextStep = this.currentStepIndex + 1;
     const nextLevelId = this.activeDifficulty.route[nextStep];
+    if (nextLevelId) {
+      const narrative = this.getTransitionNarrative(fromId, nextLevelId);
+      const nextLabel = nextLevelId.replace('level-', 'Level ');
+      this.broadcastPartyAdvance(nextStep, 1, narrative, nextLabel, true);
+    }
     window.setTimeout(() => {
       if (!nextLevelId) {
         this.triggerVictory();
@@ -946,8 +984,10 @@ export class GameApp {
   private handleToggleShelterDoor(): void {
     const shelter = this.levels.getNearestShelter(this.player.position, 4.6);
     if (!shelter) return;
+    const idx = this.levels.shelterRooms.indexOf(shelter);
     shelter.closed = !shelter.closed;
     shelter.doorMesh.visible = shelter.closed;
+    this.broadcastWorldEvent('shelter_door', String(idx), shelter.closed);
     this.audio.playFlashlightClick();
     this.hud.showToast(
       shelter.closed
@@ -967,9 +1007,11 @@ export class GameApp {
       this.levels.level1KeysHeld -= 1;
       this.levels.level1KeyholesInserted += 1;
     }
+    this.broadcastWorldEvent('keyhole_inserted', undefined, this.levels.level1KeyholesInserted);
     this.audio.playPickup();
     if (this.levels.level1KeyholesInserted >= 4) {
       this.levels.unlockExit();
+      this.broadcastWorldEvent('exit_unlocked');
       this.audio.playLevelClear();
       this.hud.showToast('🔓 4つの鍵穴すべてに差した！扉が開き、暗闇の立体駐車場へ進める！', 3400);
     } else {
@@ -986,6 +1028,7 @@ export class GameApp {
     if (!door) return;
 
     door.tried = true;
+    this.broadcastWorldEvent('random_door_tried', door.id, door.isRealExit);
     if (door.isRealExit) {
       this.levelTransitionLock = true;
       this.audio.playLevelClear();
@@ -993,6 +1036,7 @@ export class GameApp {
       const nextLevelId = this.activeDifficulty.route[nextStep];
       const narrative = this.getTransitionNarrative('level-1', nextLevelId);
       const nextLabel = nextLevelId.replace('level-', 'Level ');
+      this.broadcastPartyAdvance(nextStep, 1, narrative, nextLabel);
       this.hud.playLevelTransition(narrative, nextLabel, () => {
         this.currentStepIndex = nextStep;
         this.loadCurrentRouteLevel(1);
@@ -1012,6 +1056,7 @@ export class GameApp {
   private handleOpenCardboardBox(): void {
     const box = this.levels.getNearestUnopenedCardboardBox(this.player.position, 2.8);
     if (!box) return;
+    this.broadcastWorldEvent('cardboard_opened', box.id);
     const res = this.levels.openCardboardBox(box);
     if (res.isRareWarp) {
       if (this.levelTransitionLock) return;
@@ -1019,14 +1064,13 @@ export class GameApp {
       this.audio.playLevelClear();
       const targetStep = Math.min(this.activeDifficulty.route.length - 1, this.currentStepIndex + 5);
       const nextLevelId = this.activeDifficulty.route[targetStep];
-      this.hud.playLevelTransition(
-        '✨ 幻の黄金段ボールを開けた！！時空が歪み、一気に5ステージ先へワープする…！',
-        nextLevelId.replace('level-', 'Level '),
-        () => {
-          this.currentStepIndex = targetStep;
-          this.loadCurrentRouteLevel(1);
-        },
-      );
+      const narrative = '✨ 幻の黄金段ボールを開けた！！時空が歪み、一気に5ステージ先へワープする…！';
+      const title = nextLevelId.replace('level-', 'Level ');
+      this.broadcastPartyAdvance(targetStep, 1, narrative, title);
+      this.hud.playLevelTransition(narrative, title, () => {
+        this.currentStepIndex = targetStep;
+        this.loadCurrentRouteLevel(1);
+      });
       window.setTimeout(() => {
         this.levelTransitionLock = false;
       }, 1900);
@@ -1045,6 +1089,163 @@ export class GameApp {
       this.broadcastPickupSync('drop', pid, itemId, dropPos);
       this.hud.showToast(`📦 段ボールから「${name}」が出た！（カバン満杯のため足元へ配置）`, 3000);
     }
+  }
+
+  private broadcastWorldEvent(
+    event:
+      | 'key_picked'
+      | 'keyhole_inserted'
+      | 'exit_unlocked'
+      | 'shelter_door'
+      | 'random_door_tried'
+      | 'cardboard_opened',
+    targetId?: string,
+    value?: number | boolean,
+  ): void {
+    if (!this.network.isConnected) return;
+    this.network.send({
+      type: 'world_event',
+      levelKey: this.getCurrentLevelKey(),
+      event,
+      targetId,
+      value,
+    });
+  }
+
+  private handleIncomingWorldEvent(msg: {
+    levelKey: string;
+    event:
+      | 'key_picked'
+      | 'keyhole_inserted'
+      | 'exit_unlocked'
+      | 'shelter_door'
+      | 'random_door_tried'
+      | 'cardboard_opened';
+    targetId?: string;
+    value?: number | boolean;
+  }): void {
+    if (this.mode !== 'playing' || msg.levelKey !== this.getCurrentLevelKey()) return;
+
+    if (msg.event === 'key_picked') {
+      this.levels.level1KeysHeld += 1;
+      const total = this.levels.level1KeysHeld + this.levels.level1KeyholesInserted;
+      this.hud.showToast(`🔑 仲間が鍵を拾った！（共有合計 ${total}/4個）`, 2400);
+    } else if (msg.event === 'keyhole_inserted' && typeof msg.value === 'number') {
+      const diff = Math.max(0, msg.value - this.levels.level1KeyholesInserted);
+      this.levels.level1KeysHeld = Math.max(0, this.levels.level1KeysHeld - diff);
+      this.levels.level1KeyholesInserted = msg.value;
+      this.hud.showToast(`🔑 仲間が鍵穴に鍵を差した！（${msg.value}/4）`, 2400);
+    } else if (msg.event === 'exit_unlocked') {
+      this.levels.unlockExit();
+      this.audio.playLevelClear();
+      this.hud.showToast('🔓 仲間が出口を解錠した！', 2800);
+    } else if (msg.event === 'shelter_door' && msg.targetId !== undefined) {
+      const idx = parseInt(msg.targetId, 10);
+      const s = this.levels.shelterRooms[idx];
+      if (s && typeof msg.value === 'boolean') {
+        s.closed = msg.value;
+        s.doorMesh.visible = msg.value;
+      }
+    } else if (msg.event === 'random_door_tried' && msg.targetId) {
+      const door = this.levels.randomDoors.find((d) => d.id === msg.targetId);
+      if (door && !door.tried) {
+        door.tried = true;
+        if (!door.isRealExit) {
+          const mat = door.doorMesh.material as THREE.MeshStandardMaterial;
+          mat.color.setHex(0x475569);
+          mat.emissive.setHex(0x1e293b);
+        }
+      }
+    } else if (msg.event === 'cardboard_opened' && msg.targetId) {
+      const box = this.levels.cardboardBoxes.find((b) => b.id === msg.targetId);
+      if (box && !box.opened) {
+        box.opened = true;
+        box.mesh.scale.set(1, 0.55, 1);
+      }
+    }
+  }
+
+  private broadcastPartyAdvance(
+    nextStepIndex: number,
+    nextLevel1Stage: 1 | 2 | 3 | 4,
+    narrative: string,
+    title: string,
+    forElevatorCoop = false,
+  ): void {
+    if (!this.network.isConnected) return;
+    const isEasyToHard =
+      this.activeDifficulty.id === 'easy' || this.activeDifficulty.id === 'hard';
+    const party = this.inventory.partyName.trim();
+
+    // 1. 簡単〜難しいのパーティー進行共有
+    if (party && isEasyToHard) {
+      this.network.send({
+        type: 'party_advance',
+        partyName: party,
+        difficultyId: this.activeDifficulty.id,
+        nextStepIndex,
+        nextLevel1Stage,
+        narrative,
+        title,
+      });
+    } else if (forElevatorCoop) {
+      // 2. 同じエレベーターに同乗している仲間を一緒に移動させる
+      this.network.send({
+        type: 'party_advance',
+        partyName: `__ELEVATOR__:${this.getCurrentLevelKey()}`,
+        difficultyId: this.activeDifficulty.id,
+        nextStepIndex,
+        nextLevel1Stage,
+        narrative,
+        title,
+      });
+    }
+  }
+
+  private handleIncomingPartyAdvance(msg: {
+    partyName: string;
+    difficultyId: string;
+    nextStepIndex: number;
+    nextLevel1Stage: 1 | 2 | 3 | 4;
+    narrative: string;
+    title: string;
+  }): void {
+    if (this.mode !== 'playing' || this.levelTransitionLock) return;
+
+    const isElevatorSync = msg.partyName === `__ELEVATOR__:${this.getCurrentLevelKey()}`;
+    const isEasyToHard =
+      this.activeDifficulty.id === 'easy' || this.activeDifficulty.id === 'hard';
+    const myParty = this.inventory.partyName.trim();
+    const isPartyMatch = Boolean(myParty) && isEasyToHard && myParty === msg.partyName;
+
+    if (!isElevatorSync && !isPartyMatch) return;
+
+    this.levelTransitionLock = true;
+    if (isElevatorSync) {
+      this.levels.closeElevatorDoors();
+    }
+    this.audio.playLevelClear();
+    this.hud.showToast(
+      isElevatorSync
+        ? '🛗 エレベーターが作動！仲間と一緒に次のエリアへ移動します！'
+        : '🤝 パーティーメンバーが次のステージへ進んだため、一緒に移動します！',
+      3000,
+    );
+
+    const delay = isElevatorSync ? 3000 : 120;
+    window.setTimeout(() => {
+      const clampedStep = Math.max(
+        0,
+        Math.min(this.activeDifficulty.route.length - 1, msg.nextStepIndex),
+      );
+      this.hud.playLevelTransition(msg.narrative, msg.title, () => {
+        this.currentStepIndex = clampedStep;
+        this.loadCurrentRouteLevel(msg.nextLevel1Stage);
+      });
+      window.setTimeout(() => {
+        this.levelTransitionLock = false;
+      }, 1900);
+    }, delay);
   }
 
   private broadcastPickupSync(
@@ -1732,6 +1933,7 @@ export class GameApp {
       } else if (pickup.kind === 'key') {
         this.levels.removePickup(pickup.id);
         this.broadcastPickupSync('remove', pickup.id);
+        this.broadcastWorldEvent('key_picked', pickup.id);
         this.levels.level1KeysHeld += 1;
         this.audio.playPickup();
         const total = this.levels.level1KeysHeld + this.levels.level1KeyholesInserted;
@@ -1927,13 +2129,12 @@ export class GameApp {
 
         // Level 1 Stage 2 (4-keyhole door unlocked) -> Stage 3 (暗闇の立体駐車場)
         if (isL1 && this.levels.level1Stage === 2) {
-          this.hud.playLevelTransition(
-            '🚪 4つの鍵で重い扉を開け、暗闇の立体駐車場へ入った…',
-            'Level 1 [3/4] — 暗闇の立体駐車場',
-            () => {
-              this.loadCurrentRouteLevel(3);
-            },
-          );
+          const narrative = '🚪 4つの鍵で重い扉を開け、暗闇の地下3階立体駐車場へ入った…';
+          const title = 'Level 1 [3/4] — 暗闇の地下3階立体駐車場';
+          this.broadcastPartyAdvance(this.currentStepIndex, 3, narrative, title);
+          this.hud.playLevelTransition(narrative, title, () => {
+            this.loadCurrentRouteLevel(3);
+          });
           window.setTimeout(() => {
             this.levelTransitionLock = false;
           }, 1900);
@@ -1944,6 +2145,7 @@ export class GameApp {
         const nextLevelId = this.activeDifficulty.route[nextStep];
         const narrative = this.getTransitionNarrative(def.id, nextLevelId);
         const nextLabel = nextLevelId.replace('level-', 'Level ');
+        this.broadcastPartyAdvance(nextStep, 1, narrative, nextLabel);
         this.hud.playLevelTransition(narrative, nextLabel, () => {
           this.currentStepIndex = nextStep;
           this.loadCurrentRouteLevel(1);

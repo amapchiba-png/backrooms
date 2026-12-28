@@ -143,6 +143,40 @@ wss.on('connection', (socket) => {
         );
         break;
       }
+
+      case 'world_event': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'world_event',
+            levelKey: message.levelKey,
+            event: message.event,
+            targetId: message.targetId,
+            value: message.value,
+          },
+          playerId,
+        );
+        break;
+      }
+
+      case 'party_advance': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'party_advance',
+            partyName: message.partyName,
+            difficultyId: message.difficultyId,
+            nextStepIndex: message.nextStepIndex,
+            nextLevel1Stage: message.nextLevel1Stage,
+            narrative: message.narrative,
+            title: message.title,
+          },
+          playerId,
+        );
+        break;
+      }
     }
   });
 

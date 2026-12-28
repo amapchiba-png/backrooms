@@ -233,7 +233,8 @@ export class PlayerController {
     const juiceActive = this.juiceEffectTimer > 0;
     const holdingDog = heldType === 'dog_plush';
     const holdingCat = heldType === 'cat_plush';
-    const staminaDrainRate = holdingCat ? 29 : holdingDog ? 12 : 18;
+    // ねこのぬいぐるみ：スタミナ消費が通常の3倍（54/s）で、歩いているだけでも減る！
+    const staminaDrainRate = holdingCat ? 54 : holdingDog ? 12 : 18;
     const staminaRegenRate = holdingDog ? 26 : 13;
 
     // 1. 敵に襲われている時はスタミナ無限
@@ -255,8 +256,8 @@ export class PlayerController {
         this.stamina = 100;
         this.staminaExhausted = false;
       }
-    } else if (wantsSprint && this.stamina > 0) {
-      this.sprinting = true;
+    } else if ((wantsSprint || (holdingCat && len > 0.1)) && this.stamina > 0) {
+      this.sprinting = wantsSprint;
       this.stamina = Math.max(0, this.stamina - staminaDrainRate * dt);
       if (this.stamina <= 0) {
         this.stamina = 0;
@@ -285,7 +286,6 @@ export class PlayerController {
       heldType === 'dolphin_plush' && inventory.getPlushChargeSeconds('dolphin_plush') > 0;
 
     let plushSpeedBonus = 0;
-    if (holdingCat) plushSpeedBonus += 0.35;
     if (dolphinActive) plushSpeedBonus += isWaterLevel ? 0.65 : 0.15;
 
     const inBoat = Boolean(levels.level7?.inBoat);
@@ -293,8 +293,12 @@ export class PlayerController {
     const boatBonus = inBoat ? 1.55 : 1.0;
     const sanitySpeedPenalty = this.sanity < 20 ? 0.85 : 1.0;
     const baseSpeed = this.sprinting ? 5.8 : juiceActive ? 5.2 : 3.6;
+    // ねこのぬいぐるみ：ジュース速度（5.2 × 1.45）の3倍の超高速！（息切れ時は無効）
+    const catMultiplier = holdingCat && !this.staminaExhausted ? 3.0 : 1.0;
+    const effectiveBase = holdingCat && !this.staminaExhausted ? 5.2 * 1.45 : baseSpeed;
     const speed =
-      baseSpeed *
+      effectiveBase *
+      catMultiplier *
       (1 + this.speedBoost + plushSpeedBonus) *
       sanitySpeedPenalty *
       waterPenalty *

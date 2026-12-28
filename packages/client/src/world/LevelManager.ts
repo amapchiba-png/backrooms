@@ -417,6 +417,7 @@ export class LevelManager {
   buildLiveMapSnapshot(
     levelId: LevelId,
     level1Stage: 1 | 2 | 3 | 4 = 1,
+    roomSeedKey = 'default',
   ): {
     levelId: string;
     levelNumber: string;
@@ -446,7 +447,7 @@ export class LevelManager {
     const size =
       levelId === 'test-room' ? 7 : levelId === 'level-1' && level1Stage === 1 ? 10 : 30;
     const isOutdoorCity = levelId === 'level-11';
-    const seed = this.hashString(`${levelId}_${level1Stage}`);
+    const seed = this.hashString(`${roomSeedKey || 'default'}_${levelId}_${level1Stage}`);
     const grid =
       levelId === 'test-room'
         ? this.generateTestRoomGrid(size)
@@ -554,12 +555,28 @@ export class LevelManager {
     return this.elevatorDoorLeft !== null && this.elevatorDoorRight !== null;
   }
 
-  load(levelId: LevelId, seedOffset = 0, level1Stage: 1 | 2 | 3 | 4 = 1): void {
+  private roomSeedKey = 'default';
+
+  private createSeededRand(tag: string): () => number {
+    let s = this.hashString(`${this.roomSeedKey}_${this.currentLevel}_${this.level1Stage}_${tag}`) || 1337;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 0xffffffff;
+    };
+  }
+
+  load(
+    levelId: LevelId,
+    seedOffset = 0,
+    level1Stage: 1 | 2 | 3 | 4 = 1,
+    roomSeedKey = 'default',
+  ): void {
     this.clear();
     const def = getLevelDefinition(levelId);
     this.currentLevel = levelId;
     this.currentDef = def;
     this.level1Stage = level1Stage;
+    this.roomSeedKey = roomSeedKey || 'default';
     this.level1Blackout = false;
     this.level1BlackoutTimer = 0;
     this.level1KeysHeld = 0;
@@ -624,21 +641,15 @@ export class LevelManager {
 
     this.gridSize =
       levelId === 'test-room' ? 7 : levelId === 'level-1' && level1Stage === 1 ? 10 : 30;
+    const mapSeed = this.hashString(`${this.roomSeedKey}_${levelId}_${seedOffset}`);
     this.grid =
       levelId === 'test-room'
         ? this.generateTestRoomGrid(this.gridSize)
         : isOutdoorCity
-          ? this.generateOutdoorCityGrid(this.gridSize, this.hashString(`${levelId}_${seedOffset}`))
+          ? this.generateOutdoorCityGrid(this.gridSize, mapSeed)
           : levelId === 'level-1' && (level1Stage === 3 || level1Stage === 4)
-            ? this.generateParkingGarageGrid(
-                this.gridSize,
-                this.hashString(`${levelId}_${seedOffset}`),
-              )
-            : this.generateRoomyBackroomsMap(
-                this.gridSize,
-                this.hashString(`${levelId}_${seedOffset}`),
-                levelId,
-              );
+            ? this.generateParkingGarageGrid(this.gridSize, mapSeed)
+            : this.generateRoomyBackroomsMap(this.gridSize, mapSeed, levelId);
 
     const totalSize = this.gridSize * CELL_SIZE;
 
@@ -770,8 +781,9 @@ export class LevelManager {
       this.exitLocked = true;
       this.hasLevelKey = false;
       const colors: ColorCodeId[] = ['red', 'blue', 'yellow', 'green'];
+      const randPw = this.createSeededRand('color_pw');
       for (let i = colors.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(randPw() * (i + 1));
         [colors[i], colors[j]] = [colors[j], colors[i]];
       }
       this.colorPassword = colors;
@@ -2033,8 +2045,9 @@ export class LevelManager {
       });
     });
 
-    // めったに出ないレアな黄金段ボール（低確率15%で追加出現：使うと5ステージ先へワープ！）
-    if (Math.random() < 0.15) {
+    // めったに出ないレアな黄金段ボール（低確率15%で追加出現・ルーム共有シード：使うと5ステージ先へワープ！）
+    const randRare = this.createSeededRand(`rare_${idPrefix}`);
+    if (randRare() < 0.15) {
       const rareMat = new THREE.MeshStandardMaterial({
         color: 0xfacc15,
         emissive: 0xd97706,
@@ -2612,8 +2625,9 @@ export class LevelManager {
     const filtered = openCells.filter(
       (c) => !(c.gx === 1 && c.gz === 1) && !(c.gx === exitCell.gx && c.gz === exitCell.gz),
     );
+    const randPick = this.createSeededRand('world_pickups');
     for (let i = filtered.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(randPick() * (i + 1));
       [filtered[i], filtered[j]] = [filtered[j], filtered[i]];
     }
 
@@ -2670,7 +2684,7 @@ export class LevelManager {
       this.root.add(sprite);
 
       this.pickups.push({
-        id: `pickup_item_${i}_${Date.now().toString(36)}`,
+        id: `pickup_item_${i}`,
         kind: 'item',
         typeId,
         position: new THREE.Vector3(cell.gx * CELL_SIZE, baseY, cell.gz * CELL_SIZE),
@@ -2694,7 +2708,7 @@ export class LevelManager {
       this.root.add(sprite);
 
       this.pickups.push({
-        id: `pickup_coin_${i}_${Date.now().toString(36)}`,
+        id: `pickup_coin_${i}`,
         kind: 'coin',
         position: new THREE.Vector3(cell.gx * CELL_SIZE, baseY, cell.gz * CELL_SIZE),
         sprite,
@@ -2705,7 +2719,7 @@ export class LevelManager {
     }
 
     // 道中に低確率（30%）でそのレベルの地図が落ちている！
-    if (def.id !== 'test-room' && cursor < filtered.length && Math.random() < 0.3) {
+    if (def.id !== 'test-room' && cursor < filtered.length && randPick() < 0.3) {
       const mapCell = filtered[cursor++];
       const mapTex = getMapSpriteTexture();
       const mat = new THREE.SpriteMaterial({ map: mapTex, transparent: true });
@@ -2715,7 +2729,7 @@ export class LevelManager {
       sprite.position.set(mapCell.gx * CELL_SIZE, baseY, mapCell.gz * CELL_SIZE);
       this.root.add(sprite);
       this.pickups.push({
-        id: `pickup_map_${def.id}_${Date.now().toString(36)}`,
+        id: `pickup_map_${def.id}`,
         kind: 'map',
         position: new THREE.Vector3(mapCell.gx * CELL_SIZE, baseY, mapCell.gz * CELL_SIZE),
         sprite,
@@ -2919,7 +2933,7 @@ export class LevelManager {
       sp.position.set(spec.x, 0.95, spec.z);
       this.root.add(sp);
       this.pickups.push({
-        id: `level1_key_${k}_${Date.now().toString(36)}`,
+        id: `level1_key_${k}`,
         kind: 'key',
         position: new THREE.Vector3(spec.x, 0.95, spec.z),
         sprite: sp,
@@ -3323,8 +3337,9 @@ export class LevelManager {
         this.safeRefugePositions.push(center);
       });
 
-      // ステージ4の出口（ランダム当たり扉）は安全地帯の中に配置！
-      const realIdx = Math.floor(Math.random() * alcoveSpecs.length);
+      // ステージ4の出口（ランダム当たり扉）は安全地帯の中に配置（ルーム共有シードで全員同じ当たり扉！）
+      const randDoor = this.createSeededRand('stage4_real_door');
+      const realIdx = Math.floor(randDoor() * alcoveSpecs.length);
       const dMatBase = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x0284c7,

@@ -27,6 +27,7 @@ export class MainMenu {
   private readonly diffContainerEl: HTMLDivElement;
   private readonly nameInput: HTMLInputElement;
   private readonly roomInput: HTMLInputElement;
+  private readonly partyInput: HTMLInputElement;
   private readonly serverUrlInput: HTMLInputElement;
   private readonly onlineStatusEl: HTMLSpanElement;
   private readonly updateBtn: HTMLButtonElement;
@@ -54,6 +55,10 @@ export class MainMenu {
           <div class="online-field">
             <label>🌐 オンラインルーム名</label>
             <input type="text" data-room-id maxlength="24" placeholder="default" />
+          </div>
+          <div class="online-field">
+            <label>🤝 パーティー名（簡単〜難しいで一緒の進行）</label>
+            <input type="text" data-party-name maxlength="24" placeholder="空欄=ソロ / 例: チームA" />
           </div>
           <div class="online-field">
             <label>🔌 サーバーURL（任意・外部オンライン時）</label>
@@ -90,12 +95,14 @@ export class MainMenu {
     this.diffContainerEl = this.root.querySelector('[data-diff-grid]')!;
     this.nameInput = this.root.querySelector('[data-player-name]')!;
     this.roomInput = this.root.querySelector('[data-room-id]')!;
+    this.partyInput = this.root.querySelector('[data-party-name]')!;
     this.serverUrlInput = this.root.querySelector('[data-server-url]')!;
     this.onlineStatusEl = this.root.querySelector('[data-online-status]')!;
     this.updateBtn = this.root.querySelector('[data-action="check-update"]')!;
 
     this.nameInput.value = this.inventory.playerName;
     this.roomInput.value = this.inventory.roomId;
+    this.partyInput.value = this.inventory.partyName;
     this.serverUrlInput.value = this.inventory.serverUrl;
 
     const commitProfile = () => {
@@ -103,6 +110,7 @@ export class MainMenu {
         this.nameInput.value,
         this.roomInput.value,
         this.serverUrlInput.value,
+        this.partyInput.value,
       );
       this.callbacks.onProfileChange(
         this.inventory.playerName,
@@ -112,6 +120,7 @@ export class MainMenu {
     };
     this.nameInput.addEventListener('change', commitProfile);
     this.roomInput.addEventListener('change', commitProfile);
+    this.partyInput.addEventListener('change', commitProfile);
     this.serverUrlInput.addEventListener('change', commitProfile);
 
     this.root.querySelector('[data-action="start"]')?.addEventListener('click', () => {

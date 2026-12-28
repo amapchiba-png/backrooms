@@ -63,6 +63,7 @@ export interface SerializedInventoryState {
   bestClearedDifficulty: string | null;
   playerName: string;
   roomId: string;
+  partyName?: string;
   serverUrl?: string;
 }
 
@@ -94,6 +95,7 @@ export class InventoryManager {
   bestClearedDifficulty: string | null = null;
   playerName = 'Wanderer';
   roomId = 'default';
+  partyName = '';
   serverUrl = DEFAULT_ONLINE_SERVER_URL;
 
   private readonly listeners = new Set<ChangeListener>();
@@ -159,9 +161,17 @@ export class InventoryManager {
     this.emit(true);
   }
 
-  setPlayerProfile(playerName: string, roomId: string, serverUrl?: string): void {
+  setPlayerProfile(
+    playerName: string,
+    roomId: string,
+    serverUrl?: string,
+    partyName?: string,
+  ): void {
     this.playerName = playerName.trim().slice(0, 24) || 'Wanderer';
     this.roomId = roomId.trim().slice(0, 24) || 'default';
+    if (typeof partyName === 'string') {
+      this.partyName = partyName.trim().slice(0, 24);
+    }
     if (typeof serverUrl === 'string') {
       this.serverUrl = serverUrl.trim().slice(0, 120);
     }
@@ -1052,6 +1062,7 @@ export class InventoryManager {
         bestClearedDifficulty: this.bestClearedDifficulty,
         playerName: this.playerName,
         roomId: this.roomId,
+        partyName: this.partyName,
         serverUrl: this.serverUrl,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -1129,6 +1140,9 @@ export class InventoryManager {
         }
         if (typeof data.roomId === 'string' && data.roomId.trim()) {
           this.roomId = data.roomId.trim().slice(0, 24);
+        }
+        if (typeof data.partyName === 'string') {
+          this.partyName = data.partyName.trim().slice(0, 24);
         }
         return;
       }

@@ -50,6 +50,28 @@ export type ClientMessage =
       x?: number;
       y?: number;
       z?: number;
+    }
+  | {
+      type: 'world_event';
+      levelKey: string;
+      event:
+        | 'key_picked'
+        | 'keyhole_inserted'
+        | 'exit_unlocked'
+        | 'shelter_door'
+        | 'random_door_tried'
+        | 'cardboard_opened';
+      targetId?: string;
+      value?: number | boolean;
+    }
+  | {
+      type: 'party_advance';
+      partyName: string;
+      difficultyId: string;
+      nextStepIndex: number;
+      nextLevel1Stage: 1 | 2 | 3 | 4;
+      narrative: string;
+      title: string;
     };
 
 export type ServerMessage =
@@ -87,5 +109,27 @@ export type ServerMessage =
       x?: number;
       y?: number;
       z?: number;
+    }
+  | {
+      type: 'world_event';
+      levelKey: string;
+      event:
+        | 'key_picked'
+        | 'keyhole_inserted'
+        | 'exit_unlocked'
+        | 'shelter_door'
+        | 'random_door_tried'
+        | 'cardboard_opened';
+      targetId?: string;
+      value?: number | boolean;
+    }
+  | {
+      type: 'party_advance';
+      partyName: string;
+      difficultyId: string;
+      nextStepIndex: number;
+      nextLevel1Stage: 1 | 2 | 3 | 4;
+      narrative: string;
+      title: string;
     }
   | { type: 'error'; message: string };
