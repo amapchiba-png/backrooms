@@ -14,6 +14,7 @@ export interface MainMenuCallbacks {
   onOpenShop: () => void;
   onOpenMaps: () => void;
   onOpenEncyclopedia: () => void;
+  onOpenBackupCode: () => void;
   onOpenAdminWarp: () => void;
   onOpenSettings: () => void;
   onShowUpdateModal: (hasUpdate: boolean, changelog: UpdateChangelog | null) => void;
@@ -84,6 +85,7 @@ export class MainMenu {
           <button class="btn btn-secondary btn-lg" data-action="encyclopedia">📖 図鑑（敵・アイテム）</button>
           <button class="btn btn-secondary btn-lg" data-action="crane">🕹️ クレーンゲーム</button>
           <button class="btn btn-secondary btn-lg" data-action="settings">⚙️ 設定・音楽</button>
+          <button class="btn btn-accent btn-lg" data-action="backup-code">💾 セーブデータの読み込み・引継ぎ</button>
           <button class="btn btn-secondary btn-lg" data-action="admin-warp">🔐 管理者ワープ</button>
           <button class="btn btn-secondary btn-lg" data-action="check-update">🔄 更新確認</button>
         </div>
@@ -162,6 +164,9 @@ export class MainMenu {
     });
     this.root.querySelector('[data-action="settings"]')?.addEventListener('click', () => {
       this.callbacks.onOpenSettings();
+    });
+    this.root.querySelector('[data-action="backup-code"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenBackupCode();
     });
     this.root.querySelector('[data-action="admin-warp"]')?.addEventListener('click', () => {
       this.callbacks.onOpenAdminWarp();

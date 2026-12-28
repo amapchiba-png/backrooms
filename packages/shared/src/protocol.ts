@@ -110,7 +110,9 @@ export type ClientMessage =
       nextLevel1Stage: 1 | 2 | 3 | 4;
       narrative: string;
       title: string;
-    };
+    }
+  | { type: 'save_backup'; code: string; payload: string }
+  | { type: 'load_backup'; code: string };
 
 export type ServerMessage =
   | {
@@ -208,4 +210,6 @@ export type ServerMessage =
       narrative: string;
       title: string;
     }
+  | { type: 'backup_saved'; code: string; ok: boolean }
+  | { type: 'backup_loaded'; code: string; ok: boolean; payload?: string; error?: string }
   | { type: 'error'; message: string };

@@ -17,6 +17,7 @@ import { NetworkClient } from '../network/NetworkClient';
 import { PlayerController } from '../player/PlayerController';
 import { RemotePlayerManager } from '../player/RemotePlayerManager';
 import { BagModal } from '../ui/BagModal';
+import { BackupCodeModal } from '../ui/BackupCodeModal';
 import { BasketQuickModal } from '../ui/BasketQuickModal';
 import {
   AdminWarpModal,
@@ -137,6 +138,7 @@ export class GameApp {
   private readonly shopModal: ShopModal;
   private readonly mapViewerModal: MapViewerModal;
   private readonly encyclopediaModal: EncyclopediaModal;
+  private readonly backupCodeModal: BackupCodeModal;
   private readonly batteryUseModal: BatteryUseModal;
   private readonly batteryCaseModal: BatteryCaseModal;
   private readonly lightCaseModal: LightCaseModal;
@@ -192,6 +194,7 @@ export class GameApp {
       onOpenShop: () => this.openShop(),
       onOpenMaps: () => this.openMaps(),
       onOpenEncyclopedia: () => this.openEncyclopedia(),
+      onOpenBackupCode: () => this.backupCodeModal.open(),
       onOpenAdminWarp: () => this.adminWarpModal.open(),
       onOpenSettings: () => this.openSettings(),
       onShowUpdateModal: (hasUpdate, changelog) => {
@@ -314,6 +317,26 @@ export class GameApp {
       if (this.mode === 'playing') {
         this.player.setActive(true);
       }
+    });
+
+    this.backupCodeModal = new BackupCodeModal(this.inventory, {
+      onSaveToServer: (code, payload) => {
+        if (this.network.isConnected) {
+          this.network.send({ type: 'save_backup', code, payload });
+        }
+      },
+      onLoadFromServer: (code) => {
+        if (!this.network.isConnected) {
+          this.backupCodeModal.setStatus(
+            '⚠ サーバー未接続のため短いコードは読み込めません（完全オフラインコード BKSAVE1:... ならオフラインでも読み込み可能！）',
+          );
+          return;
+        }
+        this.network.send({ type: 'load_backup', code });
+      },
+      onClose: () => {
+        // Closed
+      },
     });
 
     this.batteryUseModal = new BatteryUseModal(this.inventory, {
@@ -522,6 +545,7 @@ export class GameApp {
     this.container.appendChild(this.shopModal.root);
     this.container.appendChild(this.mapViewerModal.root);
     this.container.appendChild(this.encyclopediaModal.root);
+    this.container.appendChild(this.backupCodeModal.root);
     this.container.appendChild(this.batteryUseModal.root);
     this.container.appendChild(this.batteryCaseModal.root);
     this.container.appendChild(this.lightCaseModal.root);
@@ -697,6 +721,12 @@ export class GameApp {
         }
       } else if (msg.type === 'bird_mail') {
         this.scheduleBirdArrival(msg.sender, msg.recipient, msg.message, msg.delayMs);
+      } else if (msg.type === 'backup_saved') {
+        if (msg.ok) {
+          this.backupCodeModal.setStatus(`✅ バックアップコード「${msg.code}」をクラウドへ保存しました！`);
+        }
+      } else if (msg.type === 'backup_loaded') {
+        this.backupCodeModal.handleServerLoaded(msg.ok, msg.payload, msg.error);
       } else if (msg.type === 'party_advance') {
         this.handleIncomingPartyAdvance(msg);
       }

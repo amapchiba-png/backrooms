@@ -101,6 +101,7 @@ export interface SerializedInventoryState {
   roomId: string;
   partyName?: string;
   serverUrl?: string;
+  backupCode?: string;
 }
 
 const STORAGE_KEY = 'backrooms_inventory_v1';
@@ -147,6 +148,8 @@ export class InventoryManager {
   roomId = 'default';
   partyName = '';
   serverUrl = DEFAULT_ONLINE_SERVER_URL;
+  /** 各プレイヤーに自動発行される固有バックアップコード（例: BK-4K8P-9X2M） */
+  backupCode = '';
 
   private readonly listeners = new Set<ChangeListener>();
   private readonly basketSyncListeners = new Set<(itemsJson: string) => void>();
@@ -1502,10 +1505,55 @@ export class InventoryManager {
         roomId: this.roomId,
         partyName: this.partyName,
         serverUrl: this.serverUrl,
+        backupCode: this.backupCode,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore
+    }
+  }
+
+  private generateBackupCode(): string {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const part = (n: number) =>
+      Array.from({ length: n }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    return `BK-${part(4)}-${part(4)}`;
+  }
+
+  exportBackupJson(): string {
+    this.save();
+    return localStorage.getItem(STORAGE_KEY) ?? '{}';
+  }
+
+  exportOfflineBackupCode(): string {
+    const json = this.exportBackupJson();
+    const bytes = new TextEncoder().encode(json);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return `BKSAVE1:${btoa(bin)}`;
+  }
+
+  importBackupData(rawInput: string): { ok: boolean; reason?: string } {
+    try {
+      const trimmed = rawInput.trim();
+      let jsonStr = trimmed;
+      if (trimmed.startsWith('BKSAVE1:')) {
+        const b64 = trimmed.slice('BKSAVE1:'.length).trim();
+        const bin = atob(b64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        jsonStr = new TextDecoder().decode(bytes);
+      }
+      const parsed = JSON.parse(jsonStr) as Partial<SerializedInventoryState>;
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.items)) {
+        return { ok: false, reason: 'セーブデータの形式が正しくありません。' };
+      }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+      this.load();
+      this.emit(true);
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: 'コードの読み取りに失敗しました。正しくコピーされているか確認してください。' };
     }
   }
 
@@ -1656,6 +1704,12 @@ export class InventoryManager {
         if (typeof data.partyName === 'string') {
           this.partyName = data.partyName.trim().slice(0, 24);
         }
+        if (typeof data.backupCode === 'string' && data.backupCode.trim()) {
+          this.backupCode = data.backupCode.trim().toUpperCase();
+        } else {
+          this.backupCode = this.generateBackupCode();
+          this.save();
+        }
         return;
       }
     } catch {
@@ -1667,6 +1721,8 @@ export class InventoryManager {
     this.subHand = null;
     this.basket = [];
     this.smallBagCount = 0;
+    this.largeBagCount = 0;
+    this.backupCode = this.generateBackupCode();
     this.flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
     this.craneCredits = 10;
     this.addItem('almond_water', 'main');

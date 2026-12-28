@@ -10,6 +10,7 @@ import { RoomManager } from './RoomManager.js';
 
 const port = Number(process.env.PORT ?? DEFAULT_SERVER_PORT);
 const roomManager = new RoomManager();
+const backupStore = new Map<string, string>();
 
 const httpServer = createServer((req, res) => {
   if (req.url === '/health') {
@@ -213,6 +214,33 @@ wss.on('connection', (socket) => {
           },
           playerId,
         );
+        break;
+      }
+
+      case 'save_backup': {
+        const code = message.code.trim().toUpperCase().slice(0, 32);
+        if (!code || typeof message.payload !== 'string' || message.payload.length > 250000) {
+          send(socket, { type: 'backup_saved', code, ok: false });
+          break;
+        }
+        backupStore.set(code, message.payload);
+        send(socket, { type: 'backup_saved', code, ok: true });
+        break;
+      }
+
+      case 'load_backup': {
+        const code = message.code.trim().toUpperCase().slice(0, 32);
+        const payload = backupStore.get(code);
+        if (!payload) {
+          send(socket, {
+            type: 'backup_loaded',
+            code,
+            ok: false,
+            error: 'そのバックアップコードのデータが見つかりませんでした（オフラインコード BKSAVE1:... でも読み込み可能です）',
+          });
+          break;
+        }
+        send(socket, { type: 'backup_loaded', code, ok: true, payload });
         break;
       }
 
