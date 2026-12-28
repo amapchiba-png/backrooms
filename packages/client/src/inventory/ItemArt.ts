@@ -1380,6 +1380,65 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       ctx.stroke();
       break;
     }
+
+    case 'pencil_case': {
+      // Zipped cloth pencil pouch with peeking pen & eraser
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.lineWidth = 2.2 * s;
+      // Peeking pen tip on top-left
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.roundRect(14 * s, 9 * s, 6 * s, 16 * s, 2 * s);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#3b82f6';
+      ctx.fillRect(14.5 * s, 12 * s, 5 * s, 4 * s);
+      // Peeking eraser on top-right
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.roundRect(38 * s, 11 * s, 11 * s, 13 * s, 2 * s);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(38.5 * s, 17 * s, 10 * s, 6 * s);
+      // Main zipped pouch body
+      const pouchGrad = ctx.createLinearGradient(8 * s, 22 * s, 56 * s, 54 * s);
+      pouchGrad.addColorStop(0, '#60a5fa');
+      pouchGrad.addColorStop(0.5, '#2563eb');
+      pouchGrad.addColorStop(1, '#1e3a8a');
+      ctx.fillStyle = pouchGrad;
+      ctx.beginPath();
+      ctx.roundRect(8 * s, 22 * s, 48 * s, 31 * s, 8 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Zipper track & gold pull tab
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 2.2 * s;
+      ctx.setLineDash([2.5 * s, 2 * s]);
+      ctx.beginPath();
+      ctx.moveTo(11 * s, 28 * s);
+      ctx.lineTo(53 * s, 28 * s);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#854d0e';
+      ctx.lineWidth = 1.4 * s;
+      ctx.beginPath();
+      ctx.roundRect(47 * s, 25 * s, 8 * s, 6 * s, 2 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Front label badge
+      ctx.fillStyle = '#eff6ff';
+      ctx.beginPath();
+      ctx.roundRect(22 * s, 35 * s, 20 * s, 10 * s, 3 * s);
+      ctx.fill();
+      ctx.fillStyle = '#1d4ed8';
+      ctx.font = `bold ${7 * s}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('PEN', 32 * s, 40 * s);
+      break;
+    }
   }
 
   return canvas;

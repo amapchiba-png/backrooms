@@ -26,6 +26,7 @@ const SHOP_ITEM_IDS: ItemTypeId[] = [
   'paper',
   'pen',
   'eraser',
+  'pencil_case',
   'small_bag',
   'large_bag',
 ];

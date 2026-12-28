@@ -574,9 +574,11 @@ export class BagModal {
           ? `${def.shortName} (${this.inventory.batteryCaseCount}/${BATTERY_CASE_CAPACITY})`
           : item.typeId === 'light_case'
             ? `${def.shortName} (${this.inventory.lightCaseCount}/${LIGHT_CASE_CAPACITY})`
-            : item.hasLightAttached
-              ? `${def.shortName} 🔦`
-              : def.shortName;
+            : item.typeId === 'pencil_case'
+              ? `${def.shortName} (🖊️${this.inventory.pencilCasePens}/🧽${this.inventory.pencilCaseErasers})`
+              : item.hasLightAttached
+                ? `${def.shortName} 🔦`
+                : def.shortName;
 
       el.innerHTML = `
         <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
@@ -922,6 +924,17 @@ export class BagModal {
     return null;
   }
 
+  private findPencilCaseElementAt(clientX: number, clientY: number): HTMLElement | null {
+    const cases = this.root.querySelectorAll<HTMLElement>('[data-type-id="pencil_case"]');
+    for (const el of cases) {
+      const r = el.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return el;
+      }
+    }
+    return null;
+  }
+
   private findPlushTargetElementAt(clientX: number, clientY: number): HTMLElement | null {
     const candidates = this.root.querySelectorAll<HTMLElement>('[data-instance-id][data-type-id]');
     for (const el of candidates) {
@@ -957,6 +970,13 @@ export class BagModal {
       const targetCase = this.findBatteryCaseElementAt(clientX, clientY);
       if (targetCase) {
         targetCase.classList.add('battery-case-drop-target');
+        return;
+      }
+    }
+    if (item.typeId === 'pen' || item.typeId === 'eraser') {
+      const targetPencilCase = this.findPencilCaseElementAt(clientX, clientY);
+      if (targetPencilCase) {
+        targetPencilCase.classList.add('battery-case-drop-target');
         return;
       }
     }
@@ -1049,6 +1069,10 @@ export class BagModal {
       item.typeId === 'battery' ? this.findBatteryCaseElementAt(e.clientX, e.clientY) : null;
     const droppedLightCase =
       item.typeId === 'plush_light' ? this.findLightCaseElementAt(e.clientX, e.clientY) : null;
+    const droppedPencilCase =
+      item.typeId === 'pen' || item.typeId === 'eraser'
+        ? this.findPencilCaseElementAt(e.clientX, e.clientY)
+        : null;
     const droppedPlush =
       item.typeId === 'plush_light' && !droppedLightCase
         ? this.findPlushTargetElementAt(e.clientX, e.clientY)
@@ -1071,6 +1095,19 @@ export class BagModal {
       if (!this.inventory.storeSingleLightInstanceInCase(item.instanceId)) {
         alert(`🔦 ライトケースがいっぱいです（最大${LIGHT_CASE_CAPACITY}個まで）！`);
       } else if (this.selectedId === item.instanceId) {
+        this.selectedId = null;
+      }
+      this.render();
+      return;
+    }
+
+    // ペン／消しゴムを筆箱へドラッグ＆ドロップするとそのまま無限収納！
+    if (droppedPencilCase) {
+      const ok =
+        item.typeId === 'pen'
+          ? this.inventory.storeSinglePenInPencilCase(item.instanceId)
+          : this.inventory.storeSingleEraserInPencilCase(item.instanceId);
+      if (ok && this.selectedId === item.instanceId) {
         this.selectedId = null;
       }
       this.render();

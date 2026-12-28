@@ -399,6 +399,120 @@ export class LightCaseModal {
   }
 }
 
+export interface PencilCaseCallbacks {
+  onClose: () => void;
+}
+
+export class PencilCaseModal {
+  readonly root: HTMLDivElement;
+  private readonly inventory: InventoryManager;
+  private readonly callbacks: PencilCaseCallbacks;
+  private readonly bodyEl: HTMLDivElement;
+  private isOpen = false;
+
+  constructor(inventory: InventoryManager, callbacks: PencilCaseCallbacks) {
+    this.inventory = inventory;
+    this.callbacks = callbacks;
+
+    this.root = document.createElement('div');
+    this.root.className = 'modal-overlay hidden';
+    this.root.innerHTML = `
+      <div class="modal-card helper-modal-card">
+        <div class="modal-header">
+          <div>
+            <h2>✏️ 筆箱（3×6）</h2>
+            <p class="modal-sub">ペンと消しゴムを無限にしまえます（ドラッグ＆ドロップでも収納可）</p>
+          </div>
+          <button class="btn btn-secondary" data-action="close">閉じる</button>
+        </div>
+        <div data-pencil-case-body></div>
+      </div>
+    `;
+
+    this.bodyEl = this.root.querySelector('[data-pencil-case-body]')!;
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    this.inventory.onChange(() => {
+      if (this.isOpen) this.render();
+    });
+  }
+
+  open(): void {
+    this.isOpen = true;
+    this.render();
+    this.root.classList.remove('hidden');
+  }
+
+  close(): void {
+    this.isOpen = false;
+    this.root.classList.add('hidden');
+    this.callbacks.onClose();
+  }
+
+  private render(): void {
+    const storedPens = this.inventory.pencilCasePens;
+    const bagPens = this.inventory.countItemType('pen');
+    const storedErasers = this.inventory.pencilCaseErasers;
+    const bagErasers = this.inventory.countItemType('eraser');
+
+    this.bodyEl.innerHTML = `
+      <div class="section-label" style="margin-bottom:6px;">🖊️ ペン（無限収納）</div>
+      <div class="shop-balance-bar" style="margin-bottom:8px;">
+        <span>✏️ 筆箱内: <strong>${storedPens} 本（∞）</strong></span>
+        <span>🎒 カバン内: <strong>${bagPens} 本</strong></span>
+      </div>
+      <div class="battery-choice-grid" style="margin-bottom:16px;">
+        <button type="button" class="btn btn-primary" data-pstore="1" ${bagPens <= 0 ? 'disabled' : ''}>＋ 1本しまう</button>
+        <button type="button" class="btn btn-primary" data-pstore="9999" ${bagPens <= 0 ? 'disabled' : ''}>＋ 全部まとめてしまう</button>
+        <button type="button" class="btn btn-secondary" data-ptake="1" ${storedPens <= 0 ? 'disabled' : ''}>－ 1本取り出す</button>
+        <button type="button" class="btn btn-secondary" data-ptake="5" ${storedPens <= 0 ? 'disabled' : ''}>－ 5本取り出す</button>
+      </div>
+
+      <div class="section-label" style="margin-bottom:6px;">🧽 消しゴム（無限収納）</div>
+      <div class="shop-balance-bar" style="margin-bottom:8px;">
+        <span>✏️ 筆箱内: <strong>${storedErasers} 個（∞）</strong></span>
+        <span>🎒 カバン内: <strong>${bagErasers} 個</strong></span>
+      </div>
+      <div class="battery-choice-grid">
+        <button type="button" class="btn btn-primary" data-estore="1" ${bagErasers <= 0 ? 'disabled' : ''}>＋ 1個しまう</button>
+        <button type="button" class="btn btn-primary" data-estore="9999" ${bagErasers <= 0 ? 'disabled' : ''}>＋ 全部まとめてしまう</button>
+        <button type="button" class="btn btn-secondary" data-etake="1" ${storedErasers <= 0 ? 'disabled' : ''}>－ 1個取り出す</button>
+        <button type="button" class="btn btn-secondary" data-etake="5" ${storedErasers <= 0 ? 'disabled' : ''}>－ 5個取り出す</button>
+      </div>
+    `;
+
+    this.bodyEl.querySelectorAll('[data-pstore]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const n = parseInt((btn as HTMLElement).dataset.pstore ?? '1', 10);
+        this.inventory.storePensInPencilCase(n);
+        this.render();
+      });
+    });
+    this.bodyEl.querySelectorAll('[data-ptake]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const n = parseInt((btn as HTMLElement).dataset.ptake ?? '1', 10);
+        const taken = this.inventory.withdrawPensFromPencilCase(n);
+        if (taken === 0) alert('カバンに空きスペースがありません！');
+        this.render();
+      });
+    });
+    this.bodyEl.querySelectorAll('[data-estore]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const n = parseInt((btn as HTMLElement).dataset.estore ?? '1', 10);
+        this.inventory.storeErasersInPencilCase(n);
+        this.render();
+      });
+    });
+    this.bodyEl.querySelectorAll('[data-etake]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const n = parseInt((btn as HTMLElement).dataset.etake ?? '1', 10);
+        const taken = this.inventory.withdrawErasersFromPencilCase(n);
+        if (taken === 0) alert('カバンに空きスペースがありません！');
+        this.render();
+      });
+    });
+  }
+}
+
 const ADMIN_ROLE_STORAGE_KEY = 'backrooms_admin_role_v1';
 const ADMIN_ACTIVATION_CODE = 'BACKROOMS-ADMIN-3999';
 // WEBを開く（ページ読み込み）たびに毎回ランダムに変わる管理者ワープパスワード！

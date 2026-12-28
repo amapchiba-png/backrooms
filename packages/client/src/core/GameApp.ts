@@ -22,6 +22,7 @@ import {
   BatteryCaseModal,
   BatteryUseModal,
   LightCaseModal,
+  PencilCaseModal,
 } from '../ui/BatteryAndAdminModals';
 import { CraneGameModal } from '../ui/CraneGameModal';
 import { GameHud } from '../ui/GameHud';
@@ -88,6 +89,7 @@ export class GameApp {
   private readonly batteryUseModal: BatteryUseModal;
   private readonly batteryCaseModal: BatteryCaseModal;
   private readonly lightCaseModal: LightCaseModal;
+  private readonly pencilCaseModal: PencilCaseModal;
   private readonly adminWarpModal: AdminWarpModal;
   private readonly sewingModal: SewingModal;
   private readonly headphoneModal: HeadphoneModal;
@@ -308,6 +310,14 @@ export class GameApp {
       },
     });
 
+    this.pencilCaseModal = new PencilCaseModal(this.inventory, {
+      onClose: () => {
+        if (this.mode === 'playing' && !this.bagModal.opened) {
+          this.player.setActive(true);
+        }
+      },
+    });
+
     this.adminWarpModal = new AdminWarpModal(
       (levelId, stage) => this.startAdminWarp(levelId, stage ?? 1),
       () => {
@@ -417,6 +427,7 @@ export class GameApp {
     this.container.appendChild(this.batteryUseModal.root);
     this.container.appendChild(this.batteryCaseModal.root);
     this.container.appendChild(this.lightCaseModal.root);
+    this.container.appendChild(this.pencilCaseModal.root);
     this.container.appendChild(this.adminWarpModal.root);
     this.container.appendChild(this.sewingModal.root);
     this.container.appendChild(this.headphoneModal.root);
@@ -1526,6 +1537,12 @@ export class GameApp {
     if (eff.isLightCase) {
       if (this.mode === 'playing') this.player.setActive(false);
       this.lightCaseModal.open();
+      return;
+    }
+
+    if (eff.isPencilCase) {
+      if (this.mode === 'playing') this.player.setActive(false);
+      this.pencilCaseModal.open();
       return;
     }
 

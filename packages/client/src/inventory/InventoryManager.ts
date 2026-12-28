@@ -67,6 +67,8 @@ export interface SerializedInventoryState {
   lightCaseCount?: number;
   sewingStoredCloth?: number;
   sewingStoredNeedle?: number;
+  pencilCasePens?: number;
+  pencilCaseErasers?: number;
   coinUpdate100Applied?: boolean;
   plushChargeSeconds?: Record<string, number>;
   plushInsertedBatteries?: Record<string, number>;
@@ -104,6 +106,9 @@ export class InventoryManager {
   /** 裁縫セットに無限にしまっておける布と針の数 */
   sewingStoredCloth = 0;
   sewingStoredNeedle = 0;
+  /** 筆箱に無限にしまっておけるペンと消しゴムの数 */
+  pencilCasePens = 0;
+  pencilCaseErasers = 0;
   private coinUpdate100Applied = false;
   /** モーター内蔵ぬいぐるみ（イルカ30分/ライオン20分/ワニ15分/鳥30分）の残り稼働秒数 */
   plushChargeSeconds: Record<string, number> = {};
@@ -1030,6 +1035,73 @@ export class InventoryManager {
   }
 
   /**
+   * 筆箱にペン・消しゴムを無限にしまう／取り出す
+   */
+  storePensInPencilCase(count: number): number {
+    const owned = this.countItemType('pen');
+    const toStore = Math.min(owned, Math.max(0, count));
+    if (toStore <= 0) return 0;
+    this.removeMultipleOfType('pen', toStore);
+    this.pencilCasePens += toStore;
+    this.emit();
+    return toStore;
+  }
+
+  storeSinglePenInPencilCase(instanceId: string): boolean {
+    const item = this.getItemById(instanceId);
+    if (!item || item.typeId !== 'pen') return false;
+    this.removeItem(instanceId);
+    this.pencilCasePens += 1;
+    this.emit();
+    return true;
+  }
+
+  withdrawPensFromPencilCase(count: number): number {
+    const available = Math.min(this.pencilCasePens, Math.max(0, count));
+    let moved = 0;
+    for (let i = 0; i < available; i++) {
+      const added = this.addItem('pen');
+      if (!added) break;
+      this.pencilCasePens -= 1;
+      moved += 1;
+    }
+    if (moved > 0) this.emit();
+    return moved;
+  }
+
+  storeErasersInPencilCase(count: number): number {
+    const owned = this.countItemType('eraser');
+    const toStore = Math.min(owned, Math.max(0, count));
+    if (toStore <= 0) return 0;
+    this.removeMultipleOfType('eraser', toStore);
+    this.pencilCaseErasers += toStore;
+    this.emit();
+    return toStore;
+  }
+
+  storeSingleEraserInPencilCase(instanceId: string): boolean {
+    const item = this.getItemById(instanceId);
+    if (!item || item.typeId !== 'eraser') return false;
+    this.removeItem(instanceId);
+    this.pencilCaseErasers += 1;
+    this.emit();
+    return true;
+  }
+
+  withdrawErasersFromPencilCase(count: number): number {
+    const available = Math.min(this.pencilCaseErasers, Math.max(0, count));
+    let moved = 0;
+    for (let i = 0; i < available; i++) {
+      const added = this.addItem('eraser');
+      if (!added) break;
+      this.pencilCaseErasers -= 1;
+      moved += 1;
+    }
+    if (moved > 0) this.emit();
+    return moved;
+  }
+
+  /**
    * 電池ケースにカバンの電池をしまう（最大40個）
    */
   storeBatteriesInCase(count: number): number {
@@ -1227,6 +1299,8 @@ export class InventoryManager {
         lightCaseCount: this.lightCaseCount,
         sewingStoredCloth: this.sewingStoredCloth,
         sewingStoredNeedle: this.sewingStoredNeedle,
+        pencilCasePens: this.pencilCasePens,
+        pencilCaseErasers: this.pencilCaseErasers,
         coinUpdate100Applied: this.coinUpdate100Applied,
         plushChargeSeconds: this.plushChargeSeconds,
         plushInsertedBatteries: this.plushInsertedBatteries,
@@ -1304,6 +1378,12 @@ export class InventoryManager {
         }
         if (typeof data.sewingStoredNeedle === 'number' && Number.isFinite(data.sewingStoredNeedle)) {
           this.sewingStoredNeedle = Math.max(0, Math.floor(data.sewingStoredNeedle));
+        }
+        if (typeof data.pencilCasePens === 'number' && Number.isFinite(data.pencilCasePens)) {
+          this.pencilCasePens = Math.max(0, Math.floor(data.pencilCasePens));
+        }
+        if (typeof data.pencilCaseErasers === 'number' && Number.isFinite(data.pencilCaseErasers)) {
+          this.pencilCaseErasers = Math.max(0, Math.floor(data.pencilCaseErasers));
         }
         if (data.plushChargeSeconds && typeof data.plushChargeSeconds === 'object') {
           this.plushChargeSeconds = { ...data.plushChargeSeconds };

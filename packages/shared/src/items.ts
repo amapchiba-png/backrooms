@@ -26,6 +26,7 @@ export type ItemTypeId =
   | 'group_transceiver'
   | 'pen'
   | 'eraser'
+  | 'pencil_case'
   | 'paper';
 
 export type ItemCategory = 'consumable' | 'battery' | 'bag' | 'helper' | 'plush' | 'material';
@@ -57,6 +58,7 @@ export interface ItemDefinition {
     isBatteryCase?: boolean;
     isPlushLight?: boolean;
     isLightCase?: boolean;
+    isPencilCase?: boolean;
     unlockSmallBag?: boolean;
     unlockLargeBag?: boolean;
     preventDeathInMainHand?: boolean;
@@ -560,6 +562,23 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     shopPrice: 2,
     effects: {
       wallEraser: true,
+    },
+  },
+  pencil_case: {
+    id: 'pencil_case',
+    name: '筆箱',
+    shortName: '筆箱',
+    width: 3,
+    height: 6,
+    category: 'helper',
+    description: 'ペンと消しゴムを無限にしまっておける便利な筆箱（サイズ 3×6）。ドラッグ＆ドロップでも収納可！',
+    cranePrize: true,
+    craneWeight: 10,
+    accentColor: '#60a5fa',
+    bgColor: '#172554',
+    shopPrice: 3,
+    effects: {
+      isPencilCase: true,
     },
   },
   paper: {
