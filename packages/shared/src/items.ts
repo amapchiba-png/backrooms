@@ -8,6 +8,7 @@ export type ItemTypeId =
   | 'juice_small'
   | 'energy_bar'
   | 'small_bag'
+  | 'large_bag'
   | 'axolotl_plush'
   | 'dog_plush'
   | 'cat_plush'
@@ -16,6 +17,7 @@ export type ItemTypeId =
   | 'lion_plush'
   | 'crocodile_plush'
   | 'bird_plush'
+  | 'otter_plush'
   | 'letter'
   | 'cloth'
   | 'needle'
@@ -56,6 +58,7 @@ export interface ItemDefinition {
     isPlushLight?: boolean;
     isLightCase?: boolean;
     unlockSmallBag?: boolean;
+    unlockLargeBag?: boolean;
     preventDeathInMainHand?: boolean;
     turtleSaveChance?: number;
     dogStaminaPlush?: boolean;
@@ -64,6 +67,7 @@ export interface ItemDefinition {
     lionAttackPlush?: boolean;
     crocodileDevourPlush?: boolean;
     birdMailPlush?: boolean;
+    otterFetchPlush?: boolean;
     isLetter?: boolean;
     sewingCraft?: boolean;
     commsMode?: 'direct' | 'group';
@@ -232,6 +236,24 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
       unlockSmallBag: true,
     },
   },
+  large_bag: {
+    id: 'large_bag',
+    name: '大きいカバン',
+    shortName: '大カバン',
+    width: 6,
+    height: 6,
+    category: 'bag',
+    description: '使用すると24×24の区切られた特大サブポケット（大きいカバン）が解放される（最大2つ）。',
+    cranePrize: true,
+    craneWeight: 5,
+    accentColor: '#34d399',
+    bgColor: '#0f3829',
+    twoHanded: true,
+    shopPrice: 12,
+    effects: {
+      unlockLargeBag: true,
+    },
+  },
   axolotl_plush: {
     id: 'axolotl_plush',
     name: 'ウーパールーパーのぬいぐるみ',
@@ -392,6 +414,27 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
       birdMailPlush: true,
     },
   },
+  otter_plush: {
+    id: 'otter_plush',
+    name: 'カワウソのぬいぐるみ',
+    shortName: 'カワウソぬい',
+    width: 5,
+    height: 5,
+    category: 'plush',
+    description: '電池4つを入れて動かすと、30秒後にジュース（小）・ジュース（大）を最大3つまで持ってきてくれる！',
+    cranePrize: true,
+    craneWeight: 6,
+    accentColor: '#d97706',
+    bgColor: '#42260d',
+    twoHanded: true,
+    shopPrice: 10,
+    batteriesRequired: 4,
+    motorDurationSeconds: 30,
+    clothCost: 5,
+    effects: {
+      otterFetchPlush: true,
+    },
+  },
   letter: {
     id: 'letter',
     name: '手紙',
@@ -547,6 +590,7 @@ export const PLUSH_CRAFT_LIST: ItemTypeId[] = [
   'axolotl_plush',
   'dolphin_plush',
   'bird_plush',
+  'otter_plush',
   'lion_plush',
   'crocodile_plush',
 ];

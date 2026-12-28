@@ -1,6 +1,8 @@
 import {
   FLASHLIGHT_MAX_SECONDS,
   ITEM_DEFINITIONS,
+  LARGE_BAG_COLS,
+  LARGE_BAG_ROWS,
   MAIN_BAG_COLS,
   MAIN_BAG_ROWS,
   PLUSH_CRAFT_LIST,
@@ -11,7 +13,9 @@ import {
   BASKET_MAX_PER_TYPE,
   BASKET_MAX_TYPES,
   BATTERY_CASE_CAPACITY,
+  LARGE_BAG_KINDS,
   LIGHT_CASE_CAPACITY,
+  MAX_LARGE_BAGS,
   MAX_SMALL_BAGS,
   SMALL_BAG_KINDS,
   TEMP_TRAY_CAPACITY,
@@ -367,6 +371,33 @@ export class BagModal {
       this.smallBagsContainerEl.appendChild(sec);
     }
 
+    // Large Bags (up to 2 separated 24x24 grids!)
+    for (let i = 0; i < MAX_LARGE_BAGS; i++) {
+      const bagKind = LARGE_BAG_KINDS[i];
+      const unlocked = i < this.inventory.largeBagCount;
+      if (!unlocked && i > this.inventory.largeBagCount) continue;
+
+      const sec = document.createElement('div');
+      sec.className = `bag-section ${unlocked ? '' : 'locked'}`;
+      sec.innerHTML = `
+        <div class="section-label">大きいカバン ${i + 1}/${MAX_LARGE_BAGS}（${LARGE_BAG_COLS}×${LARGE_BAG_ROWS}・区切り）</div>
+        <div class="bag-grid main-bag-grid" data-bag="${bagKind}"></div>
+      `;
+      const gridEl = sec.querySelector('.bag-grid') as HTMLDivElement;
+      if (unlocked) {
+        this.renderGrid(gridEl, bagKind, LARGE_BAG_COLS, LARGE_BAG_ROWS);
+        this.smallGridEls.set(bagKind, gridEl);
+      } else {
+        gridEl.innerHTML = `
+          <div class="small-bag-locked">
+            🔒 未解放（${i + 1}/${MAX_LARGE_BAGS}）<br/>
+            「大きいカバン」を使用すると解放されます（最大2つまで）。
+          </div>
+        `;
+      }
+      this.smallBagsContainerEl.appendChild(sec);
+    }
+
     // Shared Basket under Small Bags
     if (this.inventory.basketDroppedInWorld) {
       this.basketWrapEl.classList.add('hidden');
@@ -595,7 +626,9 @@ export class BagModal {
     const bagLabel =
       selected.bag === 'main'
         ? 'メインカバン'
-        : `小さいカバン ${SMALL_BAG_KINDS.indexOf(selected.bag) + 1}`;
+        : LARGE_BAG_KINDS.includes(selected.bag)
+          ? `大きいカバン ${LARGE_BAG_KINDS.indexOf(selected.bag) + 1}`
+          : `小さいカバン ${SMALL_BAG_KINDS.indexOf(selected.bag) + 1}`;
     const locLabel = inHand
       ? 'メインハンド所持中'
       : inSubHand
@@ -619,7 +652,9 @@ export class BagModal {
                 const label =
                   b === 'main'
                     ? '🎒 メインへ'
-                    : `📦 小さいカバン${SMALL_BAG_KINDS.indexOf(b) + 1}へ`;
+                    : LARGE_BAG_KINDS.includes(b)
+                      ? `🎒 大きいカバン${LARGE_BAG_KINDS.indexOf(b) + 1}へ`
+                      : `📦 小さいカバン${SMALL_BAG_KINDS.indexOf(b) + 1}へ`;
                 return `<button type="button" class="btn btn-small btn-secondary" data-direct-bag="${b}">${label}</button>`;
               })
               .join('')}
@@ -944,7 +979,8 @@ export class BagModal {
       return;
     }
     for (const [bagKind, gridEl] of this.smallGridEls) {
-      if (this.showGridPreview(bagKind, gridEl, SMALL_BAG_COLS, SMALL_BAG_ROWS, w, h, clientX, clientY)) {
+      const dims = this.inventory.getBagDimensions(bagKind);
+      if (this.showGridPreview(bagKind, gridEl, dims.cols, dims.rows, w, h, clientX, clientY)) {
         return;
       }
     }
@@ -1112,7 +1148,8 @@ export class BagModal {
     }
 
     for (const [bagKind, gridEl] of this.smallGridEls) {
-      if (this.tryDropOnGrid(item, rotated, bagKind, gridEl, SMALL_BAG_COLS, SMALL_BAG_ROWS, e)) {
+      const dims = this.inventory.getBagDimensions(bagKind);
+      if (this.tryDropOnGrid(item, rotated, bagKind, gridEl, dims.cols, dims.rows, e)) {
         this.render();
         return;
       }

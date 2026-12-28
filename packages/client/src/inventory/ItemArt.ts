@@ -1248,6 +1248,138 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       }
       break;
     }
+
+    case 'large_bag': {
+      // Sturdy expedition backpack (emerald green + tan leather straps + dual side pouches)
+      ctx.fillStyle = '#065f46';
+      ctx.strokeStyle = '#022c22';
+      ctx.lineWidth = 2.4 * s;
+      // Top handle
+      ctx.beginPath();
+      ctx.arc(32 * s, 14 * s, 7 * s, Math.PI, 0);
+      ctx.stroke();
+      // Side pouches
+      ctx.beginPath();
+      ctx.roundRect(8 * s, 26 * s, 9 * s, 22 * s, 3 * s);
+      ctx.roundRect(47 * s, 26 * s, 9 * s, 22 * s, 3 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Main pack body
+      const bagGrad = ctx.createLinearGradient(14 * s, 14 * s, 50 * s, 56 * s);
+      bagGrad.addColorStop(0, '#34d399');
+      bagGrad.addColorStop(0.5, '#059669');
+      bagGrad.addColorStop(1, '#064e3b');
+      ctx.fillStyle = bagGrad;
+      ctx.beginPath();
+      ctx.roundRect(14 * s, 14 * s, 36 * s, 42 * s, 7 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Top flap
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.roundRect(14 * s, 14 * s, 36 * s, 14 * s, 6 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Leather straps & gold buckles
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(21 * s, 14 * s, 4.5 * s, 36 * s);
+      ctx.fillRect(38.5 * s, 14 * s, 4.5 * s, 36 * s);
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(20 * s, 26 * s, 6.5 * s, 4 * s);
+      ctx.fillRect(37.5 * s, 26 * s, 6.5 * s, 4 * s);
+      // Front pocket
+      ctx.fillStyle = '#047857';
+      ctx.beginPath();
+      ctx.roundRect(22 * s, 35 * s, 20 * s, 14 * s, 3 * s);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'otter_plush': {
+      // Adorable kawaii plush otter holding a mini juice bottle
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 2.2 * s;
+      // Plush tail
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.ellipse(49 * s, 47 * s, 8 * s, 4.5 * s, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Plush body
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 43 * s, 15 * s, 14 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cream belly patch
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 44 * s, 9.5 * s, 9.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Round ears
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.arc(17 * s, 17 * s, 5.5 * s, 0, Math.PI * 2);
+      ctx.arc(47 * s, 17 * s, 5.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Cute round head
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 23 * s, 16 * s, 13.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Soft cream muzzle
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 27 * s, 10 * s, 7 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Shiny button eyes
+      ctx.fillStyle = '#1c1917';
+      ctx.beginPath();
+      ctx.arc(24.5 * s, 21.5 * s, 2.6 * s, 0, Math.PI * 2);
+      ctx.arc(39.5 * s, 21.5 * s, 2.6 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(23.8 * s, 20.6 * s, 0.9 * s, 0, Math.PI * 2);
+      ctx.arc(38.8 * s, 20.6 * s, 0.9 * s, 0, Math.PI * 2);
+      ctx.fill();
+      // Rosy cheeks
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(19.5 * s, 25.5 * s, 2.8 * s, 1.8 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(44.5 * s, 25.5 * s, 2.8 * s, 1.8 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Cute nose & smile
+      ctx.fillStyle = '#451a03';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 24.8 * s, 2.8 * s, 1.9 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1.6 * s;
+      ctx.beginPath();
+      ctx.arc(29.8 * s, 27.6 * s, 2.2 * s, 0.1, Math.PI - 0.1);
+      ctx.arc(34.2 * s, 27.6 * s, 2.2 * s, 0.1, Math.PI - 0.1);
+      ctx.stroke();
+      // Tiny paws holding mini orange juice
+      ctx.fillStyle = '#fb923c';
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 1.4 * s;
+      ctx.beginPath();
+      ctx.roundRect(28.5 * s, 38 * s, 7 * s, 11 * s, 2 * s);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#92400e';
+      ctx.strokeStyle = '#451a03';
+      ctx.beginPath();
+      ctx.ellipse(25 * s, 44 * s, 4.2 * s, 3 * s, -0.3, 0, Math.PI * 2);
+      ctx.ellipse(39 * s, 44 * s, 4.2 * s, 3 * s, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
   }
 
   return canvas;

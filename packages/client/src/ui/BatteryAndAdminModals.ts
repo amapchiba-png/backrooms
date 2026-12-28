@@ -17,6 +17,7 @@ const BATTERY_PLUSH_IDS: ItemTypeId[] = [
   'lion_plush',
   'crocodile_plush',
   'bird_plush',
+  'otter_plush',
 ];
 
 export interface BatteryUseCallbacks {
@@ -74,7 +75,7 @@ export class BatteryUseModal {
             🔦 懐中電灯に使う<br/><small>満タン（1時間分）に回復</small>
           </button>
           <button type="button" class="btn btn-accent btn-lg" data-choice="plush">
-            🧸 ぬいぐるみに使う<br/><small>イルカ / ライオン / ワニ / 鳥</small>
+            🧸 ぬいぐるみに使う<br/><small>イルカ / ライオン / ワニ / 鳥 / カワウソ</small>
           </button>
         </div>
       `;

@@ -19,6 +19,7 @@ const SHOP_ITEM_IDS: ItemTypeId[] = [
   'lion_plush',
   'crocodile_plush',
   'bird_plush',
+  'otter_plush',
   'sewing_kit',
   'cloth',
   'needle',
@@ -26,6 +27,7 @@ const SHOP_ITEM_IDS: ItemTypeId[] = [
   'pen',
   'eraser',
   'small_bag',
+  'large_bag',
 ];
 
 const HEADPHONES_PRICE = 5;

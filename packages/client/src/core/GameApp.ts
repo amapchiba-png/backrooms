@@ -76,6 +76,7 @@ export class GameApp {
   private lastIsChased = false;
   private lastBlackoutState = false;
   private shelterCalmTimer = 0;
+  private otterFetchTimer = 0;
 
   private readonly mainMenu: MainMenu;
   private readonly hud: GameHud;
@@ -1549,6 +1550,19 @@ export class GameApp {
       return;
     }
 
+    if (eff.unlockLargeBag) {
+      if (!this.inventory.unlockLargeBag()) {
+        this.hud.showToast('大きいカバンは最大2つまで解放済みです！');
+        return;
+      }
+      this.inventory.removeItem(item.instanceId);
+      this.audio.playLevelClear();
+      this.hud.showToast(
+        `🎒 大きいカバン ${this.inventory.largeBagCount}/2（24×24）が解放されました！`,
+      );
+      return;
+    }
+
     if (eff.preventDeathInMainHand) {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
@@ -1671,6 +1685,37 @@ export class GameApp {
           this.hud.showToast('🐊 近くに捕食できる敵がいません（9m以内で使用）');
         }
       }
+      return;
+    }
+
+    if (eff.otterFetchPlush) {
+      if (this.inventory.mainHand?.instanceId !== item.instanceId) {
+        this.inventory.equipToMainHand(item.instanceId);
+      }
+      if (this.otterFetchTimer > 0) {
+        this.hud.showToast(
+          `🦦 カワウソはジュースを探しに行っています！（あと約 ${Math.ceil(this.otterFetchTimer)} 秒で帰ってきます）`,
+          2800,
+        );
+        return;
+      }
+      const rem = this.inventory.getPlushChargeSeconds('otter_plush');
+      if (rem <= 0) {
+        const needed = this.inventory.getPlushRemainingBatteriesNeeded('otter_plush');
+        this.hud.showToast(
+          `🦦 カワウソのぬいぐるみは電池があと ${needed}個 必要です！電池の「ぬいぐるみに使う」から入れてください。`,
+          3400,
+        );
+        return;
+      }
+      this.inventory.plushChargeSeconds['otter_plush'] = 0;
+      this.inventory.save();
+      this.otterFetchTimer = 30;
+      this.audio.playUseItem();
+      this.hud.showToast(
+        '🦦 カワウソのぬいぐるみが動き出した！30秒後にジュース（小）・ジュース（大）を最大3つ持ってきてくれます！',
+        3800,
+      );
       return;
     }
 
@@ -1844,6 +1889,35 @@ export class GameApp {
 
   private update(dt: number): void {
     this.levels.update(dt, this.elapsed);
+
+    // カワウソのぬいぐるみ：30秒タイマー完了でジュース（小）・ジュース（大）を最大3つお届け！
+    if (this.otterFetchTimer > 0) {
+      this.otterFetchTimer = Math.max(0, this.otterFetchTimer - dt);
+      if (this.otterFetchTimer <= 0) {
+        const count = 1 + Math.floor(Math.random() * 3); // 1〜3個
+        let smallCount = 0;
+        let largeCount = 0;
+        let droppedCount = 0;
+        for (let i = 0; i < count; i++) {
+          const typeId: ItemTypeId = Math.random() < 0.55 ? 'juice_small' : 'juice';
+          if (typeId === 'juice_small') smallCount += 1;
+          else largeCount += 1;
+          const added = this.inventory.addItem(typeId);
+          if (!added && this.mode === 'playing') {
+            const dropPos = this.getForwardDropPosition(1.4 + i * 0.25);
+            const pid = this.levels.dropItemInWorld(typeId, dropPos);
+            this.broadcastPickupSync('drop', pid, typeId, dropPos);
+            droppedCount += 1;
+          }
+        }
+        const parts: string[] = [];
+        if (smallCount > 0) parts.push(`ジュース（小）×${smallCount}`);
+        if (largeCount > 0) parts.push(`ジュース（大）×${largeCount}`);
+        const dropNote = droppedCount > 0 ? `（カバン満杯のため${droppedCount}個は足元に置きました）` : '';
+        this.audio.playLevelClear();
+        this.hud.showToast(`🦦 カワウソが帰ってきた！${parts.join('・')}を持ってきてくれた！${dropNote}`, 4500);
+      }
+    }
 
     if (this.mode === 'menu') {
       this.audio.setStaticNoiseLevel(0);

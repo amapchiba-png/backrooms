@@ -1,6 +1,8 @@
 import {
   FLASHLIGHT_MAX_SECONDS,
   ITEM_DEFINITIONS,
+  LARGE_BAG_COLS,
+  LARGE_BAG_ROWS,
   MAIN_BAG_COLS,
   MAIN_BAG_ROWS,
   SMALL_BAG_COLS,
@@ -8,10 +10,12 @@ import {
   type ItemTypeId,
 } from '@backrooms/shared';
 
-export type BagKind = 'main' | 'small-1' | 'small-2' | 'small-3';
+export type BagKind = 'main' | 'small-1' | 'small-2' | 'small-3' | 'large-1' | 'large-2';
 
 export const MAX_SMALL_BAGS = 3;
 export const SMALL_BAG_KINDS: BagKind[] = ['small-1', 'small-2', 'small-3'];
+export const MAX_LARGE_BAGS = 2;
+export const LARGE_BAG_KINDS: BagKind[] = ['large-1', 'large-2'];
 export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
 export const BATTERY_CASE_CAPACITY = 40;
@@ -56,6 +60,7 @@ export interface SerializedInventoryState {
   basket: Array<Omit<InventoryItem, 'bag'> & { bag: string }>;
   smallBagUnlocked?: boolean;
   smallBagCount?: number;
+  largeBagCount?: number;
   headphonesOwned: boolean;
   flashlightSeconds: number;
   batteryCaseCount?: number;
@@ -89,6 +94,7 @@ export class InventoryManager {
   tempTray: InventoryItem[] = [];
   basketDroppedInWorld = false;
   smallBagCount = 0; // 0 〜 3 個まで解放可能
+  largeBagCount = 0; // 0 〜 2 個まで解放可能
   headphonesOwned = false;
   flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
   /** 電池ケース（4×10）内にしまわれている電池の数（最大40個） */
@@ -139,14 +145,19 @@ export class InventoryManager {
 
   isBagUnlocked(bag: BagKind): boolean {
     if (bag === 'main') return true;
-    const idx = SMALL_BAG_KINDS.indexOf(bag);
-    return idx !== -1 && idx < this.smallBagCount;
+    const sIdx = SMALL_BAG_KINDS.indexOf(bag);
+    if (sIdx !== -1) return sIdx < this.smallBagCount;
+    const lIdx = LARGE_BAG_KINDS.indexOf(bag);
+    return lIdx !== -1 && lIdx < this.largeBagCount;
   }
 
   getUnlockedBags(): BagKind[] {
     const list: BagKind[] = ['main'];
     for (let i = 0; i < this.smallBagCount; i++) {
       list.push(SMALL_BAG_KINDS[i]);
+    }
+    for (let i = 0; i < this.largeBagCount; i++) {
+      list.push(LARGE_BAG_KINDS[i]);
     }
     return list;
   }
@@ -199,6 +210,9 @@ export class InventoryManager {
   getBagDimensions(bag: BagKind): { cols: number; rows: number } {
     if (bag === 'main') {
       return { cols: MAIN_BAG_COLS, rows: MAIN_BAG_ROWS };
+    }
+    if (LARGE_BAG_KINDS.includes(bag)) {
+      return { cols: LARGE_BAG_COLS, rows: LARGE_BAG_ROWS };
     }
     return { cols: SMALL_BAG_COLS, rows: SMALL_BAG_ROWS };
   }
@@ -791,6 +805,16 @@ export class InventoryManager {
     return true;
   }
 
+  /**
+   * 大きいカバンを1つ解放する（最大2つまで・各24×24）
+   */
+  unlockLargeBag(): boolean {
+    if (this.largeBagCount >= MAX_LARGE_BAGS) return false;
+    this.largeBagCount += 1;
+    this.emit();
+    return true;
+  }
+
   rechargeFlashlight(): void {
     this.flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
     this.emit();
@@ -1196,6 +1220,7 @@ export class InventoryManager {
         basket: this.basket,
         smallBagUnlocked: this.smallBagCount > 0,
         smallBagCount: this.smallBagCount,
+        largeBagCount: this.largeBagCount,
         headphonesOwned: this.headphonesOwned,
         flashlightSeconds: this.flashlightSeconds,
         batteryCaseCount: this.batteryCaseCount,
@@ -1223,6 +1248,8 @@ export class InventoryManager {
     if (raw === 'small' || raw === 'small-1') return 'small-1';
     if (raw === 'small-2') return 'small-2';
     if (raw === 'small-3') return 'small-3';
+    if (raw === 'large-1') return 'large-1';
+    if (raw === 'large-2') return 'large-2';
     return 'main';
   }
 
@@ -1252,6 +1279,9 @@ export class InventoryManager {
           this.smallBagCount = Math.max(0, Math.min(MAX_SMALL_BAGS, Math.floor(data.smallBagCount)));
         } else if (data.smallBagUnlocked) {
           this.smallBagCount = 1;
+        }
+        if (typeof data.largeBagCount === 'number' && Number.isFinite(data.largeBagCount)) {
+          this.largeBagCount = Math.max(0, Math.min(MAX_LARGE_BAGS, Math.floor(data.largeBagCount)));
         }
         this.headphonesOwned = Boolean(data.headphonesOwned);
         if (typeof data.flashlightSeconds === 'number' && Number.isFinite(data.flashlightSeconds)) {
