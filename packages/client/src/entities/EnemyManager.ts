@@ -33,6 +33,7 @@ const ALL_ARCHETYPES: EnemyArchetype[] = [
 export class EnemyManager {
   readonly root = new THREE.Group();
   enemies: WanderingEnemy[] = [];
+  private appearanceMode: 'escape' | 'classic' = 'escape';
 
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
@@ -41,20 +42,40 @@ export class EnemyManager {
     scene.add(this.root);
   }
 
+  setAppearanceMode(mode: 'escape' | 'classic'): void {
+    if (this.appearanceMode === mode) return;
+    this.appearanceMode = mode;
+    // 現在出現中の敵モデルも即座に切り替える！
+    for (const enemy of this.enemies) {
+      const oldPos = enemy.mesh.position.clone();
+      const oldRot = enemy.mesh.rotation.y;
+      this.root.remove(enemy.mesh);
+      const { group, eyeMaterial, wings } = this.buildEnemyMesh(enemy.archetype);
+      group.position.copy(oldPos);
+      group.rotation.y = oldRot;
+      if (enemy.state === 'chase') eyeMaterial.color.setHex(0xff2a2a);
+      this.root.add(group);
+      enemy.mesh = group;
+      enemy.eyeMaterial = eyeMaterial;
+      enemy.wings = wings;
+    }
+  }
+
   spawnForLevel(
     levels: LevelManager,
     count: number,
     baseSpeed: number,
     primaryStyle: EnemyArchetype,
+    strictSingleArchetype = false,
   ): void {
     this.clear();
     if (count <= 0) return;
 
     const cells = levels.getRandomWalkableCells(count, 4);
     cells.forEach((cell, idx) => {
-      // First enemy uses the level's iconic entity; additional enemies mix in other Backrooms entities!
+      // strictSingleArchetype が true（ステージ4スマイラー専用など）の場合はすべて同じ種類の敵にする！
       const style: EnemyArchetype =
-        idx === 0
+        strictSingleArchetype || idx === 0
           ? primaryStyle
           : ALL_ARCHETYPES[(ALL_ARCHETYPES.indexOf(primaryStyle) + idx * 3) % ALL_ARCHETYPES.length];
 
@@ -415,6 +436,25 @@ export class EnemyManager {
     this.disposables.push(eyeGeo);
 
     if (style === 'smiler') {
+      if (this.appearanceMode === 'classic') {
+        const voidMat = new THREE.MeshBasicMaterial({ color: 0x030305 });
+        const headGeo = new THREE.SphereGeometry(0.45, 14, 14);
+        const smileGeo = new THREE.TorusGeometry(0.24, 0.035, 8, 18, Math.PI);
+        this.disposables.push(voidMat, headGeo, smileGeo);
+        const head = new THREE.Mesh(headGeo, voidMat);
+        head.position.y = 1.65;
+        group.add(head);
+        const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+        lEye.position.set(-0.15, 1.78, 0.4);
+        const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+        rEye.position.set(0.15, 1.78, 0.4);
+        const smile = new THREE.Mesh(smileGeo, eyeMaterial);
+        smile.position.set(0, 1.6, 0.42);
+        smile.rotation.z = Math.PI;
+        group.add(lEye, rEye, smile);
+        return { group, eyeMaterial };
+      }
+
       // Escape the Backrooms 風スマイラー：漆黒の霧シルエット＋鋭く光る両目＋ギザギザの白い歯が並ぶ三日月スマイル
       const voidMat = new THREE.MeshBasicMaterial({ color: 0x020204 });
       const auraMat = new THREE.MeshBasicMaterial({
@@ -487,6 +527,35 @@ export class EnemyManager {
     }
 
     if (style === 'hound') {
+      if (this.appearanceMode === 'classic') {
+        const furMat = new THREE.MeshStandardMaterial({ color: 0x29211d, roughness: 0.85 });
+        const bodyGeo = new THREE.BoxGeometry(0.55, 0.45, 1.15);
+        const headGeo = new THREE.SphereGeometry(0.24, 10, 10);
+        const legGeo = new THREE.CylinderGeometry(0.07, 0.06, 0.65, 6);
+        this.disposables.push(furMat, bodyGeo, headGeo, legGeo);
+        const body = new THREE.Mesh(bodyGeo, furMat);
+        body.position.y = 0.72;
+        const head = new THREE.Mesh(headGeo, furMat);
+        head.position.set(0, 0.9, 0.62);
+        group.add(body, head);
+        for (const [lx, lz] of [
+          [-0.2, 0.4],
+          [0.2, 0.4],
+          [-0.2, -0.4],
+          [0.2, -0.4],
+        ]) {
+          const leg = new THREE.Mesh(legGeo, furMat);
+          leg.position.set(lx, 0.35, lz);
+          group.add(leg);
+        }
+        const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+        lEye.position.set(-0.09, 0.95, 0.82);
+        const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+        rEye.position.set(0.09, 0.95, 0.82);
+        group.add(lEye, rEye);
+        return { group, eyeMaterial };
+      }
+
       // Escape the Backrooms 風ハウンド：青白い無毛の四足獣＋顔を覆う長い黒髪＋奥で光る目
       const skinMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.85 });
       const hairMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.95 });
@@ -554,7 +623,7 @@ export class EnemyManager {
       return { group, eyeMaterial };
     }
 
-    if (style === 'bacteria') {
+    if (style === 'bacteria' && this.appearanceMode === 'escape') {
       // Escape the Backrooms 風バクテリア：長身2.7mの黒い絡み合った針金・触手シルエット！
       const wireMat = new THREE.MeshStandardMaterial({
         color: 0x09090b,
@@ -606,7 +675,7 @@ export class EnemyManager {
       return { group, eyeMaterial };
     }
 
-    if (style === 'skin_stealer') {
+    if (style === 'skin_stealer' && this.appearanceMode === 'escape') {
       // Escape the Backrooms 風スキンスティーラー：痩せこけた青白い肌・窪んだ黒い眼窩・大きく裂けた口・長い腕！
       const paleMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.78 });
       const darkPitMat = new THREE.MeshBasicMaterial({ color: 0x090505 });

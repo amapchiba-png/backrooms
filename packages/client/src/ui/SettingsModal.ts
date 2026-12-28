@@ -1,5 +1,5 @@
 import type { MusicPlaylist } from '../audio/MusicPlaylist';
-import type { LevelHintMode, SettingsManager } from '../core/SettingsManager';
+import type { EnemyAppearanceMode, LevelHintMode, SettingsManager } from '../core/SettingsManager';
 
 export class SettingsModal {
   readonly root: HTMLDivElement;
@@ -12,6 +12,7 @@ export class SettingsModal {
   private readonly levelScaleInput: HTMLInputElement;
   private readonly levelScaleVal: HTMLSpanElement;
   private readonly hintModeSelect: HTMLSelectElement;
+  private readonly enemyStyleSelect: HTMLSelectElement;
   private readonly masterVolInput: HTMLInputElement;
   private readonly sfxVolInput: HTMLInputElement;
   private readonly hpRatioInput: HTMLInputElement;
@@ -53,6 +54,13 @@ export class SettingsModal {
               <option value="hidden">非表示（ヒントを隠して没入プレイ）</option>
             </select>
           </div>
+          <div class="setting-row">
+            <label>敵の見た目（モデル切替）</label>
+            <select data-enemy-style>
+              <option value="escape">Escape the Backrooms 風（ホラーモデル）</option>
+              <option value="classic">クラシック（以前のシンプルな見た目に戻す）</option>
+            </select>
+          </div>
         </div>
 
         <div class="settings-section">
@@ -92,6 +100,7 @@ export class SettingsModal {
     this.levelScaleInput = this.root.querySelector('[data-level-scale]')!;
     this.levelScaleVal = this.root.querySelector('[data-level-scale-val]')!;
     this.hintModeSelect = this.root.querySelector('[data-hint-mode]')!;
+    this.enemyStyleSelect = this.root.querySelector('[data-enemy-style]')!;
     this.masterVolInput = this.root.querySelector('[data-master-vol]')!;
     this.sfxVolInput = this.root.querySelector('[data-sfx-vol]')!;
     this.hpRatioInput = this.root.querySelector('[data-hp-ratio]')!;
@@ -122,6 +131,9 @@ export class SettingsModal {
     });
     this.hintModeSelect.addEventListener('change', () => {
       this.settings.update({ hintMode: this.hintModeSelect.value as LevelHintMode });
+    });
+    this.enemyStyleSelect.addEventListener('change', () => {
+      this.settings.update({ enemyAppearance: this.enemyStyleSelect.value as EnemyAppearanceMode });
     });
     this.masterVolInput.addEventListener('input', () => {
       this.settings.update({ masterVolume: parseFloat(this.masterVolInput.value) });
@@ -159,6 +171,7 @@ export class SettingsModal {
     this.levelScaleInput.value = String(s.levelInfoScale);
     this.levelScaleVal.textContent = `${Math.round(s.levelInfoScale * 100)}%`;
     this.hintModeSelect.value = s.hintMode;
+    this.enemyStyleSelect.value = s.enemyAppearance;
     this.masterVolInput.value = String(s.masterVolume);
     this.masterVolVal.textContent = `${Math.round(s.masterVolume * 100)}%`;
     this.sfxVolInput.value = String(s.sfxVolume);

@@ -600,15 +600,25 @@ export class GameApp {
       this.player.resetForLevel(this.levels.getSpawnPosition());
       this.remotePlayers.setContext(this.inventory.roomId, this.getCurrentLevelKey());
       this.pushNetworkStateNow();
+      const isL1S4 = levelId === 'level-1' && level1Stage === 4;
       const enemyCount =
         def.isGoal ||
         def.isSafeLevel ||
         levelId === 'level-7' ||
         levelId === 'level-2' ||
-        levelId === 'test-room'
+        levelId === 'test-room' ||
+        (levelId === 'level-1' && level1Stage === 1)
           ? 0
-          : def.enemyCount;
-      this.enemies.spawnForLevel(this.levels, enemyCount, def.enemySpeed, def.enemyStyle);
+          : isL1S4
+            ? 6
+            : def.enemyCount;
+      this.enemies.spawnForLevel(
+        this.levels,
+        enemyCount,
+        def.enemySpeed,
+        isL1S4 ? 'smiler' : def.enemyStyle,
+        isL1S4,
+      );
       this.hud.setLevelInfo(def, 0, 1);
       this.playlist.startLevelMusic(levelId === 'test-room' ? 'level-37' : levelId);
     }
@@ -639,6 +649,8 @@ export class GameApp {
     this.pushNetworkStateNow();
 
     // Level 1 Stage 1（パスワード）と Level 2（暗闇を抜けるまで）は初期敵 0！
+    // Level 1 Stage 4（停電する2階建て駐車場）はスマイラーのみを多数出現させる！
+    const isL1S4 = levelId === 'level-1' && level1Stage === 4;
     const enemyCount =
       def.isGoal ||
       def.isSafeLevel ||
@@ -646,11 +658,11 @@ export class GameApp {
       levelId === 'level-2' ||
       (levelId === 'level-1' && level1Stage === 1)
         ? 0
-        : levelId === 'level-1'
-          ? level1Stage === 4
-            ? 2
-            : 1 + this.activeDifficulty.enemyCountBonus
-          : def.enemyCount + this.activeDifficulty.enemyCountBonus;
+        : isL1S4
+          ? 6 + this.activeDifficulty.enemyCountBonus
+          : levelId === 'level-1'
+            ? 1 + this.activeDifficulty.enemyCountBonus
+            : def.enemyCount + this.activeDifficulty.enemyCountBonus;
     const enemySpeed = def.enemySpeed * this.activeDifficulty.enemySpeedMultiplier;
     const enemyStyle =
       levelId === 'level-1'
@@ -658,7 +670,7 @@ export class GameApp {
           ? 'smiler'
           : 'skin_stealer'
         : def.enemyStyle;
-    this.enemies.spawnForLevel(this.levels, enemyCount, enemySpeed, enemyStyle);
+    this.enemies.spawnForLevel(this.levels, enemyCount, enemySpeed, enemyStyle, isL1S4);
 
     this.hud.setLevelInfo(def, this.currentStepIndex, this.activeDifficulty.route.length);
     this.hud.setLevel7Ui({
@@ -818,6 +830,7 @@ export class GameApp {
   private applyAudioSettings(): void {
     const s = this.settings.current;
     this.hud.setHintMode(s.hintMode);
+    this.enemies.setAppearanceMode(s.enemyAppearance);
     this.playlist.setAudioMix(s.masterVolume, s.headphoneRatio);
     this.audio.setVolume(s.masterVolume * s.sfxVolume * this.playlist.getGameAudioFactor());
   }
@@ -875,29 +888,54 @@ export class GameApp {
   }
 
   /**
-   * エレベーターに乗ってボタンを押す → 扉が閉まって 3 秒後に次のステージへ！
+   * エレベーターの中に入ってボタンを押す → 両開き扉が閉まって 3 秒後に次のステージ／レベルへ！
    */
   private handlePressElevatorButton(): void {
     if (this.levelTransitionLock) return;
-    if (this.levels.levelId !== 'level-1') return;
-    if (this.levels.level1Stage !== 1 && this.levels.level1Stage !== 3) return;
-    if (this.levels.exitLocked) return;
+    if (!this.levels.hasWalkInElevator() || this.levels.exitLocked) return;
 
     this.levelTransitionLock = true;
+    this.levels.closeElevatorDoors();
     this.audio.playUseItem();
-    this.hud.showToast('🛗 エレベーターの扉が閉まった…（3秒後に次のステージへ到着）', 3000);
+    this.hud.showToast('🛗 エレベーターの扉が閉まった…（3秒後に移動します）', 3000);
 
-    const nextStage = (this.levels.level1Stage + 1) as 2 | 4;
-    const narrative =
-      nextStage === 2
-        ? '🛗 エレベーターが動き出し、4つの鍵が眠る部屋エリアへ到着した…'
-        : '🛗 エレベーターが軋みながら止まり、停電する駐車場へ出た…';
-    const title =
-      nextStage === 2 ? 'Level 1 [2/4] — 鍵集め＆避難部屋' : 'Level 1 [4/4] — 停電する駐車場';
+    const isL1 = this.levels.levelId === 'level-1';
+    if (isL1 && (this.levels.level1Stage === 1 || this.levels.level1Stage === 3)) {
+      const nextStage = (this.levels.level1Stage + 1) as 2 | 4;
+      const narrative =
+        nextStage === 2
+          ? '🛗 エレベーターが動き出し、4つの鍵が眠る20×20駐車場へ到着した…'
+          : '🛗 エレベーターが軋みながら止まり、停電する2階建て駐車場へ出た…';
+      const title =
+        nextStage === 2
+          ? 'Level 1 [2/4] — 鍵集め＆窓付き安全地帯'
+          : 'Level 1 [4/4] — 停電する2階建て駐車場';
 
+      window.setTimeout(() => {
+        this.hud.playLevelTransition(narrative, title, () => {
+          this.loadCurrentRouteLevel(nextStage);
+        });
+        window.setTimeout(() => {
+          this.levelTransitionLock = false;
+        }, 1900);
+      }, 3000);
+      return;
+    }
+
+    // Level 3 / Level 4 などのエレベーターから次のレベルへ！
+    const fromId = this.levels.levelId ?? 'level-3';
+    const nextStep = this.currentStepIndex + 1;
+    const nextLevelId = this.activeDifficulty.route[nextStep];
     window.setTimeout(() => {
-      this.hud.playLevelTransition(narrative, title, () => {
-        this.loadCurrentRouteLevel(nextStage);
+      if (!nextLevelId) {
+        this.triggerVictory();
+        return;
+      }
+      const narrative = this.getTransitionNarrative(fromId, nextLevelId);
+      const nextLabel = nextLevelId.replace('level-', 'Level ');
+      this.hud.playLevelTransition(narrative, nextLabel, () => {
+        this.currentStepIndex = nextStep;
+        this.loadCurrentRouteLevel(1);
       });
       window.setTimeout(() => {
         this.levelTransitionLock = false;
@@ -1849,7 +1887,7 @@ export class GameApp {
     const nearCardboard = this.levels.getNearestUnopenedCardboardBox(this.player.position, 2.8);
 
     const isL1 = def.id === 'level-1';
-    const isL1ElevatorStage = isL1 && (this.levels.level1Stage === 1 || this.levels.level1Stage === 3);
+    const hasWalkInElev = this.levels.hasWalkInElevator();
 
     this.hud.setWorldInteractPrompts({
       nearBasket,
@@ -1858,7 +1896,7 @@ export class GameApp {
     });
 
     this.hud.setLevel1Prompts({
-      showElevatorBtn: nearExit && !this.levels.exitLocked && isL1ElevatorStage,
+      showElevatorBtn: nearExit && !this.levels.exitLocked && hasWalkInElev,
       showShelterDoorBtn: Boolean(nearShelter),
       shelterClosed: Boolean(nearShelter?.closed),
       showKeyholeBtn: nearExit && this.levels.exitLocked && isL1 && this.levels.level1Stage === 2,
@@ -1873,9 +1911,8 @@ export class GameApp {
         this.exitToMenuMidRun();
         return;
       }
-      // Level 1 Stage 1 & 3 require pressing the Elevator Button (3s close -> next stage)
-      // Level 1 Stage 4 uses the 4 random doors instead
-      if (isL1ElevatorStage || (isL1 && this.levels.level1Stage === 4)) {
+      // エレベーター階層は中に入ってボタンを押す操作で移動する / Stage 4 はランダム扉を使用
+      if (hasWalkInElev || (isL1 && this.levels.level1Stage === 4)) {
         // Handled by elevator button / random door button
       } else if (this.levels.exitLocked) {
         // Locked

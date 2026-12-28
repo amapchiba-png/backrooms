@@ -171,6 +171,10 @@ export class LevelManager {
   private exitPos = new THREE.Vector3(CELL_SIZE * 9, 1.6, CELL_SIZE * 9);
   private exitPortalMesh: THREE.Mesh | null = null;
   private exitLight: THREE.PointLight | null = null;
+  private elevatorDoorLeft: THREE.Mesh | null = null;
+  private elevatorDoorRight: THREE.Mesh | null = null;
+  private elevatorDoorsTargetOpen = true;
+  private elevatorShaftCell: { gx: number; gz: number } | null = null;
   private noclipWallCell: {
     gx: number;
     gz: number;
@@ -531,6 +535,7 @@ export class LevelManager {
 
   unlockExit(): void {
     this.exitLocked = false;
+    this.elevatorDoorsTargetOpen = true;
     if (this.exitPortalMesh) {
       const mat = this.exitPortalMesh.material as THREE.MeshStandardMaterial;
       mat.color.setHex(0x4ade80);
@@ -539,6 +544,14 @@ export class LevelManager {
     if (this.exitLight) {
       this.exitLight.color.setHex(0x4ade80);
     }
+  }
+
+  closeElevatorDoors(): void {
+    this.elevatorDoorsTargetOpen = false;
+  }
+
+  hasWalkInElevator(): boolean {
+    return this.elevatorDoorLeft !== null && this.elevatorDoorRight !== null;
   }
 
   load(levelId: LevelId, seedOffset = 0, level1Stage: 1 | 2 | 3 | 4 = 1): void {
@@ -703,15 +716,30 @@ export class LevelManager {
       };
     }
 
+    // エレベーター階層（Level 1 Stage 1 / Level 3 / Level 4）は壁の中にエレベーターのかご空間を予約して中に入れるようにする！
+    const willBuildElevator =
+      (levelId === 'level-1' && level1Stage === 1) ||
+      levelId === 'level-3' ||
+      levelId === 'level-4';
+    if (willBuildElevator && exitWallDir) {
+      this.elevatorShaftCell = {
+        gx: bestCell.gx + exitWallDir.dx,
+        gz: bestCell.gz + exitWallDir.dz,
+      };
+    }
+
     for (let gz = 0; gz < this.gridSize; gz++) {
       for (let gx = 0; gx < this.gridSize; gx++) {
         if (this.grid[gz][gx] === 1) {
           if (
-            this.noclipWallCell &&
-            gx === this.noclipWallCell.gx &&
-            gz === this.noclipWallCell.gz
+            (this.noclipWallCell &&
+              gx === this.noclipWallCell.gx &&
+              gz === this.noclipWallCell.gz) ||
+            (this.elevatorShaftCell &&
+              gx === this.elevatorShaftCell.gx &&
+              gz === this.elevatorShaftCell.gz)
           ) {
-            // ノークリップ先の隠し空間にするため、通常壁は生成しない
+            // ノークリップ先の隠し空間／中に入れるエレベーターかごにするため、通常壁は生成しない
             continue;
           }
           if (isOutdoorCity) {
@@ -786,21 +814,51 @@ export class LevelManager {
       const faceX = nc.fromGx * CELL_SIZE + nc.dx * (CELL_SIZE / 2);
       const faceZ = nc.fromGz * CELL_SIZE + nc.dz * (CELL_SIZE / 2);
 
-      // 1. 当たり判定のない「偽の壁」（通常の壁紙とほぼ同じだが、よく見るとわずかに歪み・光る）
+      // 1. 当たり判定のない「偽の壁」（通常の壁紙ベースに分かりやすい歪み発光・グリッチ枠＋床の裂け目ライン付き！）
       const fakeWallMat = new THREE.MeshStandardMaterial({
         map: wallTex,
-        color: 0xe9dc90,
-        emissive: 0x3f360c,
-        emissiveIntensity: 0.32,
-        roughness: 0.9,
+        color: 0xfef08a,
+        emissive: 0x84cc16,
+        emissiveIntensity: 0.48,
+        roughness: 0.85,
         side: THREE.DoubleSide,
       });
       const fakeWallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, 0.08);
-      this.disposables.push(fakeWallMat, fakeWallGeo);
+      const glitchBorderMat = new THREE.MeshBasicMaterial({
+        color: 0x4ade80,
+        transparent: true,
+        opacity: 0.85,
+      });
+      this.disposables.push(fakeWallMat, fakeWallGeo, glitchBorderMat);
+
+      const fakeGroup = new THREE.Group();
+      fakeGroup.position.set(faceX, 0, faceZ);
+      fakeGroup.rotation.y = nc.rotY;
+
       const fakeWall = new THREE.Mesh(fakeWallGeo, fakeWallMat);
-      fakeWall.position.set(faceX, WALL_HEIGHT / 2, faceZ);
-      fakeWall.rotation.y = nc.rotY;
-      this.root.add(fakeWall);
+      fakeWall.position.y = WALL_HEIGHT / 2;
+      // 遠目からでも気づける縦のグリッチ発光ライン＆床の歪みガイド
+      const edgeL = new THREE.Mesh(new THREE.BoxGeometry(0.1, WALL_HEIGHT, 0.14), glitchBorderMat);
+      edgeL.position.set(-1.35, WALL_HEIGHT / 2, 0.04);
+      const edgeR = new THREE.Mesh(new THREE.BoxGeometry(0.1, WALL_HEIGHT, 0.14), glitchBorderMat);
+      edgeR.position.set(1.35, WALL_HEIGHT / 2, 0.04);
+      const floorCrack = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.35), glitchBorderMat);
+      floorCrack.rotation.x = -Math.PI / 2;
+      floorCrack.position.set(0, 0.04, 0.45);
+      const ncSignTex = createWallNoteTexture('🌀 NOCLIP WALL（壁を突き抜ける）');
+      const ncSignMat = new THREE.MeshBasicMaterial({
+        map: ncSignTex,
+        transparent: true,
+        side: THREE.DoubleSide,
+      });
+      const ncSign = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.62), ncSignMat);
+      ncSign.position.set(0, 1.9, 0.08);
+      const corridorBeacon = new THREE.PointLight(0x4ade80, 2.8, 16);
+      corridorBeacon.position.set(0, 2.1, 1.1);
+      this.disposables.push(ncSignTex, ncSignMat);
+
+      fakeGroup.add(fakeWall, edgeL, edgeR, floorCrack, ncSign, corridorBeacon);
+      this.root.add(fakeGroup);
 
       // 2. 壁の奥（隠し部屋）の3方向を囲う暗い壁（マップ外へ落ちないようにする）
       const pocketWallMat = new THREE.MeshStandardMaterial({
@@ -851,11 +909,17 @@ export class LevelManager {
       exitGroup.rotation.y = nc.rotY;
       lightPos.set(pocketCx, 2.3, pocketCz);
     } else if (isElevatorExit) {
-      // 壁に完全に一体化した3D金属製エレベーター（隣接壁の面へ埋め込み配置！）
+      // 壁に一体化＆中に入って動かせる3D金属製エレベーターかご！
       const steelMat = new THREE.MeshStandardMaterial({
         color: 0x94a3b8,
-        metalness: 0.8,
-        roughness: 0.26,
+        metalness: 0.78,
+        roughness: 0.28,
+      });
+      const cabWallMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        metalness: 0.55,
+        roughness: 0.38,
+        side: THREE.DoubleSide,
       });
       const darkSteelMat = new THREE.MeshStandardMaterial({
         color: 0x1e293b,
@@ -872,27 +936,47 @@ export class LevelManager {
         emissive: doorColor,
         emissiveIntensity: 0.95,
       });
-      this.disposables.push(steelMat, darkSteelMat, frameMat, lampMat);
+      this.disposables.push(steelMat, cabWallMat, darkSteelMat, frameMat, lampMat);
 
-      // 壁の横幅いっぱいに馴染む外枠（壁と一体化）
-      const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(0.45, WALL_HEIGHT, 0.28), frameMat);
-      leftJamb.position.set(-1.18, WALL_HEIGHT / 2, 0.02);
-      const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(0.45, WALL_HEIGHT, 0.28), frameMat);
-      rightJamb.position.set(1.18, WALL_HEIGHT / 2, 0.02);
-      const topTransom = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.72, 0.28), frameMat);
+      // 壁と一体化する外枠（間口 1.92m）
+      const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(1.04, WALL_HEIGHT, 0.28), frameMat);
+      leftJamb.position.set(-1.48, WALL_HEIGHT / 2, 0.02);
+      const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(1.04, WALL_HEIGHT, 0.28), frameMat);
+      rightJamb.position.set(1.48, WALL_HEIGHT / 2, 0.02);
+      const topTransom = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.72, 0.28), frameMat);
       topTransom.position.set(0, WALL_HEIGHT - 0.36, 0.02);
-      // 扉の奥の暗い窪み
-      const recess = new THREE.Mesh(new THREE.BoxGeometry(1.94, 2.72, 0.12), darkSteelMat);
-      recess.position.set(0, 1.36, -0.06);
-      // 両開きステンレス扉（壁面にツライチ収まる）
-      const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.93, 2.66, 0.1), steelMat);
-      leftDoor.position.set(-0.48, 1.33, 0.04);
-      const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.93, 2.66, 0.1), steelMat);
-      rightDoor.position.set(0.48, 1.33, 0.04);
-      // 中央の合わせ目ライン
-      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.66, 0.12), darkSteelMat);
-      seam.position.set(0, 1.33, 0.06);
-      // 上部階数インジケーター＆右側呼び出しボタンパネル
+
+      // 中に入れるエレベーターかご内部（奥行き 2.8m・左右＆背面ステンレス壁＋室内照明）
+      const cabDepth = 2.8;
+      const cabBack = new THREE.Mesh(new THREE.BoxGeometry(2.8, WALL_HEIGHT, 0.16), cabWallMat);
+      cabBack.position.set(0, WALL_HEIGHT / 2, -cabDepth);
+      const cabLeft = new THREE.Mesh(new THREE.BoxGeometry(0.16, WALL_HEIGHT, cabDepth), cabWallMat);
+      cabLeft.position.set(-1.38, WALL_HEIGHT / 2, -cabDepth / 2);
+      const cabRight = new THREE.Mesh(new THREE.BoxGeometry(0.16, WALL_HEIGHT, cabDepth), cabWallMat);
+      cabRight.position.set(1.38, WALL_HEIGHT / 2, -cabDepth / 2);
+      const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, cabDepth), darkSteelMat);
+      cabFloor.position.set(0, 0.04, -cabDepth / 2);
+      const cabCeil = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, cabDepth), cabWallMat);
+      cabCeil.position.set(0, WALL_HEIGHT - 0.08, -cabDepth / 2);
+      const cabLight = new THREE.PointLight(0xe0f2fe, 2.8, 8);
+      cabLight.position.set(0, WALL_HEIGHT - 0.35, -cabDepth / 2);
+
+      // エレベーター内部の操作パネル
+      const insidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 0.34), darkSteelMat);
+      insidePanel.position.set(1.24, 1.35, -0.75);
+      const insideBtn = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.14), lampMat);
+      insideBtn.position.set(1.22, 1.42, -0.75);
+
+      // 開閉アニメーション対応の両開きステンレス扉（解錠時は開いており中に入れる！）
+      const startOpen = !this.exitLocked;
+      this.elevatorDoorsTargetOpen = startOpen;
+      const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.66, 0.1), steelMat);
+      leftDoor.position.set(startOpen ? -1.28 : -0.48, 1.33, 0.04);
+      const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.66, 0.1), steelMat);
+      rightDoor.position.set(startOpen ? 1.28 : 0.48, 1.33, 0.04);
+      this.elevatorDoorLeft = leftDoor;
+      this.elevatorDoorRight = rightDoor;
+
       const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.14), lampMat);
       indicator.position.set(0, WALL_HEIGHT - 0.38, 0.14);
       const btnBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.1), darkSteelMat);
@@ -904,10 +988,16 @@ export class LevelManager {
         leftJamb,
         rightJamb,
         topTransom,
-        recess,
+        cabBack,
+        cabLeft,
+        cabRight,
+        cabFloor,
+        cabCeil,
+        cabLight,
+        insidePanel,
+        insideBtn,
         leftDoor,
         rightDoor,
-        seam,
         indicator,
         btnBox,
         btnLamp,
@@ -919,11 +1009,11 @@ export class LevelManager {
         const faceZ = bestCell.gz * CELL_SIZE + exitWallDir.dz * (CELL_SIZE / 2);
         exitGroup.position.set(faceX, 0, faceZ);
         exitGroup.rotation.y = exitWallDir.rotY;
-        // 判定ポイント＆照明はエレベーター扉のすぐ目の前に置く
+        // エレベーターかごの中（解錠時）／扉の前（施錠時）で判定できるようにかご入口付近へ配置
         this.exitPos.set(
-          faceX - exitWallDir.dx * 1.15,
+          faceX + exitWallDir.dx * 0.65,
           1.5,
-          faceZ - exitWallDir.dz * 1.15,
+          faceZ + exitWallDir.dz * 0.65,
         );
         lightPos.set(faceX - exitWallDir.dx * 0.9, 2.5, faceZ - exitWallDir.dz * 0.9);
       } else {
@@ -2144,6 +2234,14 @@ export class LevelManager {
       const mat = this.exitPortalMesh.material as THREE.MeshStandardMaterial;
       mat.emissiveIntensity = 0.65 + Math.sin(elapsed * 2.6) * 0.2;
     }
+    // エレベーター両開き扉のスムーズ開閉アニメーション
+    if (this.elevatorDoorLeft && this.elevatorDoorRight) {
+      const targetLeftX = this.elevatorDoorsTargetOpen ? -1.28 : -0.48;
+      const targetRightX = this.elevatorDoorsTargetOpen ? 1.28 : 0.48;
+      const lerpT = Math.min(1, dt * 4.5);
+      this.elevatorDoorLeft.position.x += (targetLeftX - this.elevatorDoorLeft.position.x) * lerpT;
+      this.elevatorDoorRight.position.x += (targetRightX - this.elevatorDoorRight.position.x) * lerpT;
+    }
   }
 
   checkPickup(playerPos: THREE.Vector3, radius = 1.6): WorldPickup | null {
@@ -2207,11 +2305,15 @@ export class LevelManager {
     for (let gz = minGz; gz <= maxGz; gz++) {
       for (let gx = minGx; gx <= maxGx; gx++) {
         if (this.grid[gz]?.[gx] !== 1) continue;
-        // Level 0 ノークリップ壁セルは通り抜け可能（奥の隠し部屋にゴールがある）
+        // Level 0 ノークリップ壁セル＆解錠済みエレベーターかごセルは中に入れる！
         if (
-          this.noclipWallCell &&
-          gx === this.noclipWallCell.gx &&
-          gz === this.noclipWallCell.gz
+          (this.noclipWallCell &&
+            gx === this.noclipWallCell.gx &&
+            gz === this.noclipWallCell.gz) ||
+          (this.elevatorShaftCell &&
+            !this.exitLocked &&
+            gx === this.elevatorShaftCell.gx &&
+            gz === this.elevatorShaftCell.gz)
         ) {
           continue;
         }
@@ -2236,8 +2338,8 @@ export class LevelManager {
       }
     }
 
-    // ノークリップ先の隠し部屋の3辺からマップ外へ落ちないようにクランプ
-    if (this.noclipWallCell) {
+    // ノークリップ先の隠し部屋／エレベーターかごからマップ外へ落ちないようにクランプ
+    if (this.noclipWallCell || this.elevatorShaftCell) {
       const minBound = -half + radius;
       const maxBound = (this.gridSize - 1) * CELL_SIZE + half - radius;
       pos.x = Math.max(minBound, Math.min(maxBound, pos.x));
@@ -2299,12 +2401,18 @@ export class LevelManager {
       return spots.slice(0, count);
     }
     if (this.isLevel1MultiStoryParking) {
-      // Spread patrolling enemies across 1F parking lanes
+      // Spread patrolling enemies (including Stage 4 Smiler swarm) across 1F & 2F / B3F..B1F parking lanes
       const spots: Array<{ gx: number; gz: number }> = [
-        { gx: -4, gz: 2 },
+        { gx: -3, gz: 2 },
         { gx: 2, gz: 4 },
-        { gx: -3, gz: -2 },
+        { gx: -3, gz: -3 },
+        { gx: 2, gz: -4 },
         { gx: 0, gz: 5 },
+        { gx: -2, gz: 0 },
+        { gx: 3, gz: 1 },
+        { gx: -1, gz: -5 },
+        { gx: 1, gz: 3 },
+        { gx: -4, gz: 4 },
       ];
       return spots.slice(0, count);
     }
@@ -3105,8 +3213,14 @@ export class LevelManager {
     this.spawnPos.set(0, 1.6, -24);
 
     if (!isBlackoutStage) {
-      // ステージ3（地下3階建て暗闇駐車場）：最上階 B1F の北壁に壁一体型エレベーターを配置！
+      // ステージ3（地下3階建て暗闇駐車場）：最上階 B1F の北壁に中に入れる壁一体型エレベーターを配置！
       const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.26 });
+      const cabWallMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        metalness: 0.55,
+        roughness: 0.38,
+        side: THREE.DoubleSide,
+      });
       const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.4 });
       const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.38 });
       const lampMat = new THREE.MeshStandardMaterial({
@@ -3114,7 +3228,7 @@ export class LevelManager {
         emissive: 0x4ade80,
         emissiveIntensity: 0.95,
       });
-      this.disposables.push(steelMat, darkSteelMat, frameMat, lampMat);
+      this.disposables.push(steelMat, cabWallMat, darkSteelMat, frameMat, lampMat);
 
       const elevGroup = new THREE.Group();
       const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(0.45, FLOOR_H, 0.28), frameMat);
@@ -3123,17 +3237,52 @@ export class LevelManager {
       rightJamb.position.set(1.18, FLOOR_H / 2, 0.02);
       const topTransom = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.9, 0.28), frameMat);
       topTransom.position.set(0, FLOOR_H - 0.45, 0.02);
+
+      // 中に入れるかご内部（壁の奥方向 -Z に 2.6m 広がる）
+      const cabD = 2.6;
+      const cabBack = new THREE.Mesh(new THREE.BoxGeometry(2.6, FLOOR_H, 0.16), cabWallMat);
+      cabBack.position.set(0, FLOOR_H / 2, -cabD);
+      const cabLeft = new THREE.Mesh(new THREE.BoxGeometry(0.16, FLOOR_H, cabD), cabWallMat);
+      cabLeft.position.set(-1.28, FLOOR_H / 2, -cabD / 2);
+      const cabRight = new THREE.Mesh(new THREE.BoxGeometry(0.16, FLOOR_H, cabD), cabWallMat);
+      cabRight.position.set(1.28, FLOOR_H / 2, -cabD / 2);
+      const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.1, cabD), darkSteelMat);
+      cabFloor.position.set(0, 0.05, -cabD / 2);
+      const cabCeil = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, cabD), cabWallMat);
+      cabCeil.position.set(0, FLOOR_H - 0.08, -cabD / 2);
+      const cabLight = new THREE.PointLight(0xe0f2fe, 2.8, 8);
+      cabLight.position.set(0, FLOOR_H - 0.35, -cabD / 2);
+
+      this.elevatorDoorsTargetOpen = true;
       const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.93, 2.75, 0.1), steelMat);
-      leftDoor.position.set(-0.48, 1.38, 0.04);
+      leftDoor.position.set(-1.28, 1.38, 0.04);
       const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.93, 2.75, 0.1), steelMat);
-      rightDoor.position.set(0.48, 1.38, 0.04);
+      rightDoor.position.set(1.28, 1.38, 0.04);
+      this.elevatorDoorLeft = leftDoor;
+      this.elevatorDoorRight = rightDoor;
+
       const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.14), lampMat);
       indicator.position.set(0, FLOOR_H - 0.45, 0.14);
       const btnBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.1), darkSteelMat);
       btnBox.position.set(1.18, 1.36, 0.16);
       const btnLamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), lampMat);
       btnLamp.position.set(1.18, 1.4, 0.18);
-      elevGroup.add(leftJamb, rightJamb, topTransom, leftDoor, rightDoor, indicator, btnBox, btnLamp);
+      elevGroup.add(
+        leftJamb,
+        rightJamb,
+        topTransom,
+        cabBack,
+        cabLeft,
+        cabRight,
+        cabFloor,
+        cabCeil,
+        cabLight,
+        leftDoor,
+        rightDoor,
+        indicator,
+        btnBox,
+        btnLamp,
+      );
       elevGroup.position.set(0, TOP_Y, 29.75);
       elevGroup.rotation.y = Math.PI;
       this.root.add(elevGroup);
@@ -3143,7 +3292,8 @@ export class LevelManager {
       exitLight.position.set(0, TOP_Y + 2.6, 28.4);
       this.root.add(exitLight);
       this.exitLight = exitLight;
-      this.exitPos.set(0, TOP_Y + 1.6, 28.4);
+      // エレベーターかごの中（Z=30.8）に出口操作ポイントを配置
+      this.exitPos.set(0, TOP_Y + 1.6, 30.8);
     } else {
       // ステージ4（停電する2階建て駐車場）：
       // 壁に「ト」の字型のへこみ安全地帯を6か所（1Fに3つ、2Fに3つ）配置！各安全地帯に2つの扉＆ランダムアイテム入り段ボール箱あり！
@@ -3271,9 +3421,17 @@ export class LevelManager {
     const isPlayer = pos.y >= 1.0;
     const eyeOffset = isPlayer ? 1.6 : 0;
 
-    // 外周壁クランプ（-29.3 .. +29.3）
+    // 外周壁クランプ（最上階エレベーターかご X∈[-1.0,1.0], Z∈[29,32.0] は中に入れる！）
+    const inTopElevCab =
+      this.multiStoryFloorCount === 3 &&
+      pos.y - eyeOffset >= FLOOR_STEP * 1.8 &&
+      Math.abs(pos.x) <= 1.05 &&
+      pos.z >= 28.8;
     pos.x = Math.max(-29.3 + radius, Math.min(29.3 - radius, pos.x));
-    pos.z = Math.max(-29.3 + radius, Math.min(29.3 - radius, pos.z));
+    pos.z = Math.max(
+      -29.3 + radius,
+      Math.min(inTopElevCab ? 32.0 - radius : 29.3 - radius, pos.z),
+    );
 
     const floorY = pos.y - eyeOffset;
     const curFloor = Math.max(
@@ -3919,6 +4077,10 @@ export class LevelManager {
     this.mountedNotes = [];
     this.exitPortalMesh = null;
     this.exitLight = null;
+    this.elevatorDoorLeft = null;
+    this.elevatorDoorRight = null;
+    this.elevatorDoorsTargetOpen = true;
+    this.elevatorShaftCell = null;
     this.noclipWallCell = null;
 
     for (const d of this.disposables) {
