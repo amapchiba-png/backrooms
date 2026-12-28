@@ -38,6 +38,7 @@ export interface GameHudCallbacks {
   onMoveVector: (x: number, y: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onSprintChange: (sprinting: boolean) => void;
+  onSpectateStep: (dir: -1 | 1) => void;
 }
 
 export class GameHud {
@@ -88,6 +89,8 @@ export class GameHud {
   private readonly transitionTitleEl: HTMLDivElement;
   private readonly transitionNarrativeEl: HTMLDivElement;
   private readonly resultOverlayEl: HTMLDivElement;
+  private readonly spectatorBarEl: HTMLDivElement;
+  private readonly spectatorNameEl: HTMLSpanElement;
 
   private hintMode: LevelHintMode = 'full';
   private lastLevelDef: LevelDefinition | null = null;
@@ -218,6 +221,12 @@ export class GameHud {
       </div>
 
       <div class="result-overlay hidden" data-result-overlay></div>
+      <div class="spectator-bar hidden" data-spectator-bar style="position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:10px;padding:10px 16px;background:rgba(15,23,42,0.92);border:2px solid #38bdf8;border-radius:14px;color:#f8fafc;box-shadow:0 8px 28px rgba(0,0,0,0.65);pointer-events:auto;">
+        <span>👁️ パーティー観戦中: <strong data-spectator-name>-</strong> の視点</span>
+        <button type="button" class="btn btn-small btn-secondary" data-action="spec-prev">◀ 前の人</button>
+        <button type="button" class="btn btn-small btn-secondary" data-action="spec-next">次の人 ▶</button>
+        <button type="button" class="btn btn-small btn-danger" data-action="spec-exit">🚪 メニューへ</button>
+      </div>
       <div class="level-transition-overlay hidden" data-level-transition>
         <div class="lt-narrative" data-lt-narrative></div>
         <div class="lt-title" data-lt-title></div>
@@ -277,6 +286,8 @@ export class GameHud {
     this.transitionTitleEl = this.root.querySelector('[data-lt-title]')!;
     this.transitionNarrativeEl = this.root.querySelector('[data-lt-narrative]')!;
     this.resultOverlayEl = this.root.querySelector('[data-result-overlay]')!;
+    this.spectatorBarEl = this.root.querySelector('[data-spectator-bar]')!;
+    this.spectatorNameEl = this.root.querySelector('[data-spectator-name]')!;
     this.joyBaseEl = this.root.querySelector('[data-joy-base]')!;
     this.joyKnobEl = this.root.querySelector('[data-joy-knob]')!;
 
@@ -302,6 +313,15 @@ export class GameHud {
       this.callbacks.onOpenSettings();
     });
     this.root.querySelector('[data-action="exit"]')?.addEventListener('click', () => {
+      this.callbacks.onExitToMenu();
+    });
+    this.root.querySelector('[data-action="spec-prev"]')?.addEventListener('click', () => {
+      this.callbacks.onSpectateStep(-1);
+    });
+    this.root.querySelector('[data-action="spec-next"]')?.addEventListener('click', () => {
+      this.callbacks.onSpectateStep(1);
+    });
+    this.root.querySelector('[data-action="spec-exit"]')?.addEventListener('click', () => {
       this.callbacks.onExitToMenu();
     });
     this.worldBasketBtn.addEventListener('click', () => {
@@ -761,6 +781,7 @@ export class GameHud {
     subtitle: string;
     onReturnToMenu: () => void;
   }): void {
+    this.setSpectatorUi(false);
     this.resultOverlayEl.classList.remove('hidden');
     this.resultOverlayEl.innerHTML = `
       <div class="result-card ${opts.victory ? 'victory' : 'gameover'}">
@@ -773,6 +794,13 @@ export class GameHud {
       this.resultOverlayEl.classList.add('hidden');
       opts.onReturnToMenu();
     });
+  }
+
+  setSpectatorUi(active: boolean, targetName = ''): void {
+    this.spectatorBarEl.classList.toggle('hidden', !active);
+    if (active) {
+      this.spectatorNameEl.textContent = targetName || '仲間';
+    }
   }
 
   private setupTouchJoystick(): void {

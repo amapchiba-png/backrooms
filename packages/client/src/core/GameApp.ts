@@ -115,6 +115,8 @@ export class GameApp {
   private lastBlackoutState = false;
   private shelterCalmTimer = 0;
   private otterFetchTimer = 0;
+  private isSpectating = false;
+  private spectateTargetId: string | null = null;
 
   private readonly mainMenu: MainMenu;
   private readonly hud: GameHud;
@@ -236,6 +238,7 @@ export class GameApp {
       onMoveVector: (x, y) => this.player.setTouchMove(x, y),
       onLookDelta: (dx, dy) => this.player.addLookDelta(dx, dy),
       onSprintChange: (sprinting) => this.player.setTouchSprint(sprinting),
+      onSpectateStep: (dir) => this.cycleSpectateTarget(dir),
     });
 
     this.bagModal = new BagModal(this.inventory, {
@@ -820,6 +823,9 @@ export class GameApp {
   }
 
   private exitToMenuMidRun(): void {
+    this.isSpectating = false;
+    this.spectateTargetId = null;
+    this.hud.setSpectatorUi(false);
     this.playlist.stopLevelMusic();
     this.inventory.setBasketDropped(false);
     this.inventory.save();
@@ -1435,7 +1441,7 @@ export class GameApp {
     narrative: string;
     title: string;
   }): void {
-    if (this.mode !== 'playing' || this.levelTransitionLock) return;
+    if ((this.mode !== 'playing' && !this.isSpectating) || this.levelTransitionLock) return;
 
     const isElevatorSync = msg.partyName === `__ELEVATOR__:${this.getCurrentLevelKey()}`;
     const isEasyToHard =
@@ -1444,6 +1450,14 @@ export class GameApp {
     const isPartyMatch = Boolean(myParty) && isEasyToHard && myParty === msg.partyName;
 
     if (!isElevatorSync && !isPartyMatch) return;
+
+    if (this.isSpectating) {
+      this.isSpectating = false;
+      this.spectateTargetId = null;
+      this.hud.setSpectatorUi(false);
+      this.mode = 'playing';
+      this.player.setActive(true);
+    }
 
     this.levelTransitionLock = true;
     if (isElevatorSync) {
@@ -2267,6 +2281,40 @@ export class GameApp {
       return;
     }
 
+    if (this.isSpectating) {
+      this.audio.setStaticNoiseLevel(0);
+      this.remotePlayers.update(
+        dt,
+        this.inventory.playerName,
+        this.player.position,
+        this.player.yaw,
+      );
+      const peers = this.getSpectatablePeers();
+      if (peers.length === 0) {
+        this.isSpectating = false;
+        this.spectateTargetId = null;
+        this.hud.setSpectatorUi(false);
+        this.hud.showResultScreen({
+          victory: false,
+          title: 'ENTITY CAUGHT YOU...',
+          subtitle: '観戦できるパーティーメンバーがいなくなりました。アイテムは次回に持ち越されます。',
+          onReturnToMenu: () => this.exitToMenuMidRun(),
+        });
+        return;
+      }
+      const target = peers.find((p) => p.id === this.spectateTargetId) ?? peers[0];
+      this.spectateTargetId = target.id;
+      this.hud.setSpectatorUi(true, target.name);
+      this.camera.position.lerp(
+        new THREE.Vector3(target.position.x, target.position.y + 0.08, target.position.z),
+        Math.min(1, dt * 12),
+      );
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.y = target.rotationY;
+      this.camera.rotation.x = 0;
+      return;
+    }
+
     if (this.mode !== 'playing') return;
 
     const def = this.levels.definition;
@@ -2695,11 +2743,50 @@ export class GameApp {
     return '🚪 扉の向こうへ進み、新たな階層へ移動した…';
   }
 
+  private getSpectatablePeers(): PlayerState[] {
+    const myKey = this.levels.levelId
+      ? this.levels.levelId === 'level-1'
+        ? `level-1:${this.levels.level1Stage}`
+        : this.levels.levelId
+      : 'level-0';
+    const sameLevel = this.lastServerPlayers.filter(
+      (p) => p.id !== this.myServerPlayerId && (p.levelKey ?? 'menu') === myKey,
+    );
+    if (sameLevel.length > 0) return sameLevel;
+    return this.lastServerPlayers.filter(
+      (p) => p.id !== this.myServerPlayerId && (p.levelKey ?? 'menu') !== 'menu',
+    );
+  }
+
+  private cycleSpectateTarget(dir: -1 | 1): void {
+    const peers = this.getSpectatablePeers();
+    if (peers.length === 0) return;
+    const idx = peers.findIndex((p) => p.id === this.spectateTargetId);
+    const nextIdx = idx === -1 ? 0 : (idx + dir + peers.length) % peers.length;
+    this.spectateTargetId = peers[nextIdx].id;
+    this.hud.setSpectatorUi(true, peers[nextIdx].name);
+  }
+
   private triggerGameOver(): void {
     this.mode = 'ended';
     this.player.setActive(false);
     this.inventory.setBasketDropped(false);
     this.inventory.save();
+
+    // パーティー参加中で他の仲間がプレイ中なら、自動で仲間の視点（観戦モード）に切り替え！
+    const inParty = Boolean(this.inventory.partyName.trim());
+    const peers = inParty ? this.getSpectatablePeers() : [];
+    if (inParty && peers.length > 0) {
+      this.isSpectating = true;
+      this.spectateTargetId = peers[0].id;
+      this.hud.setSpectatorUi(true, peers[0].name);
+      this.hud.showToast(
+        `💀 やられてしまった！パーティーの仲間（${peers[0].name}）の視点を観戦中（◀▶で切替可）`,
+        4500,
+      );
+      return;
+    }
+
     this.hud.showResultScreen({
       victory: false,
       title: 'ENTITY CAUGHT YOU...',

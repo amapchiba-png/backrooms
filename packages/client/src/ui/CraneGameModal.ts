@@ -24,6 +24,7 @@ const CRANE_PRIZE_POOL: ItemTypeId[] = [
   'lion_plush',
   'crocodile_plush',
   'bird_plush',
+  'otter_plush',
   'sewing_kit',
   'cloth',
   'needle',
@@ -31,10 +32,17 @@ const CRANE_PRIZE_POOL: ItemTypeId[] = [
   'group_transceiver',
   'pen',
   'eraser',
+  'pencil_case',
   'paper',
   'small_bag',
+  'large_bag',
+  'light_case',
+  'mini_container',
+  'mini_container_3',
   'almond_water',
   'battery',
+  'juice_small',
+  'juice_medium',
   'juice',
   'energy_bar',
 ];
@@ -84,7 +92,7 @@ export class CraneGameModal {
 
         <div class="crane-top-info">
           <span>所持コイン: <strong data-credits>0</strong> 枚</span>
-          <button class="btn btn-small btn-secondary" data-action="reset">景品補充</button>
+          <button class="btn btn-small btn-accent" data-action="reset">🪙 2 景品補充</button>
         </div>
 
         <div class="crane-stage-wrap">
@@ -108,8 +116,14 @@ export class CraneGameModal {
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
     this.root.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
+      if (this.inventory.craneCredits < 2) {
+        this.statusEl.textContent = '⚠ 景品補充にはコインが2枚必要です！';
+        return;
+      }
+      this.inventory.addCraneCredits(-2);
       this.spawnPrizes();
-      this.statusEl.textContent = '景品を補充しました！';
+      this.updateCreditsUi();
+      this.statusEl.textContent = '🪙 2コイン消費して景品を補充しました！';
     });
 
     const leftBtn = this.root.querySelector('[data-move="left"]')!;
