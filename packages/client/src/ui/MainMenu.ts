@@ -4,6 +4,7 @@ import {
   type DifficultyId,
 } from '@backrooms/shared';
 import type { InventoryManager } from '../inventory/InventoryManager';
+import { fetchLatestUpdateInfo, type UpdateChangelog } from './UpdateNotesModal';
 
 export interface MainMenuCallbacks {
   onStartGame: (difficulty: DifficultyId) => void;
@@ -14,6 +15,7 @@ export interface MainMenuCallbacks {
   onOpenMaps: () => void;
   onOpenAdminWarp: () => void;
   onOpenSettings: () => void;
+  onShowUpdateModal: (hasUpdate: boolean, changelog: UpdateChangelog | null) => void;
   onProfileChange: (playerName: string, roomId: string, serverUrl: string) => void;
 }
 
@@ -173,35 +175,17 @@ export class MainMenu {
     if (manual) {
       this.updateBtn.textContent = '🔄 更新確認中...';
     }
-    try {
-      const currentScript =
-        document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src') ??
-        '';
-      const res = await fetch(`./index.html?t=${Date.now()}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error('fetch failed');
-      const html = await res.text();
-      const match = html.match(/src="([^"]+\.js)"/);
-      const latestScript = match?.[1] ?? '';
-
-      if (currentScript && latestScript && currentScript !== latestScript) {
-        this.updateAvailable = true;
-        this.updateBtn.textContent = '✨ 新しい更新あり！クリックでロード';
-        this.updateBtn.classList.remove('btn-secondary');
-        this.updateBtn.classList.add('btn-primary');
-        if (manual) {
-          window.location.reload();
-        }
-      } else if (manual) {
-        this.updateBtn.textContent = '✅ 最新版です（再読込）';
-        window.setTimeout(() => {
-          if (!this.updateAvailable) this.updateBtn.textContent = '🔄 更新確認';
-        }, 2500);
-      }
-    } catch {
-      if (manual) {
-        this.updateBtn.textContent = '🔄 再読込して更新';
-        this.updateAvailable = true;
-      }
+    const { hasUpdate, changelog } = await fetchLatestUpdateInfo();
+    if (hasUpdate) {
+      this.updateAvailable = true;
+      this.updateBtn.textContent = '✨ 新しい更新あり！内容を見る';
+      this.updateBtn.classList.remove('btn-secondary');
+      this.updateBtn.classList.add('btn-primary');
+    } else if (manual) {
+      this.updateBtn.textContent = '🔄 更新確認';
+    }
+    if (manual) {
+      this.callbacks.onShowUpdateModal(hasUpdate, changelog);
     }
   }
 

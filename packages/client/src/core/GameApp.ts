@@ -42,6 +42,7 @@ import { MapViewerModal } from '../ui/MapViewerModal';
 import { SettingsModal } from '../ui/SettingsModal';
 import { SewingModal } from '../ui/SewingModal';
 import { ShopModal } from '../ui/ShopModal';
+import { fetchLatestUpdateInfo, UpdateNotesModal } from '../ui/UpdateNotesModal';
 import { LevelManager } from '../world/LevelManager';
 import { SettingsManager } from './SettingsManager';
 import { Time } from './Time';
@@ -147,6 +148,7 @@ export class GameApp {
   private readonly birdMessageModal: BirdMessageModal;
   private readonly keypadModal: KeypadModal;
   private readonly worldBasketModal: WorldBasketModal;
+  private readonly updateNotesModal: UpdateNotesModal;
   private readonly birdMailChannel: BroadcastChannel | null;
   private isTestRoomMode = false;
 
@@ -187,6 +189,19 @@ export class GameApp {
       onOpenMaps: () => this.openMaps(),
       onOpenAdminWarp: () => this.adminWarpModal.open(),
       onOpenSettings: () => this.openSettings(),
+      onShowUpdateModal: (hasUpdate, changelog) => {
+        this.updateNotesModal.open({
+          hasUpdate,
+          changelog,
+          onApplyReload: () => {
+            this.inventory.save();
+            window.location.reload();
+          },
+          onClose: () => {
+            // Back to main menu
+          },
+        });
+      },
       onProfileChange: (playerName, roomId, serverUrl) => {
         this.remotePlayers.setContext(roomId, this.levels.levelId ?? 'level-0');
         if (serverUrl && (serverUrl.startsWith('ws://') || serverUrl.startsWith('wss://'))) {
@@ -485,6 +500,8 @@ export class GameApp {
       },
     });
 
+    this.updateNotesModal = new UpdateNotesModal();
+
     this.container.appendChild(this.hud.root);
     this.container.appendChild(this.mainMenu.root);
     this.container.appendChild(this.bagModal.root);
@@ -507,6 +524,7 @@ export class GameApp {
     this.container.appendChild(this.birdMessageModal.root);
     this.container.appendChild(this.keypadModal.root);
     this.container.appendChild(this.worldBasketModal.root);
+    this.container.appendChild(this.updateNotesModal.root);
 
     this.birdMailChannel =
       typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('backrooms_bird_mail') : null;
@@ -1038,7 +1056,7 @@ export class GameApp {
    * ・それ以外の更新ではそのままの座標・ステータスで再開する
    */
   private async handleInGameUpdateCheck(): Promise<void> {
-    this.hud.showToast('🔄 更新を確認しています...', 1800);
+    this.hud.showToast('🔄 更新内容を確認しています...', 1800);
     const saveResumeState = () => {
       try {
         const lvlId = this.levels.levelId ?? 'level-0';
@@ -1065,27 +1083,23 @@ export class GameApp {
       }
     };
 
-    try {
-      const currentScript =
-        document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src') ??
-        '';
-      const res = await fetch(`./index.html?t=${Date.now()}`, { cache: 'no-store' });
-      if (!res.ok) throw new Error('fetch failed');
-      const html = await res.text();
-      const match = html.match(/src="([^"]+\.js)"/);
-      const latestScript = match?.[1] ?? '';
-
-      if (currentScript && latestScript && currentScript !== latestScript) {
-        this.hud.showToast('✨ 新しい更新を検出！最新版をロードします...', 1600);
-        saveResumeState();
-        window.setTimeout(() => window.location.reload(), 300);
-      } else {
-        this.hud.showToast('✅ 現在最新版です！', 2200);
-      }
-    } catch {
-      saveResumeState();
-      window.location.reload();
+    const { hasUpdate, changelog } = await fetchLatestUpdateInfo();
+    if (this.mode === 'playing') {
+      this.player.setActive(false);
     }
+    this.updateNotesModal.open({
+      hasUpdate,
+      changelog,
+      onApplyReload: () => {
+        saveResumeState();
+        window.location.reload();
+      },
+      onClose: () => {
+        if (this.mode === 'playing') {
+          this.player.setActive(true);
+        }
+      },
+    });
   }
 
   private tryResumeAfterInGameUpdate(): void {
