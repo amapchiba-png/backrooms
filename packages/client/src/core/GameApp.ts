@@ -917,13 +917,22 @@ export class GameApp {
       this.enemies.spawnFriendlyEntities(this.levels, [{ style: 'blanche', count: 1, speed: 1.3 }]);
     } else if (levelId === 'level-11') {
       this.enemies.spawnFriendlyEntities(this.levels, [
-        { style: 'faceling', count: 3, speed: 1.5 },
+        { style: 'faceling', count: 2, speed: 1.5 },
+        { style: 'partypooper', count: 2, speed: 1.6 },
         { style: 'jerry', count: 1, speed: 2.3 },
       ]);
     } else if (levelId === 'level-4') {
-      this.enemies.spawnFriendlyEntities(this.levels, [{ style: 'faceling', count: 2, speed: 1.4 }]);
+      this.enemies.spawnFriendlyEntities(this.levels, [
+        { style: 'faceling', count: 2, speed: 1.4 },
+        { style: 'partypooper', count: 1, speed: 1.5 },
+      ]);
     } else if (levelId === 'level-37') {
       this.enemies.spawnFriendlyEntities(this.levels, [{ style: 'jerry', count: 1, speed: 2.2 }]);
+    } else if (levelId === 'level-40' || levelId === 'level-399' || levelId === 'level-3999') {
+      this.enemies.spawnFriendlyEntities(this.levels, [
+        { style: 'partypooper', count: 1, speed: 1.55 },
+        { style: 'game_master', count: 1, speed: 1.35 },
+      ]);
     }
 
     this.hud.setLevelInfo(def, this.currentStepIndex, this.activeDifficulty.route.length);
@@ -2762,7 +2771,11 @@ export class GameApp {
               ? '📚 ブランチが穏やかに微笑んでいる…（正気度回復中）'
               : nearFriendlyArchetype === 'jerry'
                 ? '🦜 青い鳥ジェリーが楽しそうに羽ばたいている！（正気度回復中）'
-                : '👤 友好なフェイスリングが静かにすれ違った（正気度回復中）';
+                : nearFriendlyArchetype === 'partypooper'
+                  ? '😢 パーティープーパー「パーティーゴアーには気をつけて… =(」（正気度回復中）'
+                  : nearFriendlyArchetype === 'game_master'
+                    ? '🎩 ゲームマスターが静かに見守っている…（正気度回復中）'
+                    : '👤 友好なフェイスリングが静かにすれ違った（正気度回復中）';
         this.hud.showToast(msg, 3200);
       }
     }

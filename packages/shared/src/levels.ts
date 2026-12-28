@@ -27,7 +27,11 @@ export type EnemyArchetype =
   | 'wretch'
   | 'kitty'
   | 'blanche'
-  | 'jerry';
+  | 'jerry'
+  | 'partypooper'
+  | 'duller'
+  | 'window_entity'
+  | 'game_master';
 
 export interface LevelDefinition {
   id: LevelId;

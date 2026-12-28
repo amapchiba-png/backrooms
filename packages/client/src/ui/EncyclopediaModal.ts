@@ -181,6 +181,54 @@ const ENTITY_ENTRIES: EntityLoreEntry[] = [
       '可愛がってあげるととても友好的！そばで羽ばたく姿を見ると正気度が回復する。',
   },
   {
+    id: 'partypooper',
+    name: 'パーティープーパー（Entity 68）',
+    enName: 'Partypooper',
+    emoji: '😢',
+    danger: '友好',
+    levels: 'Level 4 / Level 11 / Level 399 / Level 3999',
+    description:
+      '青いパーカーに悲しい顔「=(」の仮面をつけた、パーティーゴアーの宿敵にして非常に友好的なエンティティ。迷い込んだ旅人を助け、危険を知らせてくれる。',
+    countermeasure:
+      '完全に味方の存在！近づくと正気度が回復し、パーティーゴアーへの注意を教えてくれる。',
+  },
+  {
+    id: 'game_master',
+    name: 'ゲームマスター（Entity 99）',
+    enName: 'The Game Master',
+    emoji: '🎩',
+    danger: '友好',
+    levels: 'Level 40 / Level 399 / Level 3999（ゲームホール）',
+    description:
+      '紫のローブと黄金の仮面を纏う遊戯ホールの主。ルールを守る旅人に対しては友好的で、アーケードやゲーム空間を静かに見守っている。',
+    countermeasure:
+      '安全なアーケード階層では襲ってこない。そばにいると不思議な高揚感で正気度が回復する。',
+  },
+  {
+    id: 'duller',
+    name: 'ダルラー（Entity 14）',
+    enName: 'Duller',
+    emoji: '👁️',
+    danger: '高',
+    levels: 'Level 2 / Level 19 / Level 500',
+    description:
+      '目鼻のない滑らかな灰色の肌と異常に長い手足を持つ人型エンティティ。壁や物陰から音もなくすり抜けて現れ、獲物を静かに追い詰める。',
+    countermeasure:
+      '足音が聞こえにくいので周囲をこまめに確認しよう。見つけたらジュースやライオンぬいで距離を取ろう。',
+  },
+  {
+    id: 'window_entity',
+    name: 'ウィンドウ（Entity 2）',
+    enName: 'Window',
+    emoji: '🪟',
+    danger: '中',
+    levels: 'Level 188（中庭）/ Level 19',
+    description:
+      '一見普通の窓のように見えるが、奥に潜む影が光る目で獲物を誘い込み、近づいた者を窓の奥へ引きずり込もうとする罠型エンティティ。',
+    countermeasure:
+      '怪しく光る窓枠には近づきすぎないこと！距離を取って通り過ぎよう。',
+  },
+  {
     id: 'shadow',
     name: 'シャドウ',
     enName: 'Shadow Entity',

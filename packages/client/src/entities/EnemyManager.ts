@@ -46,6 +46,8 @@ const ALL_ARCHETYPES: EnemyArchetype[] = [
   'deathmoth',
   'clump',
   'wretch',
+  'duller',
+  'window_entity',
 ];
 
 export class EnemyManager {
@@ -711,6 +713,228 @@ export class EnemyManager {
 
     const eyeGeo = new THREE.SphereGeometry(0.06, 8, 8);
     this.disposables.push(eyeGeo);
+
+    if (style === 'partypooper') {
+      // Entity 68: Partypooper（パーティープーパー）— 青いパーカーと悲しい「=(」仮面をつけた友好的な存在
+      const hoodieMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.72 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+      const maskMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 });
+      const blueGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const torsoGeo = new THREE.BoxGeometry(0.56, 0.92, 0.32);
+      const hoodGeo = new THREE.SphereGeometry(0.28, 14, 14);
+      const limbGeo = new THREE.CylinderGeometry(0.085, 0.072, 0.78, 8);
+      const legGeo = new THREE.CylinderGeometry(0.1, 0.085, 0.86, 8);
+      const frownGeo = new THREE.TorusGeometry(0.1, 0.022, 6, 12, Math.PI);
+      this.disposables.push(
+        hoodieMat,
+        pantsMat,
+        maskMat,
+        blueGlowMat,
+        torsoGeo,
+        hoodGeo,
+        limbGeo,
+        legGeo,
+        frownGeo,
+      );
+
+      const torso = new THREE.Mesh(torsoGeo, hoodieMat);
+      torso.position.y = 1.28;
+      group.add(torso);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.94, 0);
+      const hood = new THREE.Mesh(hoodGeo, hoodieMat);
+      const mask = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 12), maskMat);
+      mask.position.set(0, -0.01, 0.08);
+      const lEye = new THREE.Mesh(eyeGeo, blueGlowMat);
+      lEye.scale.setScalar(0.8);
+      lEye.position.set(-0.08, 0.05, 0.28);
+      const rEye = new THREE.Mesh(eyeGeo, blueGlowMat);
+      rEye.scale.setScalar(0.8);
+      rEye.position.set(0.08, 0.05, 0.28);
+      const frown = new THREE.Mesh(frownGeo, blueGlowMat);
+      frown.position.set(0, -0.1, 0.28);
+      headGroup.add(hood, mask, lEye, rEye, frown);
+      group.add(headGroup);
+
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.36, 1.62, 0);
+      const la = new THREE.Mesh(limbGeo, hoodieMat);
+      la.position.y = -0.36;
+      leftArm.add(la);
+      const rightArm = new THREE.Group();
+      rightArm.position.set(0.36, 1.62, 0);
+      const ra = new THREE.Mesh(limbGeo, hoodieMat);
+      ra.position.y = -0.36;
+      rightArm.add(ra);
+
+      const leftLeg = new THREE.Group();
+      leftLeg.position.set(-0.15, 0.84, 0);
+      const ll = new THREE.Mesh(legGeo, pantsMat);
+      ll.position.y = -0.42;
+      leftLeg.add(ll);
+      const rightLeg = new THREE.Group();
+      rightLeg.position.set(0.15, 0.84, 0);
+      const rl = new THREE.Mesh(legGeo, pantsMat);
+      rl.position.y = -0.42;
+      rightLeg.add(rl);
+
+      group.add(leftArm, rightArm, leftLeg, rightLeg);
+      return {
+        group,
+        eyeMaterial: blueGlowMat,
+        animParts: { torso, head: headGroup, leftArm, rightArm, leftLeg, rightLeg },
+      };
+    }
+
+    if (style === 'duller') {
+      // Entity 14: Duller（ダルラー）— のっぺりした灰色の細長い人型（壁から静かに現れる）
+      const grayMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.1 });
+      const torsoGeo = new THREE.CylinderGeometry(0.18, 0.14, 1.25, 12);
+      const headGeo = new THREE.SphereGeometry(0.24, 14, 14);
+      const armGeo = new THREE.CylinderGeometry(0.06, 0.045, 1.28, 8);
+      const legGeo = new THREE.CylinderGeometry(0.075, 0.055, 1.15, 8);
+      this.disposables.push(grayMat, torsoGeo, headGeo, armGeo, legGeo);
+
+      const torso = new THREE.Mesh(torsoGeo, grayMat);
+      torso.position.y = 1.68;
+      group.add(torso);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 2.48, 0);
+      const head = new THREE.Mesh(headGeo, grayMat);
+      head.scale.set(0.88, 1.2, 0.9);
+      headGroup.add(head);
+      group.add(headGroup);
+
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.26, 2.18, 0);
+      const la = new THREE.Mesh(armGeo, grayMat);
+      la.position.y = -0.62;
+      leftArm.add(la);
+      const rightArm = new THREE.Group();
+      rightArm.position.set(0.26, 2.18, 0);
+      const ra = new THREE.Mesh(armGeo, grayMat);
+      ra.position.y = -0.62;
+      rightArm.add(ra);
+
+      const leftLeg = new THREE.Group();
+      leftLeg.position.set(-0.12, 1.12, 0);
+      const ll = new THREE.Mesh(legGeo, grayMat);
+      ll.position.y = -0.56;
+      leftLeg.add(ll);
+      const rightLeg = new THREE.Group();
+      rightLeg.position.set(0.12, 1.12, 0);
+      const rl = new THREE.Mesh(legGeo, grayMat);
+      rl.position.y = -0.56;
+      rightLeg.add(rl);
+
+      group.add(leftArm, rightArm, leftLeg, rightLeg);
+      return {
+        group,
+        eyeMaterial,
+        animParts: { torso, head: headGroup, leftArm, rightArm, leftLeg, rightLeg },
+      };
+    }
+
+    if (style === 'window_entity') {
+      // Entity 2: Window（ウィンドウ）— 怪しく光る窓枠の奥から黒い手が伸びるエンティティ
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.78 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        emissive: 0x1e293b,
+        emissiveIntensity: 0.55,
+        roughness: 0.2,
+      });
+      const shadowMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.85 });
+      const frameOuterGeo = new THREE.BoxGeometry(1.18, 1.48, 0.14);
+      const glassGeo = new THREE.BoxGeometry(0.96, 1.24, 0.16);
+      const barHGeo = new THREE.BoxGeometry(1.06, 0.08, 0.19);
+      const barVGeo = new THREE.BoxGeometry(0.08, 1.32, 0.19);
+      const armGeo = new THREE.CylinderGeometry(0.065, 0.045, 0.85, 8);
+      this.disposables.push(frameMat, glassMat, shadowMat, frameOuterGeo, glassGeo, barHGeo, barVGeo, armGeo);
+
+      const torso = new THREE.Group();
+      torso.position.y = 1.45;
+      const frame = new THREE.Mesh(frameOuterGeo, frameMat);
+      const glass = new THREE.Mesh(glassGeo, glassMat);
+      const barH = new THREE.Mesh(barHGeo, frameMat);
+      const barV = new THREE.Mesh(barVGeo, frameMat);
+      const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+      lEye.position.set(-0.18, 0.24, 0.1);
+      const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+      rEye.position.set(0.18, 0.24, 0.1);
+      torso.add(frame, glass, barH, barV, lEye, rEye);
+      group.add(torso);
+
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.3, 1.35, 0.08);
+      const la = new THREE.Mesh(armGeo, shadowMat);
+      la.rotation.x = Math.PI / 2;
+      la.position.z = 0.4;
+      leftArm.add(la);
+      const rightArm = new THREE.Group();
+      rightArm.position.set(0.3, 1.35, 0.08);
+      const ra = new THREE.Mesh(armGeo, shadowMat);
+      ra.rotation.x = Math.PI / 2;
+      ra.position.z = 0.4;
+      rightArm.add(ra);
+      group.add(leftArm, rightArm);
+
+      return {
+        group,
+        eyeMaterial,
+        animParts: { torso, leftArm, rightArm },
+      };
+    }
+
+    if (style === 'game_master') {
+      // Entity 99: The Game Master（ゲームマスター）— 紫のローブと黄金の仮面を纏う遊戯ホールの主
+      const cloakMat = new THREE.MeshStandardMaterial({ color: 0x6d28d9, roughness: 0.65 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness: 0.3 });
+      const purpleEyeMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+      const robeGeo = new THREE.ConeGeometry(0.56, 1.72, 16);
+      const hoodGeo = new THREE.SphereGeometry(0.26, 14, 14);
+      const armGeo = new THREE.CylinderGeometry(0.08, 0.06, 0.85, 8);
+      this.disposables.push(cloakMat, goldMat, purpleEyeMat, robeGeo, hoodGeo, armGeo);
+
+      const torso = new THREE.Mesh(robeGeo, cloakMat);
+      torso.position.y = 0.9;
+      group.add(torso);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.94, 0);
+      const hood = new THREE.Mesh(hoodGeo, cloakMat);
+      const mask = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 12), goldMat);
+      mask.scale.set(0.95, 1.12, 0.55);
+      mask.position.set(0, -0.02, 0.16);
+      const lEye = new THREE.Mesh(eyeGeo, purpleEyeMat);
+      lEye.scale.setScalar(0.75);
+      lEye.position.set(-0.08, 0.04, 0.27);
+      const rEye = new THREE.Mesh(eyeGeo, purpleEyeMat);
+      rEye.scale.setScalar(0.75);
+      rEye.position.set(0.08, 0.04, 0.27);
+      headGroup.add(hood, mask, lEye, rEye);
+      group.add(headGroup);
+
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.34, 1.56, 0.04);
+      const la = new THREE.Mesh(armGeo, cloakMat);
+      la.position.y = -0.38;
+      leftArm.add(la);
+      const rightArm = new THREE.Group();
+      rightArm.position.set(0.34, 1.56, 0.04);
+      const ra = new THREE.Mesh(armGeo, cloakMat);
+      ra.position.y = -0.38;
+      rightArm.add(ra);
+      group.add(leftArm, rightArm);
+
+      return {
+        group,
+        eyeMaterial: purpleEyeMat,
+        animParts: { torso, head: headGroup, leftArm, rightArm },
+      };
+    }
 
     if (style === 'kitty') {
       // Entity 974: Kitty（キティ）— 身長3mの細長い漆黒の人型（可愛い物好き・無害で優しい存在）
