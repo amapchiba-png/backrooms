@@ -2971,31 +2971,27 @@ export class GameApp {
   }
 
   private getTransitionNarrative(fromId: string, toId: string): string {
-    if (fromId === 'level-0' && toId === 'level-1') {
-      return '🌀 壁の裂け目を抜けると、湿ったコンクリート倉庫へ辿り着いた…';
-    }
-    if (fromId === 'level-1' && toId === 'level-2') {
-      return '🚪 駐車場の奥の非常扉を開けると、熱い蒸気が漂う長い配管通路が続いていた…';
-    }
-    if (fromId === 'level-2') {
-      return '🚪 配管通路の非常扉をくぐり、次の階層へ足を踏み入れた…';
-    }
-    if (fromId === 'level-6' && toId === 'level-7') {
-      return '🌊 漆黒の階段を降りると、冷たい海と廃屋が広がっていた…';
-    }
-    if (fromId === 'level-7' && toId === 'level-8') {
-      return '🪨 水に満たされていない乾いた洞窟の奥へ進むと、暗い地下洞窟網へ繋がっていた…';
-    }
-    if (toId === 'level-11') {
-      return '🏙️ 扉を開けると、曇り空の下に無限の無人大都市が広がっていた…';
-    }
-    if (toId === 'level-37') {
-      return '💧 水音の響く白いタイルの階段を降り、穏やかなプールルームへ出た…';
-    }
-    if (toId === 'level-3999') {
-      return '✨ まばゆい紫のガラス扉を抜けると、約束の最終階層が広がっていた…';
-    }
-    return '🚪 扉の向こうへ進み、新たな階層へ移動した…';
+    if (fromId === 'level-0') return '🌀 ノークリップで壁の裂け目を抜け、湿ったコンクリート駐車場へ辿り着いた…';
+    if (fromId === 'level-1') return '🚪 駐車場の非常扉を開けると、熱い蒸気が漂う長い配管通路へ出た…';
+    if (fromId === 'level-2') return '🚪 配管通路の解錠された非常扉をくぐり、次の階層へ足を踏み入れた…';
+    if (fromId === 'level-3') return '🛗 修理したエレベーターが動き出し、静かな次階層へ到着した…';
+    if (fromId === 'level-4') return '🛗 無人オフィスのエレベーターで移動し、次の階層へ出た…';
+    if (fromId === 'level-5') return '🪜 ホテルのボイラー室階段を降り、さらなる深層へ足を踏み入れた…';
+    if (fromId === 'level-6') return '🌊 漆黒の階段を降り続けると、冷たい海と廃屋が広がっていた…';
+    if (fromId === 'level-7') return '🪨 水に満たされていない乾いた洞窟の奥から、暗い地下洞窟網へ繋がった…';
+    if (fromId === 'level-8') return '🌃 洞窟の亀裂を抜けると、永遠の真夜中が続く郊外へ出た…';
+    if (fromId === 'level-9') return '🌾 矢印標識を辿って進むと、曇天の麦畑と舗装路が見えてきた…';
+    if (fromId === 'level-10') return '🏙️ 麦畑の舗装路を進み続けると、無限の無人大都市が広がっていた…';
+    if (fromId === 'level-11') return '🚪 紫のガラス扉をくぐり、新たな階層へ転移した…';
+    if (fromId === 'level-37') return '💧 水路の奥の明るいタイルアーチを抜けると、次の階層へ出た…';
+    if (fromId === 'level-52') return '🪜 学校の非常階段を降り、次の階層へ進んだ…';
+    if (fromId === 'level-66') return '🌉 古びた木橋の先のポータルをくぐり、次の階層へ移動した…';
+    if (fromId === 'level-94') return '🏰 城へ続く白いゲートを抜け、新たな階層へ辿り着いた…';
+    if (fromId === 'level-797' || fromId === 'level-2000') return '🔩 重い円形エアロックハッチを開き、次の階層へ進んだ…';
+    if (fromId === 'level-1500') return '💎 輝く結晶の割れ目を抜けると、次の階層が広がっていた…';
+    if (fromId === 'level-3000') return '✨ 黒曜石の黄金の亀裂をくぐり、最終盤の階層へ進んだ…';
+    if (toId === 'level-3999') return '✨ まばゆい紫のガラス扉を抜けると、約束の最終階層 Level 3999 が広がっていた…';
+    return '🚪 出口をくぐり、新たな階層へ移動した…';
   }
 
   private getSpectatablePeers(): PlayerState[] {

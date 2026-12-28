@@ -72,6 +72,7 @@ interface SolidWallBox {
   minY: number;
   maxY: number;
   doorShelter?: ShelterRoom;
+  isElevatorDoor?: boolean;
 }
 
 export interface WorldPickup {
@@ -328,6 +329,7 @@ export class LevelManager {
     d: number,
     height = 3.6,
     doorShelter?: ShelterRoom,
+    isElevatorDoor = false,
   ): void {
     const c = Math.cos(rotY);
     const s = Math.sin(rotY);
@@ -344,12 +346,14 @@ export class LevelManager {
       minY: originY - 0.4,
       maxY: originY + height,
       doorShelter,
+      isElevatorDoor,
     });
   }
 
   private resolveSafeRoomWallBoxes(pos: THREE.Vector3, radius: number): void {
     for (const box of this.safeRoomWallBoxes) {
       if (box.doorShelter && !box.doorShelter.closed) continue;
+      if (box.isElevatorDoor && this.elevatorDoorsTargetOpen) continue;
       if (pos.y < box.minY || pos.y > box.maxY) continue;
       const nearestX = Math.max(box.minX, Math.min(pos.x, box.maxX));
       const nearestZ = Math.max(box.minZ, Math.min(pos.z, box.maxZ));
@@ -1212,6 +1216,13 @@ export class LevelManager {
         const faceZ = bestCell.gz * CELL_SIZE + exitWallDir.dz * (CELL_SIZE / 2);
         exitGroup.position.set(faceX, 0, faceZ);
         exitGroup.rotation.y = exitWallDir.rotY;
+        // エレベーター壁・扉の当たり判定を登録（貫通バグを完全に防止！）
+        this.addLocalWallBox(faceX, 0, faceZ, exitWallDir.rotY, -1.48, 0.02, 1.04, 0.32);
+        this.addLocalWallBox(faceX, 0, faceZ, exitWallDir.rotY, 1.48, 0.02, 1.04, 0.32);
+        this.addLocalWallBox(faceX, 0, faceZ, exitWallDir.rotY, 0, -cabDepth, 2.8, 0.24);
+        this.addLocalWallBox(faceX, 0, faceZ, exitWallDir.rotY, -1.38, -cabDepth / 2, 0.24, cabDepth);
+        this.addLocalWallBox(faceX, 0, faceZ, exitWallDir.rotY, 1.38, -cabDepth / 2, 0.24, cabDepth);
+        this.addLocalWallBox(faceX, 0, faceZ, exitWallDir.rotY, 0, 0.04, 1.92, 0.22, 3.6, undefined, true);
         // エレベーターかごの中（解錠時）／扉の前（施錠時）で判定できるようにかご入口付近へ配置
         this.exitPos.set(
           faceX + exitWallDir.dx * 0.65,
@@ -1328,21 +1339,26 @@ export class LevelManager {
         const exPos = new THREE.Vector3(wx, 1.5, wz);
         this.extraExitPositions.push(exPos);
 
-        const exMat = new THREE.MeshStandardMaterial({
-          color: doorColor,
-          emissive: doorColor,
-          emissiveIntensity: 0.78,
-          roughness: 0.25,
-        });
-        const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.55, roughness: 0.4 });
-        const exFrame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.95, 0.26), frameMat);
-        exFrame.position.set(wx, 1.48, wz);
-        const exDoor = new THREE.Mesh(new THREE.BoxGeometry(1.56, 2.65, 0.3), exMat);
-        exDoor.position.set(wx, 1.48, wz);
+        // 各レベルの Fandom Wiki 出口仕様に完全に合わせた自然な3D出口構造を生成！
+        const { group: exGroup, coreMesh: exDoor } = this.buildWikiThemedExitMesh(
+          levelId,
+          doorColor,
+          def,
+        );
+        const exWallDir = this.findAdjacentWallDir(cand.gx, cand.gz);
+        if (exWallDir) {
+          exGroup.position.set(
+            cand.gx * CELL_SIZE + exWallDir.dx * (CELL_SIZE / 2 - 0.16),
+            0,
+            cand.gz * CELL_SIZE + exWallDir.dz * (CELL_SIZE / 2 - 0.16),
+          );
+          exGroup.rotation.y = exWallDir.rotY;
+        } else {
+          exGroup.position.set(wx, 0, wz);
+        }
         const exLight = new THREE.PointLight(doorColor, isDark ? 1.5 : 2.1, 12, 1.8);
         exLight.position.set(wx, 2.3, wz);
-        this.disposables.push(exMat, frameMat);
-        this.root.add(exFrame, exDoor, exLight);
+        this.root.add(exGroup, exLight);
         this.extraExitMeshes.push(exDoor);
         this.extraExitLights.push(exLight);
       }
@@ -1377,6 +1393,142 @@ export class LevelManager {
 
     this.spawnWorldPickups(openCells, bestCell, def);
     this.restoreWallNotes(levelId);
+  }
+
+  /**
+   * 各レベルの Fandom Wiki の脱出方法に沿った自然な3D出口構造を生成する
+   */
+  private buildWikiThemedExitMesh(
+    levelId: string,
+    doorColor: number,
+    def: LevelDefinition,
+  ): { group: THREE.Group; coreMesh: THREE.Mesh } {
+    const group = new THREE.Group();
+    const glowMat = new THREE.MeshStandardMaterial({
+      color: doorColor,
+      emissive: doorColor,
+      emissiveIntensity: 0.8,
+      roughness: 0.22,
+    });
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.6,
+      roughness: 0.38,
+    });
+    this.disposables.push(glowMat, frameMat);
+
+    // 1. Level 0: 荒いノークリップの裂け目（偽の壁紙＋光の裂け目）
+    if (levelId === 'level-0') {
+      const roughTex = createRoughNoclipWallTexture(def);
+      const roughMat = new THREE.MeshStandardMaterial({
+        map: roughTex,
+        emissive: 0x3b3510,
+        emissiveIntensity: 0.35,
+        roughness: 1.0,
+      });
+      this.disposables.push(roughTex, roughMat);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(2.4, WALL_HEIGHT, 0.14), roughMat);
+      panel.position.y = WALL_HEIGHT / 2;
+      const crack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.5, 0.22), glowMat);
+      crack.position.y = 1.35;
+      group.add(panel, crack);
+      return { group, coreMesh: crack };
+    }
+
+    // 2. 階段・エスカレーター系（Level 5 / 6 / 8 / 52 / 2500）
+    if (
+      levelId === 'level-5' ||
+      levelId === 'level-6' ||
+      levelId === 'level-8' ||
+      levelId === 'level-52' ||
+      levelId === 'level-2500'
+    ) {
+      const stepMat = new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        emissive: doorColor,
+        emissiveIntensity: 0.28,
+        roughness: 0.85,
+      });
+      this.disposables.push(stepMat);
+      let core: THREE.Mesh | null = null;
+      for (let s = 0; s < 5; s++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.24, 0.5), stepMat);
+        step.position.set(0, 0.12 + s * 0.22, -0.85 + s * 0.42);
+        group.add(step);
+        if (!core) core = step;
+      }
+      return { group, coreMesh: core! };
+    }
+
+    // 3. エレベーター系（Level 1 / 3 / 4）
+    if (levelId === 'level-1' || levelId === 'level-3' || levelId === 'level-4') {
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.78, roughness: 0.28 });
+      this.disposables.push(steelMat);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.1, 0.26), frameMat);
+      frame.position.y = 1.55;
+      const door = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.6, 0.3), steelMat);
+      door.position.y = 1.32;
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.34), glowMat);
+      lamp.position.y = 2.86;
+      group.add(frame, door, lamp);
+      return { group, coreMesh: lamp };
+    }
+
+    // 4. 円形エアロック・潜水ハッチ系（Level 797 / 2000）
+    if (levelId === 'level-797' || levelId === 'level-2000') {
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.28, 16), frameMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 1.45;
+      const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.34, 16), glowMat);
+      hatch.rotation.x = Math.PI / 2;
+      hatch.position.y = 1.45;
+      group.add(ring, hatch);
+      return { group, coreMesh: hatch };
+    }
+
+    // 5. アーチ・ゲート・裂け目系（Level 9 / 10 / 14 / 23 / 37 / 66 / 94 / 150 / 998 / 1000 / 1500 / 3000）
+    if (
+      levelId === 'level-9' ||
+      levelId === 'level-10' ||
+      levelId === 'level-14' ||
+      levelId === 'level-23' ||
+      levelId === 'level-37' ||
+      levelId === 'level-66' ||
+      levelId === 'level-94' ||
+      levelId === 'level-150' ||
+      levelId === 'level-998' ||
+      levelId === 'level-1000' ||
+      levelId === 'level-1500' ||
+      levelId === 'level-3000'
+    ) {
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.0, 0.32), frameMat);
+      pL.position.set(-1.0, 1.5, 0);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.0, 0.32), frameMat);
+      pR.position.set(1.0, 1.5, 0);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.34, 0.36), frameMat);
+      top.position.set(0, 3.0, 0);
+      const portal = new THREE.Mesh(
+        new THREE.BoxGeometry(1.65, 2.7, 0.14),
+        new THREE.MeshStandardMaterial({
+          color: doorColor,
+          emissive: doorColor,
+          emissiveIntensity: 0.72,
+          transparent: true,
+          opacity: 0.65,
+        }),
+      );
+      portal.position.y = 1.38;
+      group.add(pL, pR, top, portal);
+      return { group, coreMesh: portal };
+    }
+
+    // 6. ガラス扉・標準のテーマ扉（Level 11 / 399 / 3998 / 3999 / ホテル・家・図書館等）
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.95, 0.26), frameMat);
+    frame.position.y = 1.48;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.56, 2.65, 0.3), glowMat);
+    door.position.y = 1.48;
+    group.add(frame, door);
+    return { group, coreMesh: door };
   }
 
   private buildLevelDecorations(
@@ -4051,17 +4203,33 @@ export class LevelManager {
     topCeil.position.y = TOTAL_H;
     this.root.add(topCeil);
 
-    // 外周4面のコンクリート壁
-    const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, TOTAL_H, 0.4), wallMat);
-    wallNorth.position.set(0, TOTAL_H / 2, 30);
+    // 外周4面のコンクリート壁（ステージ3の北壁最上階はエレベーター開口部 X∈[-1.28,1.28] を綺麗にくり抜いて埋まらないようにする！）
+    if (!isBlackoutStage) {
+      // 下層階（B3F・B2F）の北壁
+      const wallNorthLow = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, TOP_Y, 0.4), wallMat);
+      wallNorthLow.position.set(0, TOP_Y / 2, 30);
+      // 最上階（B1F）の北壁：エレベーター左右に分割（中央2.56mは完全開口！）
+      const sideW = 30 - 1.28;
+      const wallNorthTopL = new THREE.Mesh(new THREE.BoxGeometry(sideW, FLOOR_H, 0.4), wallMat);
+      wallNorthTopL.position.set(-(1.28 + sideW / 2), TOP_Y + FLOOR_H / 2, 30);
+      const wallNorthTopR = new THREE.Mesh(new THREE.BoxGeometry(sideW, FLOOR_H, 0.4), wallMat);
+      wallNorthTopR.position.set(1.28 + sideW / 2, TOP_Y + FLOOR_H / 2, 30);
+      this.root.add(wallNorthLow, wallNorthTopL, wallNorthTopR);
+      this.wallMeshes.push(wallNorthLow, wallNorthTopL, wallNorthTopR);
+    } else {
+      const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, TOTAL_H, 0.4), wallMat);
+      wallNorth.position.set(0, TOTAL_H / 2, 30);
+      this.root.add(wallNorth);
+      this.wallMeshes.push(wallNorth);
+    }
     const wallSouth = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, TOTAL_H, 0.4), wallMat);
     wallSouth.position.set(0, TOTAL_H / 2, -30);
     const wallWest = new THREE.Mesh(new THREE.BoxGeometry(0.4, TOTAL_H, DECK_D), wallMat);
     wallWest.position.set(-30, TOTAL_H / 2, 0);
     const wallEast = new THREE.Mesh(new THREE.BoxGeometry(0.4, TOTAL_H, DECK_D), wallMat);
     wallEast.position.set(30, TOTAL_H / 2, 0);
-    this.root.add(wallNorth, wallSouth, wallWest, wallEast);
-    this.wallMeshes.push(wallNorth, wallSouth, wallWest, wallEast);
+    this.root.add(wallSouth, wallWest, wallEast);
+    this.wallMeshes.push(wallSouth, wallWest, wallEast);
 
     const rampLen = Math.hypot(24, FLOOR_STEP);
     const rampAngle = Math.atan2(FLOOR_STEP, 24);
@@ -4247,10 +4415,16 @@ export class LevelManager {
         btnBox,
         btnLamp,
       );
-      elevGroup.position.set(0, TOP_Y, 29.75);
+      elevGroup.position.set(0, TOP_Y, 29.85);
       elevGroup.rotation.y = Math.PI;
       this.root.add(elevGroup);
       this.exitPortalMesh = indicator;
+
+      // ステージ3エレベーターの壁・扉の当たり判定を登録（貫通バグ防止！）
+      this.addLocalWallBox(0, TOP_Y, 29.85, Math.PI, 0, -cabD, 2.6, 0.24, FLOOR_H);
+      this.addLocalWallBox(0, TOP_Y, 29.85, Math.PI, -1.28, -cabD / 2, 0.24, cabD, FLOOR_H);
+      this.addLocalWallBox(0, TOP_Y, 29.85, Math.PI, 1.28, -cabD / 2, 0.24, cabD, FLOOR_H);
+      this.addLocalWallBox(0, TOP_Y, 29.85, Math.PI, 0, 0.04, 1.9, 0.22, FLOOR_H, undefined, true);
 
       const exitLight = new THREE.PointLight(0x4ade80, 2.4, 16);
       exitLight.position.set(0, TOP_Y + 2.6, 28.4);
@@ -4413,9 +4587,10 @@ export class LevelManager {
     const isPlayer = pos.y >= 1.0;
     const eyeOffset = isPlayer ? 1.6 : 0;
 
-    // 外周壁クランプ（最上階エレベーターかご X∈[-1.0,1.0], Z∈[29,32.0] は中に入れる！）
+    // 外周壁クランプ（最上階エレベーターかご X∈[-1.0,1.0], Z∈[29,32.0] は扉が開いている時のみ中に入れる！）
     const inTopElevCab =
       this.multiStoryFloorCount === 3 &&
+      this.elevatorDoorsTargetOpen &&
       pos.y - eyeOffset >= FLOOR_STEP * 1.8 &&
       Math.abs(pos.x) <= 1.05 &&
       pos.z >= 28.8;
