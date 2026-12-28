@@ -12,6 +12,7 @@ import {
   BASKET_MAX_TYPES,
   MAX_SMALL_BAGS,
   SMALL_BAG_KINDS,
+  TEMP_TRAY_CAPACITY,
   type BagKind,
   type InventoryItem,
   type InventoryManager,
@@ -55,6 +56,8 @@ export class BagModal {
   private smallGridEls = new Map<BagKind, HTMLDivElement>();
   private handSlotEl!: HTMLDivElement;
   private subHandSlotEl!: HTMLDivElement;
+  private tempTrayHeaderEl!: HTMLDivElement;
+  private tempTraySlotEl!: HTMLDivElement;
   private basketWrapEl!: HTMLDivElement;
   private basketToggleBtn!: HTMLButtonElement;
   private basketPanelEl!: HTMLDivElement;
@@ -92,6 +95,14 @@ export class BagModal {
             <div class="section-label">懐中電灯（空手時のみ使用可）</div>
             <div class="flashlight-status" data-flashlight-status></div>
           </div>
+        </div>
+
+        <div class="temp-tray-bar">
+          <div class="temp-tray-header">
+            <div class="section-label" data-temp-tray-header>📥 一旦出す（仮置きトレイ：0 / ${TEMP_TRAY_CAPACITY}個）</div>
+            <button type="button" class="btn btn-small btn-secondary" data-action="return-tray">↩ 全部カバンに戻す</button>
+          </div>
+          <div class="temp-tray-slot" data-temp-tray-slot></div>
         </div>
 
         <div class="bag-workspace">
@@ -136,6 +147,8 @@ export class BagModal {
     this.smallBagsContainerEl = this.root.querySelector('[data-small-bags-list]')!;
     this.handSlotEl = this.root.querySelector('[data-hand-slot]')!;
     this.subHandSlotEl = this.root.querySelector('[data-subhand-slot]')!;
+    this.tempTrayHeaderEl = this.root.querySelector('[data-temp-tray-header]')!;
+    this.tempTraySlotEl = this.root.querySelector('[data-temp-tray-slot]')!;
     this.basketWrapEl = this.root.querySelector('[data-basket-wrap]')!;
     this.basketToggleBtn = this.root.querySelector('[data-action="toggle-basket"]')!;
     this.basketPanelEl = this.root.querySelector('[data-basket-panel]')!;
@@ -159,6 +172,11 @@ export class BagModal {
       this.render();
     });
 
+    this.root.querySelector('[data-action="return-tray"]')?.addEventListener('click', () => {
+      this.inventory.returnAllTempTrayToBags();
+      this.render();
+    });
+
     this.inventory.onChange(() => {
       if (this.isOpen) {
         this.render();
@@ -168,7 +186,25 @@ export class BagModal {
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
+    window.addEventListener('keydown', this.onDragKeyDown);
   }
+
+  private readonly onDragKeyDown = (e: KeyboardEvent): void => {
+    if (!this.isOpen || !this.draggingItem) return;
+    if (e.code === 'KeyR') {
+      e.preventDefault();
+      this.dragRotated = !this.dragRotated;
+      if (this.dragGhost) {
+        const { w, h } = this.inventory.getItemSize(this.draggingItem.typeId, this.dragRotated);
+        const mainRect = this.mainGridEl.getBoundingClientRect();
+        const cellW = mainRect.width / MAIN_BAG_COLS;
+        const cellH = mainRect.height / MAIN_BAG_ROWS;
+        this.dragGhost.style.width = `${Math.max(36, w * cellW)}px`;
+        this.dragGhost.style.height = `${Math.max(36, h * cellH)}px`;
+      }
+      this.updateGhostAndPreview(this.dragPointerX, this.dragPointerY);
+    }
+  };
 
   open(): void {
     this.isOpen = true;
@@ -178,6 +214,16 @@ export class BagModal {
 
   close(): void {
     this.cancelDrag();
+    if (this.inventory.tempTray.length > 0) {
+      this.inventory.returnAllTempTrayToBags();
+      if (this.inventory.tempTray.length > 0) {
+        alert(
+          `⚠ 一旦出すトレイに ${this.inventory.tempTray.length} 個のアイテムが残っています！カバンへ戻すか、捨ててから閉じてください。`,
+        );
+        this.render();
+        return;
+      }
+    }
     this.isOpen = false;
     this.root.classList.add('hidden');
     this.callbacks.onClose();
@@ -252,6 +298,26 @@ export class BagModal {
       this.subHandSlotEl.innerHTML = `<div class="hand-empty">両手持ちアイテムを所持中</div>`;
     } else {
       this.subHandSlotEl.innerHTML = `<div class="hand-empty">空（紙＋ペン等を同時持ち可）<br/>ここにドロップで装備</div>`;
+    }
+
+    // 一旦出す（仮置きトレイ：最大6個）
+    this.tempTrayHeaderEl.textContent = `📥 一旦出す（仮置きトレイ：${this.inventory.tempTray.length} / ${TEMP_TRAY_CAPACITY}個）`;
+    this.tempTraySlotEl.innerHTML = '';
+    if (this.inventory.tempTray.length === 0) {
+      this.tempTraySlotEl.innerHTML = `<div class="temp-tray-empty">整理中に一時的に外へ出したいアイテムをここにドロップ（または「一旦出す」ボタン）で最大6個まで置けます</div>`;
+    } else {
+      for (const tItem of this.inventory.tempTray) {
+        const def = ITEM_DEFINITIONS[tItem.typeId];
+        const pill = document.createElement('div');
+        pill.className = `basket-item-pill ${this.selectedId === tItem.instanceId ? 'selected' : ''}`;
+        pill.style.borderColor = def.accentColor;
+        pill.style.background = def.bgColor;
+        pill.dataset.typeId = tItem.typeId;
+        pill.dataset.instanceId = tItem.instanceId;
+        pill.innerHTML = `<img src="${getItemIconDataUrl(tItem.typeId)}" alt="${def.shortName}" draggable="false" /><span>${def.shortName}</span>`;
+        this.attachItemPointerHandlers(pill, tItem);
+        this.tempTraySlotEl.appendChild(pill);
+      }
     }
 
     // Main Bag 24x24
@@ -471,6 +537,19 @@ export class BagModal {
 
       this.attachItemPointerHandlers(el, item);
       container.appendChild(el);
+
+      // 選択中のアイテムは「回転した先」の占有マスを破線プレビュー表示（青＝回転可／赤＝重なり・はみ出し）
+      if (this.selectedId === item.instanceId) {
+        const rotSize = this.inventory.getItemSize(item.typeId, !item.rotated);
+        const canRot = this.inventory.canPlace(bag, item.x, item.y, rotSize.w, rotSize.h, item.instanceId);
+        const rotPrev = document.createElement('div');
+        rotPrev.className = `bag-rotate-preview ${canRot ? 'valid' : 'invalid'}`;
+        rotPrev.style.left = `${(item.x / cols) * 100}%`;
+        rotPrev.style.top = `${(item.y / rows) * 100}%`;
+        rotPrev.style.width = `${(rotSize.w / cols) * 100}%`;
+        rotPrev.style.height = `${(rotSize.h / rows) * 100}%`;
+        container.appendChild(rotPrev);
+      }
     }
   }
 
@@ -490,6 +569,7 @@ export class BagModal {
     const inHand = this.inventory.mainHand?.instanceId === selected.instanceId;
     const inSubHand = this.inventory.subHand?.instanceId === selected.instanceId;
     const inBasket = this.inventory.isInBasket(selected.instanceId);
+    const inTempTray = this.inventory.isInTempTray(selected.instanceId);
     const { w, h } = this.inventory.getItemSize(selected.typeId, selected.rotated);
     const sameTypeList = this.inventory.getItemsOfType(selected.typeId, selected.instanceId);
     const maxQty = Math.max(1, sameTypeList.length);
@@ -505,11 +585,13 @@ export class BagModal {
         ? 'サブハンド所持中'
         : inBasket
           ? 'アイテムのかご内'
-          : bagLabel;
+          : inTempTray
+            ? '一旦出すトレイ内'
+            : bagLabel;
 
     const unlockedBags = this.inventory.getUnlockedBags();
     const directMoveTargets = unlockedBags.filter(
-      (b) => inHand || inSubHand || inBasket || selected.bag !== b,
+      (b) => inHand || inSubHand || inBasket || inTempTray || selected.bag !== b,
     );
     const directMoveHtml =
       directMoveTargets.length > 0
@@ -558,7 +640,8 @@ export class BagModal {
               : `<button class="btn btn-secondary" data-item-action="to-basket">🧺 かごに入れる</button>`
             : ''
         }
-        ${!inHand && !inSubHand && !inBasket ? `<button class="btn btn-secondary" data-item-action="rotate">回転 (${h}×${w})</button>` : ''}
+        ${!inTempTray ? `<button class="btn btn-secondary" data-item-action="to-temp-tray">📥 一旦出す (${this.inventory.tempTray.length}/${TEMP_TRAY_CAPACITY})</button>` : ''}
+        ${!inHand && !inSubHand && !inBasket && !inTempTray ? `<button class="btn btn-secondary" data-item-action="rotate">🔄 回転 (${h}×${w}) ※枠で回転先を表示中</button>` : ''}
         ${directMoveHtml}
 
         <div class="bulk-qty-box">
@@ -616,6 +699,12 @@ export class BagModal {
     this.infoPanelEl.querySelector('[data-item-action="from-basket"]')?.addEventListener('click', () => {
       if (!this.inventory.moveFromBasketToBag(selected.instanceId)) {
         alert('カバンに空きスペースがありません。');
+      }
+      this.render();
+    });
+    this.infoPanelEl.querySelector('[data-item-action="to-temp-tray"]')?.addEventListener('click', () => {
+      if (!this.inventory.moveToTempTray(selected.instanceId)) {
+        alert(`📥 一旦出すトレイがいっぱいです（最大${TEMP_TRAY_CAPACITY}個まで）。`);
       }
       this.render();
     });
@@ -678,11 +767,7 @@ export class BagModal {
         this.selectedId = item.instanceId;
         this.bulkQty = 1;
       }
-      this.renderInfoPanel();
-      this.root
-        .querySelectorAll('.bag-item.selected, .hand-item-chip.selected, .basket-item-pill.selected')
-        .forEach((n) => n.classList.remove('selected'));
-      el.classList.add('selected');
+      this.render();
 
       const startX = e.clientX;
       const startY = e.clientY;
@@ -877,6 +962,21 @@ export class BagModal {
         alert('🔋 電池ケースがいっぱいです（最大20個まで）！');
       } else if (this.selectedId === item.instanceId) {
         this.selectedId = null;
+      }
+      this.render();
+      return;
+    }
+
+    // 一旦出す（仮置きトレイ）へのドロップ
+    const trayRect = this.tempTraySlotEl.getBoundingClientRect();
+    if (
+      e.clientX >= trayRect.left &&
+      e.clientX <= trayRect.right &&
+      e.clientY >= trayRect.top &&
+      e.clientY <= trayRect.bottom
+    ) {
+      if (!this.inventory.moveToTempTray(item.instanceId)) {
+        alert(`📥 一旦出すトレイがいっぱいです（最大${TEMP_TRAY_CAPACITY}個まで）。`);
       }
       this.render();
       return;

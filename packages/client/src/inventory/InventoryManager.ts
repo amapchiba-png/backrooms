@@ -15,6 +15,7 @@ export const SMALL_BAG_KINDS: BagKind[] = ['small-1', 'small-2', 'small-3'];
 export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
 export const BATTERY_CASE_CAPACITY = 20;
+export const TEMP_TRAY_CAPACITY = 6;
 
 export interface LetterMetadata {
   recipient: string;
@@ -76,6 +77,8 @@ export class InventoryManager {
   mainHand: InventoryItem | null = null;
   subHand: InventoryItem | null = null;
   basket: InventoryItem[] = [];
+  /** 整理画面の「一旦出す」仮置きトレイ（最大6個まで） */
+  tempTray: InventoryItem[] = [];
   basketDroppedInWorld = false;
   smallBagCount = 0; // 0 〜 3 個まで解放可能
   headphonesOwned = false;
@@ -292,6 +295,57 @@ export class InventoryManager {
     return this.basket.some((i) => i.instanceId === instanceId);
   }
 
+  isInTempTray(instanceId: string): boolean {
+    return this.tempTray.some((i) => i.instanceId === instanceId);
+  }
+
+  /**
+   * 整理画面の「一旦出す」仮置きトレイ（最大6個）へアイテムを移す
+   */
+  moveToTempTray(instanceId: string): boolean {
+    if (this.isInTempTray(instanceId)) return true;
+    if (this.tempTray.length >= TEMP_TRAY_CAPACITY) return false;
+
+    const fromHand = this.mainHand?.instanceId === instanceId;
+    const fromSub = this.subHand?.instanceId === instanceId;
+    const bagIdx = this.items.findIndex((i) => i.instanceId === instanceId);
+    const basketIdx = this.basket.findIndex((i) => i.instanceId === instanceId);
+
+    let item: InventoryItem | null = null;
+    if (fromHand) {
+      item = this.mainHand;
+      this.mainHand = null;
+    } else if (fromSub) {
+      item = this.subHand;
+      this.subHand = null;
+    } else if (bagIdx !== -1) {
+      item = this.items.splice(bagIdx, 1)[0];
+    } else if (basketIdx !== -1) {
+      item = this.basket.splice(basketIdx, 1)[0];
+    }
+    if (!item) return false;
+
+    this.tempTray.push(item);
+    this.emit(basketIdx !== -1);
+    return true;
+  }
+
+  /**
+   * 整理終了時など、一旦出すトレイに残ったアイテムを空きカバンへ可能な限り戻す
+   */
+  returnAllTempTrayToBags(): number {
+    let returned = 0;
+    for (let i = this.tempTray.length - 1; i >= 0; i--) {
+      const item = this.tempTray[i];
+      if (this.returnItemToStorage(item)) {
+        this.tempTray.splice(i, 1);
+        returned += 1;
+      }
+    }
+    if (returned > 0) this.emit();
+    return returned;
+  }
+
   moveToBasket(instanceId: string): boolean {
     if (this.isInBasket(instanceId)) return true;
 
@@ -356,6 +410,7 @@ export class InventoryManager {
     return (
       this.items.find((i) => i.instanceId === instanceId) ??
       this.basket.find((i) => i.instanceId === instanceId) ??
+      this.tempTray.find((i) => i.instanceId === instanceId) ??
       null
     );
   }
@@ -394,6 +449,7 @@ export class InventoryManager {
   getItemsOfType(typeId: ItemTypeId, prioritizeInstanceId?: string): InventoryItem[] {
     const all: InventoryItem[] = [
       ...this.items,
+      ...this.tempTray,
       ...(this.mainHand ? [this.mainHand] : []),
       ...(this.subHand ? [this.subHand] : []),
       ...(this.basketDroppedInWorld ? [] : this.basket),
@@ -439,6 +495,11 @@ export class InventoryManager {
       if (basketIdx !== -1) {
         removed.push(this.basket.splice(basketIdx, 1)[0]);
         touchedBasket = true;
+        continue;
+      }
+      const trayIdx = this.tempTray.findIndex((i) => i.instanceId === t.instanceId);
+      if (trayIdx !== -1) {
+        removed.push(this.tempTray.splice(trayIdx, 1)[0]);
       }
     }
 
@@ -479,6 +540,8 @@ export class InventoryManager {
     const isFromSubHand = this.subHand?.instanceId === instanceId;
     const basketIdx = this.basket.findIndex((i) => i.instanceId === instanceId);
     const isFromBasket = basketIdx !== -1;
+    const trayIdx = this.tempTray.findIndex((i) => i.instanceId === instanceId);
+    const isFromTray = trayIdx !== -1;
 
     const item = isFromMainHand
       ? this.mainHand
@@ -486,7 +549,9 @@ export class InventoryManager {
         ? this.subHand
         : isFromBasket
           ? this.basket[basketIdx]
-          : this.items.find((i) => i.instanceId === instanceId) ?? null;
+          : isFromTray
+            ? this.tempTray[trayIdx]
+            : this.items.find((i) => i.instanceId === instanceId) ?? null;
     if (!item) return false;
 
     const nextRotated = rotated ?? item.rotated;
@@ -508,6 +573,9 @@ export class InventoryManager {
       this.items.push(item);
     } else if (isFromBasket) {
       this.basket.splice(basketIdx, 1);
+      this.items.push(item);
+    } else if (isFromTray) {
+      this.tempTray.splice(trayIdx, 1);
       this.items.push(item);
     }
 
@@ -534,21 +602,26 @@ export class InventoryManager {
     const fromSub = this.subHand?.instanceId === instanceId;
     const bagIdx = this.items.findIndex((i) => i.instanceId === instanceId);
     const basketIdx = this.basket.findIndex((i) => i.instanceId === instanceId);
-    if (!fromSub && bagIdx === -1 && basketIdx === -1) return false;
+    const trayIdx = this.tempTray.findIndex((i) => i.instanceId === instanceId);
+    if (!fromSub && bagIdx === -1 && basketIdx === -1 && trayIdx === -1) return false;
 
     const targetItem = fromSub
       ? this.subHand!
       : bagIdx !== -1
         ? this.items[bagIdx]
-        : this.basket[basketIdx];
+        : basketIdx !== -1
+          ? this.basket[basketIdx]
+          : this.tempTray[trayIdx];
     const previousHand = this.mainHand;
 
     if (fromSub) {
       this.subHand = null;
     } else if (bagIdx !== -1) {
       this.items.splice(bagIdx, 1);
-    } else {
+    } else if (basketIdx !== -1) {
       this.basket.splice(basketIdx, 1);
+    } else {
+      this.tempTray.splice(trayIdx, 1);
     }
 
     if (ITEM_DEFINITIONS[targetItem.typeId].twoHanded && this.subHand) {
@@ -560,7 +633,8 @@ export class InventoryManager {
       if (!this.returnItemToStorage(previousHand)) {
         if (fromSub) this.subHand = targetItem;
         else if (bagIdx !== -1) this.items.splice(bagIdx, 0, targetItem);
-        else this.basket.splice(basketIdx, 0, targetItem);
+        else if (basketIdx !== -1) this.basket.splice(basketIdx, 0, targetItem);
+        else this.tempTray.splice(trayIdx, 0, targetItem);
         return false;
       }
     }
@@ -576,13 +650,16 @@ export class InventoryManager {
     const fromMain = this.mainHand?.instanceId === instanceId;
     const bagIdx = this.items.findIndex((i) => i.instanceId === instanceId);
     const basketIdx = this.basket.findIndex((i) => i.instanceId === instanceId);
-    if (!fromMain && bagIdx === -1 && basketIdx === -1) return false;
+    const trayIdx = this.tempTray.findIndex((i) => i.instanceId === instanceId);
+    if (!fromMain && bagIdx === -1 && basketIdx === -1 && trayIdx === -1) return false;
 
     const targetItem = fromMain
       ? this.mainHand!
       : bagIdx !== -1
         ? this.items[bagIdx]
-        : this.basket[basketIdx];
+        : basketIdx !== -1
+          ? this.basket[basketIdx]
+          : this.tempTray[trayIdx];
 
     if (ITEM_DEFINITIONS[targetItem.typeId].twoHanded) {
       return this.equipToMainHand(instanceId);
@@ -597,15 +674,18 @@ export class InventoryManager {
       this.mainHand = null;
     } else if (bagIdx !== -1) {
       this.items.splice(bagIdx, 1);
-    } else {
+    } else if (basketIdx !== -1) {
       this.basket.splice(basketIdx, 1);
+    } else {
+      this.tempTray.splice(trayIdx, 1);
     }
 
     if (previousSub) {
       if (!this.returnItemToStorage(previousSub)) {
         if (fromMain) this.mainHand = targetItem;
         else if (bagIdx !== -1) this.items.splice(bagIdx, 0, targetItem);
-        else this.basket.splice(basketIdx, 0, targetItem);
+        else if (basketIdx !== -1) this.basket.splice(basketIdx, 0, targetItem);
+        else this.tempTray.splice(trayIdx, 0, targetItem);
         return false;
       }
     }

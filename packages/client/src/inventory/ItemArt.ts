@@ -38,183 +38,391 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
 
   switch (itemType) {
     case 'almond_water': {
-      // Bottle silhouette
-      ctx.fillStyle = '#bae6fd';
-      ctx.strokeStyle = '#0c4a6e';
-      ctx.lineWidth = 2.5 * s;
-      // Cap
-      ctx.fillStyle = '#0284c7';
-      ctx.fillRect(25 * s, 7 * s, 14 * s, 7 * s);
-      ctx.strokeRect(25 * s, 7 * s, 14 * s, 7 * s);
-      // Neck & body
+      // Realistic translucent bottled Almond Water with cylindrical shading, droplets & printed label
+      ctx.save();
+      // Soft shadow beneath bottle
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 57.5 * s, 12 * s, 3 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Ribbed blue cap
+      const capGrad = ctx.createLinearGradient(24 * s, 0, 40 * s, 0);
+      capGrad.addColorStop(0, '#0369a1');
+      capGrad.addColorStop(0.35, '#38bdf8');
+      capGrad.addColorStop(0.7, '#0284c7');
+      capGrad.addColorStop(1, '#0c4a6e');
+      ctx.fillStyle = capGrad;
+      ctx.strokeStyle = '#082f49';
+      ctx.lineWidth = 1.6 * s;
+      ctx.beginPath();
+      ctx.roundRect(24.5 * s, 6 * s, 15 * s, 6.5 * s, 2 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Cap ridges
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 0.9 * s;
+      for (let rx = 27; rx <= 37; rx += 2.5) {
+        ctx.beginPath();
+        ctx.moveTo(rx * s, 7 * s);
+        ctx.lineTo(rx * s, 11.5 * s);
+        ctx.stroke();
+      }
+
+      // Bottle neck collar
       ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(26 * s, 12.5 * s, 12 * s, 3.5 * s);
+
+      // Glass/PET bottle body with realistic cylindrical gradient
+      const bottleGrad = ctx.createLinearGradient(18 * s, 0, 46 * s, 0);
+      bottleGrad.addColorStop(0, '#93c5fd');
+      bottleGrad.addColorStop(0.22, '#f0f9ff');
+      bottleGrad.addColorStop(0.55, '#bae6fd');
+      bottleGrad.addColorStop(0.85, '#7dd3fc');
+      bottleGrad.addColorStop(1, '#0284c7');
+      ctx.fillStyle = bottleGrad;
+      ctx.strokeStyle = '#0c4a6e';
+      ctx.lineWidth = 1.8 * s;
       ctx.beginPath();
-      ctx.roundRect(19 * s, 16 * s, 26 * s, 40 * s, 6 * s);
+      ctx.moveTo(26 * s, 15.5 * s);
+      ctx.quadraticCurveTo(18 * s, 19 * s, 18 * s, 25 * s);
+      ctx.lineTo(18 * s, 52 * s);
+      ctx.quadraticCurveTo(18 * s, 56.5 * s, 23 * s, 56.5 * s);
+      ctx.lineTo(41 * s, 56.5 * s);
+      ctx.quadraticCurveTo(46 * s, 56.5 * s, 46 * s, 52 * s);
+      ctx.lineTo(46 * s, 25 * s);
+      ctx.quadraticCurveTo(46 * s, 19 * s, 38 * s, 15.5 * s);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Water fill
-      ctx.fillStyle = '#38bdf8';
+
+      // Liquid interior with surface meniscus
+      const waterGrad = ctx.createLinearGradient(19 * s, 24 * s, 45 * s, 55 * s);
+      waterGrad.addColorStop(0, '#7dd3fc');
+      waterGrad.addColorStop(0.45, '#38bdf8');
+      waterGrad.addColorStop(1, '#0369a1');
+      ctx.fillStyle = waterGrad;
       ctx.beginPath();
-      ctx.roundRect(21 * s, 28 * s, 22 * s, 26 * s, 4 * s);
+      ctx.roundRect(19.5 * s, 24 * s, 25 * s, 31 * s, 4 * s);
       ctx.fill();
-      // Almond emblem
-      ctx.fillStyle = '#d97706';
+
+      // Printed parchment-cream wraparound label
+      const labelGrad = ctx.createLinearGradient(18.5 * s, 0, 45.5 * s, 0);
+      labelGrad.addColorStop(0, '#cbd5e1');
+      labelGrad.addColorStop(0.25, '#fefce8');
+      labelGrad.addColorStop(0.75, '#fef9c3');
+      labelGrad.addColorStop(1, '#94a3b8');
+      ctx.fillStyle = labelGrad;
+      ctx.fillRect(18.8 * s, 29 * s, 26.4 * s, 18 * s);
+      ctx.fillStyle = '#0284c7';
+      ctx.fillRect(18.8 * s, 29 * s, 26.4 * s, 2.2 * s);
+      ctx.fillRect(18.8 * s, 45 * s, 26.4 * s, 2.0 * s);
+
+      // Detailed shaded almond illustration on label
+      const almGrad = ctx.createRadialGradient(30.5 * s, 36.5 * s, 1 * s, 32 * s, 38 * s, 7 * s);
+      almGrad.addColorStop(0, '#f59e0b');
+      almGrad.addColorStop(0.65, '#b45309');
+      almGrad.addColorStop(1, '#78350f');
+      ctx.fillStyle = almGrad;
       ctx.beginPath();
-      ctx.ellipse(32 * s, 36 * s, 5 * s, 8 * s, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(32 * s, 38 * s, 4.4 * s, 6.2 * s, 0.2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 1.5 * s;
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 1 * s;
       ctx.stroke();
-      // Highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.6)';
-      ctx.fillRect(23 * s, 20 * s, 3 * s, 18 * s);
+
+      // Vertical glass specular highlight & condensation droplets
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+      ctx.beginPath();
+      ctx.roundRect(21.5 * s, 20 * s, 3.2 * s, 31 * s, 1.5 * s);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      for (const [dx, dy, dr] of [
+        [39, 22, 1.1],
+        [41, 26, 0.85],
+        [37, 50, 1.0],
+        [24, 52, 0.9],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(dx * s, dy * s, dr * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
       break;
     }
 
     case 'battery': {
-      // AA Battery
-      ctx.fillStyle = '#cbd5e1';
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.5 * s;
-      ctx.fillRect(26 * s, 8 * s, 12 * s, 6 * s);
-      ctx.strokeRect(26 * s, 8 * s, 12 * s, 6 * s);
-
-      ctx.fillStyle = '#1e293b';
+      // Realistic metallic alkaline AA battery (copper top + matte black cylinder + chrome terminal)
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
-      ctx.roundRect(20 * s, 14 * s, 24 * s, 42 * s, 4 * s);
+      ctx.ellipse(32 * s, 57.5 * s, 12 * s, 2.8 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Chrome positive terminal nub
+      const nubGrad = ctx.createLinearGradient(26 * s, 0, 38 * s, 0);
+      nubGrad.addColorStop(0, '#64748b');
+      nubGrad.addColorStop(0.4, '#f8fafc');
+      nubGrad.addColorStop(1, '#475569');
+      ctx.fillStyle = nubGrad;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.6 * s;
+      ctx.beginPath();
+      ctx.roundRect(26 * s, 7.5 * s, 12 * s, 6 * s, 2 * s);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#facc15';
-      ctx.fillRect(22 * s, 16 * s, 20 * s, 16 * s);
-      // Lightning bolt
-      ctx.fillStyle = '#fef08a';
+      // Main cylindrical body (matte black with vertical sheen)
+      const bodyGrad = ctx.createLinearGradient(19 * s, 0, 45 * s, 0);
+      bodyGrad.addColorStop(0, '#090d16');
+      bodyGrad.addColorStop(0.28, '#334155');
+      bodyGrad.addColorStop(0.55, '#111827');
+      bodyGrad.addColorStop(1, '#020617');
+      ctx.fillStyle = bodyGrad;
       ctx.beginPath();
-      ctx.moveTo(34 * s, 26 * s);
-      ctx.lineTo(27 * s, 40 * s);
-      ctx.lineTo(32 * s, 40 * s);
-      ctx.lineTo(29 * s, 51 * s);
-      ctx.lineTo(38 * s, 37 * s);
-      ctx.lineTo(33 * s, 37 * s);
+      ctx.roundRect(19 * s, 13 * s, 26 * s, 43 * s, 3.5 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      // Copper-gold top band
+      const copGrad = ctx.createLinearGradient(19.5 * s, 0, 44.5 * s, 0);
+      copGrad.addColorStop(0, '#92400e');
+      copGrad.addColorStop(0.3, '#fde047');
+      copGrad.addColorStop(0.65, '#d97706');
+      copGrad.addColorStop(1, '#78350f');
+      ctx.fillStyle = copGrad;
+      ctx.fillRect(19.8 * s, 14 * s, 24.4 * s, 14.5 * s);
+
+      // Plus symbol on copper band
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(30.8 * s, 17.5 * s, 2.4 * s, 7.5 * s);
+      ctx.fillRect(28.2 * s, 20.1 * s, 7.6 * s, 2.4 * s);
+
+      // Crisp yellow lightning bolt on lower body
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(34 * s, 32 * s);
+      ctx.lineTo(26.5 * s, 43.5 * s);
+      ctx.lineTo(31.5 * s, 43.5 * s);
+      ctx.lineTo(29 * s, 53 * s);
+      ctx.lineTo(38 * s, 40.5 * s);
+      ctx.lineTo(33 * s, 40.5 * s);
       ctx.closePath();
       ctx.fill();
+
+      // Specular highlight strip
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(23 * s, 14 * s, 3 * s, 40 * s);
+      ctx.restore();
       break;
     }
 
     case 'battery_case': {
-      // Tactical yellow-and-black battery storage box (holds 20 batteries)
-      ctx.fillStyle = '#1e293b';
+      // Rugged hard-shell yellow & charcoal battery case with shaded cells inside
+      ctx.save();
+      const caseGrad = ctx.createLinearGradient(11 * s, 10 * s, 53 * s, 54 * s);
+      caseGrad.addColorStop(0, '#334155');
+      caseGrad.addColorStop(0.5, '#1e293b');
+      caseGrad.addColorStop(1, '#0f172a');
+      ctx.fillStyle = caseGrad;
       ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2.6 * s;
+      ctx.lineWidth = 2.4 * s;
       ctx.beginPath();
-      ctx.roundRect(12 * s, 10 * s, 40 * s, 44 * s, 6 * s);
+      ctx.roundRect(11 * s, 10 * s, 42 * s, 44 * s, 6 * s);
       ctx.fill();
       ctx.stroke();
 
-      // Inner grid of miniature batteries
       for (let row = 0; row < 4; row++) {
         for (let col = 0; col < 3; col++) {
+          const bx = (16.5 + col * 11.2) * s;
+          const by = (14.5 + row * 8.6) * s;
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(bx, by, 8 * s, 6.2 * s);
           ctx.fillStyle = '#facc15';
-          ctx.fillRect((17 + col * 11) * s, (15 + row * 9) * s, 7 * s, 6 * s);
+          ctx.fillRect(bx, by, 3.2 * s, 6.2 * s);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(bx + 7.5 * s, by + 1.6 * s, 1.4 * s, 3 * s);
         }
       }
-      // Latch
       ctx.fillStyle = '#eab308';
-      ctx.fillRect(26 * s, 50 * s, 12 * s, 4 * s);
-      break;
-    }
-
-    case 'juice': {
-      // Juice carton + straw
-      ctx.strokeStyle = '#f8fafc';
-      ctx.lineWidth = 3 * s;
       ctx.beginPath();
-      ctx.moveTo(38 * s, 16 * s);
-      ctx.lineTo(42 * s, 7 * s);
-      ctx.lineTo(49 * s, 9 * s);
-      ctx.stroke();
-
-      ctx.fillStyle = '#fb923c';
-      ctx.strokeStyle = '#7c2d12';
-      ctx.lineWidth = 2.5 * s;
-      ctx.beginPath();
-      ctx.roundRect(18 * s, 16 * s, 28 * s, 40 * s, 4 * s);
-      ctx.fill();
-      ctx.stroke();
-
-      // Label stripe
-      ctx.fillStyle = '#ffedd5';
-      ctx.fillRect(20 * s, 28 * s, 24 * s, 16 * s);
-      // Orange circle
-      ctx.fillStyle = '#f97316';
-      ctx.beginPath();
-      ctx.arc(32 * s, 36 * s, 6 * s, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#22c55e';
-      ctx.beginPath();
-      ctx.ellipse(35 * s, 29 * s, 3.5 * s, 2 * s, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-      break;
-    }
-
-    case 'energy_bar': {
-      // Wrapper bar
-      ctx.save();
-      ctx.translate(32 * s, 32 * s);
-      ctx.rotate(-0.28);
-      ctx.fillStyle = '#e11d48';
-      ctx.strokeStyle = '#4c0519';
-      ctx.lineWidth = 2.5 * s;
-      ctx.beginPath();
-      ctx.roundRect(-22 * s, -12 * s, 44 * s, 24 * s, 4 * s);
-      ctx.fill();
-      ctx.stroke();
-
-      // Gold stripe
-      ctx.fillStyle = '#fbbf24';
-      ctx.fillRect(-16 * s, -8 * s, 32 * s, 16 * s);
-      // Bold bolt
-      ctx.fillStyle = '#be123c';
-      ctx.beginPath();
-      ctx.moveTo(2 * s, -7 * s);
-      ctx.lineTo(-6 * s, 1 * s);
-      ctx.lineTo(-1 * s, 1 * s);
-      ctx.lineTo(-3 * s, 7 * s);
-      ctx.lineTo(6 * s, -1 * s);
-      ctx.lineTo(1 * s, -1 * s);
-      ctx.closePath();
+      ctx.roundRect(24 * s, 50 * s, 16 * s, 4.5 * s, 1.5 * s);
       ctx.fill();
       ctx.restore();
       break;
     }
 
+    case 'juice': {
+      // Realistic 3D-shaded orange juice carton with bendy straw, glossy fruit & foil crease
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 57.5 * s, 15 * s, 3 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Striped bendy straw
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.2 * s;
+      ctx.beginPath();
+      ctx.moveTo(39 * s, 16 * s);
+      ctx.lineTo(43 * s, 7 * s);
+      ctx.lineTo(51 * s, 9.5 * s);
+      ctx.stroke();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.4 * s;
+      ctx.setLineDash([2.5 * s, 2.5 * s]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Carton front face (3D gradient)
+      const frontGrad = ctx.createLinearGradient(16 * s, 16 * s, 44 * s, 56 * s);
+      frontGrad.addColorStop(0, '#fdba74');
+      frontGrad.addColorStop(0.35, '#fb923c');
+      frontGrad.addColorStop(1, '#ea580c');
+      ctx.fillStyle = frontGrad;
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 1.8 * s;
+      ctx.beginPath();
+      ctx.roundRect(16 * s, 16 * s, 26 * s, 40 * s, 3 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      // Carton right 3D side panel (darker shaded)
+      ctx.fillStyle = '#c2410c';
+      ctx.beginPath();
+      ctx.moveTo(42 * s, 16.5 * s);
+      ctx.lineTo(48.5 * s, 19.5 * s);
+      ctx.lineTo(48.5 * s, 53.5 * s);
+      ctx.lineTo(42 * s, 55.5 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Top folded gable highlight
+      ctx.fillStyle = '#fed7aa';
+      ctx.fillRect(17 * s, 16.8 * s, 24 * s, 4.2 * s);
+
+      // Cream label band
+      ctx.fillStyle = '#fff7ed';
+      ctx.fillRect(17 * s, 26 * s, 24 * s, 20 * s);
+
+      // Glossy 3D orange fruit illustration
+      const orgGrad = ctx.createRadialGradient(26.5 * s, 33.5 * s, 1.5 * s, 29 * s, 36 * s, 8.5 * s);
+      orgGrad.addColorStop(0, '#fef08a');
+      orgGrad.addColorStop(0.4, '#fb923c');
+      orgGrad.addColorStop(1, '#c2410c');
+      ctx.fillStyle = orgGrad;
+      ctx.beginPath();
+      ctx.arc(29 * s, 36.5 * s, 7.2 * s, 0, Math.PI * 2);
+      ctx.fill();
+      // Fresh green leaf
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath();
+      ctx.ellipse(33 * s, 28.8 * s, 4 * s, 2.1 * s, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Specular dot on orange
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.beginPath();
+      ctx.arc(26.2 * s, 33.8 * s, 1.6 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+
+    case 'energy_bar': {
+      // Realistic metallic foil energy bar with serrated ends & chocolate peek
+      ctx.save();
+      ctx.translate(32 * s, 32 * s);
+      ctx.rotate(-0.28);
+
+      // Crimped foil tabs on both ends
+      ctx.fillStyle = '#9f1239';
+      ctx.strokeStyle = '#4c0519';
+      ctx.lineWidth = 1.6 * s;
+      ctx.fillRect(-26 * s, -11.5 * s, 5 * s, 23 * s);
+      ctx.strokeRect(-26 * s, -11.5 * s, 5 * s, 23 * s);
+      ctx.fillRect(21 * s, -11.5 * s, 5 * s, 23 * s);
+      ctx.strokeRect(21 * s, -11.5 * s, 5 * s, 23 * s);
+
+      // Metallic red foil body
+      const barGrad = ctx.createLinearGradient(0, -13 * s, 0, 13 * s);
+      barGrad.addColorStop(0, '#fda4af');
+      barGrad.addColorStop(0.22, '#e11d48');
+      barGrad.addColorStop(0.65, '#9f1239');
+      barGrad.addColorStop(1, '#4c0519');
+      ctx.fillStyle = barGrad;
+      ctx.beginPath();
+      ctx.roundRect(-21 * s, -12.5 * s, 42 * s, 25 * s, 3 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      // Gold metallic center label
+      const goldGrad = ctx.createLinearGradient(0, -8 * s, 0, 8 * s);
+      goldGrad.addColorStop(0, '#fef08a');
+      goldGrad.addColorStop(0.5, '#f59e0b');
+      goldGrad.addColorStop(1, '#b45309');
+      ctx.fillStyle = goldGrad;
+      ctx.fillRect(-16 * s, -8.5 * s, 32 * s, 17 * s);
+
+      // Bold lightning emblem
+      ctx.fillStyle = '#881337';
+      ctx.beginPath();
+      ctx.moveTo(2 * s, -7.5 * s);
+      ctx.lineTo(-6 * s, 1 * s);
+      ctx.lineTo(-1 * s, 1 * s);
+      ctx.lineTo(-3 * s, 7.5 * s);
+      ctx.lineTo(6 * s, -1 * s);
+      ctx.lineTo(1 * s, -1 * s);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glossy foil reflection line
+      ctx.fillStyle = 'rgba(255,255,255,0.34)';
+      ctx.fillRect(-19 * s, -10 * s, 38 * s, 3.2 * s);
+      ctx.restore();
+      break;
+    }
+
     case 'small_bag': {
-      // Compact tactical pouch
-      ctx.fillStyle = '#7c3aed';
-      ctx.strokeStyle = '#2e1065';
-      ctx.lineWidth = 2.5 * s;
-      // Handle
+      // Realistic canvas tactical pouch with fabric shading, stitched seams & brass zipper
+      ctx.save();
+      ctx.strokeStyle = '#1e1b4b';
+      ctx.lineWidth = 3 * s;
       ctx.beginPath();
       ctx.arc(32 * s, 18 * s, 9 * s, Math.PI, 0);
       ctx.stroke();
-      // Main body
+
+      const bagGrad = ctx.createLinearGradient(14 * s, 16 * s, 50 * s, 54 * s);
+      bagGrad.addColorStop(0, '#8b5cf6');
+      bagGrad.addColorStop(0.5, '#6d28d9');
+      bagGrad.addColorStop(1, '#3b0764');
+      ctx.fillStyle = bagGrad;
+      ctx.strokeStyle = '#1e1b4b';
+      ctx.lineWidth = 2 * s;
       ctx.beginPath();
       ctx.roundRect(14 * s, 18 * s, 36 * s, 36 * s, 7 * s);
       ctx.fill();
       ctx.stroke();
-      // Pocket
-      ctx.fillStyle = '#a78bfa';
+
+      // Front zippered pocket with depth
+      ctx.fillStyle = '#7c3aed';
       ctx.beginPath();
-      ctx.roundRect(20 * s, 32 * s, 24 * s, 16 * s, 4 * s);
+      ctx.roundRect(19 * s, 31 * s, 26 * s, 18 * s, 4 * s);
       ctx.fill();
       ctx.stroke();
-      // Zipper
+
+      // Brass zipper & pull tab
       ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2 * s;
+      ctx.lineWidth = 2.2 * s;
+      ctx.setLineDash([2 * s, 1.4 * s]);
       ctx.beginPath();
-      ctx.moveTo(22 * s, 35 * s);
-      ctx.lineTo(42 * s, 35 * s);
+      ctx.moveTo(21 * s, 34.5 * s);
+      ctx.lineTo(43 * s, 34.5 * s);
       ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(39 * s, 34.5 * s, 3.5 * s, 5 * s);
+      ctx.restore();
       break;
     }
 
