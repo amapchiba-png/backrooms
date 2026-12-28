@@ -61,8 +61,15 @@ const LEVEL_MAP_VERSIONS: Record<string, number> = {
   'level-1:3': 2,
   'level-1:4': 3,
   'level-2': 2,
+  'level-3': 2,
+  'level-5': 2,
   'level-7': 2,
+  'level-8': 2,
   'level-11': 2,
+  'level-37': 2,
+  'level-40': 2,
+  'level-399': 2,
+  'level-3999': 2,
 };
 
 function getLevelMapVersion(levelId: string, level1Stage: number): number {
@@ -956,14 +963,20 @@ export class GameApp {
     this.craneModal.open();
   }
 
+  private parseMapKey(mapKey: string): { levelId: LevelId; stage: 1 | 2 | 3 | 4 } {
+    if (mapKey.startsWith('level-1:')) {
+      const st = parseInt(mapKey.split(':')[1] ?? '1', 10);
+      const clamped = (st >= 1 && st <= 4 ? st : 1) as 1 | 2 | 3 | 4;
+      return { levelId: 'level-1', stage: clamped };
+    }
+    return { levelId: mapKey as LevelId, stage: 1 };
+  }
+
   private openMaps(): void {
-    // 世界のサイズ・構造が変わった場合も、解放済みの地図をすべて最新の地形へ自動更新する
-    for (const lvlId of Object.keys(this.inventory.unlockedMaps)) {
-      const fresh = this.levels.buildLiveMapSnapshot(
-        lvlId as LevelId,
-        lvlId === 'level-1' ? this.levels.level1Stage : 1,
-        this.inventory.roomId,
-      );
+    // 世界のサイズ・構造が変わった場合も、解放済みの地図（Level 1の4種類含む）をすべて最新の地形へ自動更新する
+    for (const mapKey of Object.keys(this.inventory.unlockedMaps)) {
+      const { levelId, stage } = this.parseMapKey(mapKey);
+      const fresh = this.levels.buildLiveMapSnapshot(levelId, stage, this.inventory.roomId);
       this.inventory.unlockLevelMap(fresh);
     }
     if (this.mode === 'playing') {
@@ -1414,11 +1427,8 @@ export class GameApp {
     z?: number;
   }): void {
     if (msg.event === 'map_unlocked' && msg.targetId) {
-      const snap = this.levels.buildLiveMapSnapshot(
-        msg.targetId as LevelId,
-        msg.targetId === 'level-1' ? this.levels.level1Stage : 1,
-        this.inventory.roomId,
-      );
+      const { levelId, stage } = this.parseMapKey(msg.targetId);
+      const snap = this.levels.buildLiveMapSnapshot(levelId, stage, this.inventory.roomId);
       this.inventory.unlockLevelMap(snap);
       if (this.mode === 'playing') {
         this.hud.showToast(`🗺️ 仲間が「${snap.levelNumber}」の地図を発見し共有しました！`, 3000);
@@ -2659,10 +2669,10 @@ export class GameApp {
         }
         this.audio.playLevelClear();
         this.hud.showToast(
-          `🗺️ 「${def.levelNumber}」の地図を発見！メインメニューの「地図を見る」から確認できます！`,
+          `🗺️ 「${snap?.levelNumber ?? def.levelNumber}」の地図を発見！地図ボタンから確認できます！`,
           3800,
         );
-        this.broadcastWorldEvent('map_unlocked', def.id);
+        this.broadcastWorldEvent('map_unlocked', snap?.levelId ?? def.id);
       } else if (pickup.typeId) {
         const added = this.inventory.addItem(pickup.typeId);
         if (added) {

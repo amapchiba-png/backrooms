@@ -408,6 +408,81 @@ export class LevelManager {
     return pushed;
   }
 
+  private getStageMapMeta(levelId: LevelId, stage: 1 | 2 | 3 | 4): {
+    mapKey: string;
+    levelNumber: string;
+    name: string;
+    hint: string;
+  } {
+    const def = getLevelDefinition(levelId);
+    if (levelId === 'level-1') {
+      const stageInfo: Record<1 | 2 | 3 | 4, { num: string; name: string; hint: string }> = {
+        1: {
+          num: 'Level 1 [1/4]',
+          name: '色パスワード駐車場',
+          hint: '4つの色紙と番号の紙を探して色パスワードを入力 → エレベーターへ',
+        },
+        2: {
+          num: 'Level 1 [2/4]',
+          name: '鍵集め 20×20駐車場',
+          hint: '四隅の安全地帯で4つの鍵を集め、中央安全地帯の4鍵穴扉へ',
+        },
+        3: {
+          num: 'Level 1 [3/4]',
+          name: '暗闇の地下3階立体駐車場',
+          hint: 'B3F→東スロープ→B2F→西スロープ→B1Fのエレベーターへ',
+        },
+        4: {
+          num: 'Level 1 [4/4]',
+          name: '停電する2階建て駐車場',
+          hint: '停電時はトの字安全地帯へ避難！各安全地帯の当たり扉から Level 2 へ',
+        },
+      };
+      const info = stageInfo[stage];
+      return {
+        mapKey: `level-1:${stage}`,
+        levelNumber: info.num,
+        name: info.name,
+        hint: info.hint,
+      };
+    }
+    return {
+      mapKey: levelId,
+      levelNumber: def.levelNumber,
+      name: def.name,
+      hint: def.fandomRouteHint,
+    };
+  }
+
+  private buildParkingSchematicGrid(stage: 2 | 3 | 4): {
+    grid: number[][];
+    spawnGx: number;
+    spawnGz: number;
+    exitGx: number;
+    exitGz: number;
+  } {
+    const size = 15;
+    const grid = Array.from({ length: size }, (_, z) =>
+      Array.from({ length: size }, (__, x) =>
+        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+      ),
+    );
+    // Regular parking pillars
+    for (let z = 3; z < size - 2; z += 3) {
+      for (let x = 3; x < size - 2; x += 3) {
+        if (stage === 2 && Math.abs(x - 7) <= 2 && Math.abs(z - 7) <= 2) continue;
+        grid[z][x] = 1;
+      }
+    }
+    if (stage === 2) {
+      return { grid, spawnGx: 7, spawnGz: 10, exitGx: 7, exitGz: 7 };
+    }
+    if (stage === 3) {
+      return { grid, spawnGx: 2, spawnGz: 2, exitGx: 12, exitGz: 12 };
+    }
+    return { grid, spawnGx: 2, spawnGz: 7, exitGx: 12, exitGz: 3 };
+  }
+
   exportCurrentMapSnapshot(): {
     levelId: string;
     levelNumber: string;
@@ -420,13 +495,24 @@ export class LevelManager {
     exitGz: number;
   } | null {
     if (!this.currentLevel || !this.currentDef) return null;
+    const meta = this.getStageMapMeta(this.currentLevel, this.level1Stage);
+    if (this.currentLevel === 'level-1' && this.level1Stage >= 2) {
+      const sch = this.buildParkingSchematicGrid(this.level1Stage as 2 | 3 | 4);
+      return {
+        levelId: meta.mapKey,
+        levelNumber: meta.levelNumber,
+        name: meta.name,
+        hint: meta.hint,
+        ...sch,
+      };
+    }
     const spawnG = this.worldToGrid(this.spawnPos.x, this.spawnPos.z);
     const exitG = this.worldToGrid(this.exitPos.x, this.exitPos.z);
     return {
-      levelId: this.currentLevel,
-      levelNumber: this.currentDef.levelNumber,
-      name: this.currentDef.name,
-      hint: this.currentDef.fandomRouteHint,
+      levelId: meta.mapKey,
+      levelNumber: meta.levelNumber,
+      name: meta.name,
+      hint: meta.hint,
       grid: this.grid.map((row) => [...row]),
       spawnGx: spawnG.gx,
       spawnGz: spawnG.gz,
@@ -453,13 +539,23 @@ export class LevelManager {
     exitGx: number;
     exitGz: number;
   } {
-    const def = getLevelDefinition(levelId);
+    const meta = this.getStageMapMeta(levelId, level1Stage);
+    if (levelId === 'level-1' && level1Stage >= 2) {
+      const sch = this.buildParkingSchematicGrid(level1Stage as 2 | 3 | 4);
+      return {
+        levelId: meta.mapKey,
+        levelNumber: meta.levelNumber,
+        name: meta.name,
+        hint: meta.hint,
+        ...sch,
+      };
+    }
     if (levelId === 'level-7' || levelId === 'level-2') {
       return {
-        levelId,
-        levelNumber: def.levelNumber,
-        name: def.name,
-        hint: def.fandomRouteHint,
+        levelId: meta.mapKey,
+        levelNumber: meta.levelNumber,
+        name: meta.name,
+        hint: meta.hint,
         grid: [],
         spawnGx: 0,
         spawnGz: 0,
@@ -477,9 +573,7 @@ export class LevelManager {
         ? this.generateTestRoomGrid(size)
         : isOutdoorCity
           ? this.generateOutdoorCityGrid(size, seed)
-          : levelId === 'level-1' && (level1Stage === 3 || level1Stage === 4)
-            ? this.generateParkingGarageGrid(size, seed)
-            : this.generateRoomyBackroomsMap(size, seed, levelId);
+          : this.generateRoomyBackroomsMap(size, seed, levelId);
 
     const openCells: Array<{ gx: number; gz: number }> = [];
     for (let gz = 0; gz < size; gz++) {
@@ -498,10 +592,10 @@ export class LevelManager {
     const best = sorted.find((c) => hasWall(c.gx, c.gz)) ?? sorted[0] ?? { gx: size - 2, gz: size - 2 };
 
     return {
-      levelId,
-      levelNumber: def.levelNumber,
-      name: def.name,
-      hint: def.fandomRouteHint,
+      levelId: meta.mapKey,
+      levelNumber: meta.levelNumber,
+      name: meta.name,
+      hint: meta.hint,
       grid,
       spawnGx: 1,
       spawnGz: 1,
@@ -1177,6 +1271,216 @@ export class LevelManager {
         Math.hypot(c.gx - 1, c.gz - 1) > 1.5 &&
         Math.hypot(c.gx - exitCell.gx, c.gz - exitCell.gz) > 1.5,
     );
+
+    if (levelId === 'level-3') {
+      // Level 3: Electrical Station — 高圧変圧器キャビネット・配電盤LED・天井＆壁の金属電線管・黄色警戒ライン・発電機ユニット！
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0x3f4752, metalness: 0.7, roughness: 0.35 });
+      const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e242b, metalness: 0.65, roughness: 0.45 });
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.78, roughness: 0.28 });
+      const warnYellowMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0x854d0e,
+        emissiveIntensity: 0.28,
+        roughness: 0.6,
+      });
+      const ledRedMat = new THREE.MeshStandardMaterial({
+        color: 0xff3b3b,
+        emissive: 0xef4444,
+        emissiveIntensity: 1.0,
+      });
+      const ledGreenMat = new THREE.MeshStandardMaterial({
+        color: 0x4ade80,
+        emissive: 0x22c55e,
+        emissiveIntensity: 0.95,
+      });
+      const ledAmberMat = new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.9,
+      });
+      const cabinetGeo = new THREE.BoxGeometry(1.15, 2.35, 0.72);
+      const pipeGeo = new THREE.CylinderGeometry(0.08, 0.08, 3.8, 8);
+      const coilGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.95, 10);
+      const warnStripGeo = new THREE.PlaneGeometry(2.6, 0.26);
+      const ledGeo = new THREE.BoxGeometry(0.11, 0.11, 0.06);
+      this.disposables.push(
+        steelMat,
+        darkSteelMat,
+        copperMat,
+        warnYellowMat,
+        ledRedMat,
+        ledGreenMat,
+        ledAmberMat,
+        cabinetGeo,
+        pipeGeo,
+        coilGeo,
+        warnStripGeo,
+        ledGeo,
+      );
+
+      const propCount = Math.min(26, usable.length);
+      for (let i = 0; i < propCount; i++) {
+        const cell = usable[Math.floor((i * usable.length) / propCount)];
+        const cx = cell.gx * CELL_SIZE;
+        const cz = cell.gz * CELL_SIZE;
+
+        // 天井の金属電線管＆銅パイプ（2本並列）
+        const pipe1 = new THREE.Mesh(pipeGeo, steelMat);
+        pipe1.rotation.z = Math.PI / 2;
+        pipe1.position.set(cx, WALL_HEIGHT - 0.22, cz - 0.45);
+        const pipe2 = new THREE.Mesh(pipeGeo, copperMat);
+        pipe2.rotation.z = Math.PI / 2;
+        pipe2.position.set(cx, WALL_HEIGHT - 0.22, cz + 0.45);
+        this.root.add(pipe1, pipe2);
+
+        // 高圧変圧器・配電盤キャビネット（点滅風の赤・緑・アンバーLED付き）
+        if (i % 2 === 0) {
+          const g = new THREE.Group();
+          const cab = new THREE.Mesh(cabinetGeo, darkSteelMat);
+          cab.position.y = 1.18;
+          const coil = new THREE.Mesh(coilGeo, copperMat);
+          coil.position.set(0, 2.48, 0);
+          const led1 = new THREE.Mesh(ledGeo, i % 4 === 0 ? ledRedMat : ledGreenMat);
+          led1.position.set(-0.28, 1.85, 0.37);
+          const led2 = new THREE.Mesh(ledGeo, ledAmberMat);
+          led2.position.set(0.0, 1.85, 0.37);
+          const led3 = new THREE.Mesh(ledGeo, ledGreenMat);
+          led3.position.set(0.28, 1.85, 0.37);
+          const warnStrip = new THREE.Mesh(warnStripGeo, warnYellowMat);
+          warnStrip.rotation.x = -Math.PI / 2;
+          warnStrip.position.set(0, 0.025, 0.55);
+          g.add(cab, coil, led1, led2, led3, warnStrip);
+          g.position.set(cx + 1.18, 0, cz - 1.18);
+          g.rotation.y = (i % 4) * (Math.PI / 2);
+          this.root.add(g);
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-8') {
+      // Level 8: Cave System — 天井の鍾乳石・床の石筍・岩塊クラスター
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0x3c3732, roughness: 0.96 });
+      const mossRockMat = new THREE.MeshStandardMaterial({ color: 0x3a4235, roughness: 0.94 });
+      const stalactiteGeo = new THREE.ConeGeometry(0.32, 1.35, 7);
+      const stalagmiteGeo = new THREE.ConeGeometry(0.38, 1.05, 7);
+      const boulderGeo = new THREE.DodecahedronGeometry(0.55, 0);
+      this.disposables.push(rockMat, mossRockMat, stalactiteGeo, stalagmiteGeo, boulderGeo);
+
+      const caveCount = Math.min(24, usable.length);
+      for (let i = 0; i < caveCount; i++) {
+        const cell = usable[Math.floor((i * usable.length) / caveCount)];
+        const cx = cell.gx * CELL_SIZE;
+        const cz = cell.gz * CELL_SIZE;
+        const topCone = new THREE.Mesh(stalactiteGeo, rockMat);
+        topCone.rotation.x = Math.PI;
+        topCone.position.set(cx + (i % 2 === 0 ? 1.1 : -1.1), WALL_HEIGHT - 0.62, cz + 0.9);
+        this.root.add(topCone);
+
+        if (i % 2 === 0) {
+          const botCone = new THREE.Mesh(stalagmiteGeo, rockMat);
+          botCone.position.set(cx - 1.25, 0.52, cz - 1.15);
+          this.root.add(botCone);
+        } else {
+          const boulder = new THREE.Mesh(boulderGeo, mossRockMat);
+          boulder.position.set(cx + 1.2, 0.35, cz - 1.2);
+          boulder.rotation.set(i * 0.4, i * 0.7, 0);
+          this.root.add(boulder);
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-37') {
+      // Level 37: The Poolrooms — 光るエメラルド水盤・ステンレス製プールはしご・白いタイル柱
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.12,
+      });
+      const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.18 });
+      const tileRimMat = new THREE.MeshStandardMaterial({ color: 0xe0f7fa, roughness: 0.3 });
+      const poolGeo = new THREE.PlaneGeometry(2.8, 2.8);
+      const railGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.5, 8);
+      const rungGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.56, 8);
+      const rimGeo = new THREE.BoxGeometry(3.1, 0.18, 0.2);
+      this.disposables.push(waterMat, chromeMat, tileRimMat, poolGeo, railGeo, rungGeo, rimGeo);
+
+      const poolCount = Math.min(20, usable.length);
+      for (let i = 0; i < poolCount; i++) {
+        const cell = usable[Math.floor((i * usable.length) / poolCount)];
+        const cx = cell.gx * CELL_SIZE;
+        const cz = cell.gz * CELL_SIZE;
+        const water = new THREE.Mesh(poolGeo, waterMat);
+        water.rotation.x = -Math.PI / 2;
+        water.position.set(cx, 0.04, cz);
+        this.root.add(water);
+
+        if (i % 3 === 0) {
+          const ladder = new THREE.Group();
+          const rL = new THREE.Mesh(railGeo, chromeMat);
+          rL.position.set(-0.28, 0.75, 0);
+          const rR = new THREE.Mesh(railGeo, chromeMat);
+          rR.position.set(0.28, 0.75, 0);
+          const rung1 = new THREE.Mesh(rungGeo, chromeMat);
+          rung1.rotation.z = Math.PI / 2;
+          rung1.position.set(0, 0.5, 0);
+          const rung2 = new THREE.Mesh(rungGeo, chromeMat);
+          rung2.rotation.z = Math.PI / 2;
+          rung2.position.set(0, 1.0, 0);
+          ladder.add(rL, rR, rung1, rung2);
+          ladder.position.set(cx + 1.35, 0, cz + 1.35);
+          this.root.add(ladder);
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-40' || levelId === 'level-399' || levelId === 'level-3999') {
+      // Neon Arcade / Level 3999 — 輝くネオンアーケード筐体＆天井ネオンバー！
+      const cabMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.4, metalness: 0.35 });
+      const neonColors = [0xf472b6, 0x38bdf8, 0xa855f7, 0x4ade80, 0xfacc15];
+      const cabGeo = new THREE.BoxGeometry(0.86, 1.85, 0.78);
+      const scrGeo = new THREE.PlaneGeometry(0.64, 0.48);
+      const barGeo = new THREE.BoxGeometry(2.6, 0.08, 0.12);
+      this.disposables.push(cabMat, cabGeo, scrGeo, barGeo);
+
+      const arcCount = Math.min(20, usable.length);
+      for (let i = 0; i < arcCount; i++) {
+        const cell = usable[Math.floor((i * usable.length) / arcCount)];
+        const cx = cell.gx * CELL_SIZE;
+        const cz = cell.gz * CELL_SIZE;
+        const col = neonColors[i % neonColors.length];
+        const neonMat = new THREE.MeshStandardMaterial({
+          color: col,
+          emissive: col,
+          emissiveIntensity: 0.95,
+        });
+        this.disposables.push(neonMat);
+
+        const cab = new THREE.Group();
+        const body = new THREE.Mesh(cabGeo, cabMat);
+        body.position.y = 0.92;
+        const scr = new THREE.Mesh(scrGeo, neonMat);
+        scr.position.set(0, 1.32, 0.4);
+        const marquee = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.16, 0.12), neonMat);
+        marquee.position.set(0, 1.75, 0.36);
+        cab.add(body, scr, marquee);
+        cab.position.set(cx + 1.25, 0, cz - 1.25);
+        cab.rotation.y = (i % 4) * (Math.PI / 2);
+        this.root.add(cab);
+
+        if (i % 2 === 0) {
+          const bar = new THREE.Mesh(barGeo, neonMat);
+          bar.position.set(cx, WALL_HEIGHT - 0.16, cz);
+          this.root.add(bar);
+        }
+      }
+      return;
+    }
 
     if (levelId === 'level-11') {
       // Level 11: Outdoor Endless City — Streetlamps & urban street props along wide avenues
@@ -2864,25 +3168,27 @@ export class LevelManager {
       });
     }
 
-    // 道中に低確率（30%）でそのレベルの地図が落ちている！
-    if (def.id !== 'test-room' && cursor < filtered.length && randPick() < 0.3) {
-      const mapCell = filtered[cursor++];
+    // 道中に 20% の確率でそのレベルの地図を 4 つ出現させる！
+    if (def.id !== 'test-room' && randPick() < 0.2) {
       const mapTex = getMapSpriteTexture();
-      const mat = new THREE.SpriteMaterial({ map: mapTex, transparent: true });
-      const sprite = new THREE.Sprite(mat);
-      sprite.scale.set(0.85, 0.85, 1);
-      const baseY = 0.82;
-      sprite.position.set(mapCell.gx * CELL_SIZE, baseY, mapCell.gz * CELL_SIZE);
-      this.root.add(sprite);
-      this.pickups.push({
-        id: `pickup_map_${def.id}`,
-        kind: 'map',
-        position: new THREE.Vector3(mapCell.gx * CELL_SIZE, baseY, mapCell.gz * CELL_SIZE),
-        sprite,
-        baseY,
-        phase: 2.2,
-        cooldown: 0,
-      });
+      for (let m = 0; m < 4 && cursor < filtered.length; m++, cursor++) {
+        const mapCell = filtered[cursor];
+        const mat = new THREE.SpriteMaterial({ map: mapTex, transparent: true });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(0.85, 0.85, 1);
+        const baseY = 0.82;
+        sprite.position.set(mapCell.gx * CELL_SIZE, baseY, mapCell.gz * CELL_SIZE);
+        this.root.add(sprite);
+        this.pickups.push({
+          id: `pickup_map_${def.id}_${this.level1Stage}_${m}`,
+          kind: 'map',
+          position: new THREE.Vector3(mapCell.gx * CELL_SIZE, baseY, mapCell.gz * CELL_SIZE),
+          sprite,
+          baseY,
+          phase: 2.2 + m * 0.9,
+          cooldown: 0,
+        });
+      }
     }
   }
 
@@ -3120,6 +3426,33 @@ export class LevelManager {
         cooldown: 0,
       });
     });
+
+    // 20%の確率でステージ2の地図を4つ配置！
+    const randS2Map = this.createSeededRand('stage2_maps');
+    if (randS2Map() < 0.2) {
+      const mapTex = getMapSpriteTexture();
+      const spots: Array<[number, number]> = [
+        [-16, -12],
+        [16, -12],
+        [-16, 14],
+        [16, 14],
+      ];
+      spots.forEach(([mx, mz], m) => {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mapTex, transparent: true }));
+        sp.scale.set(0.85, 0.85, 1);
+        sp.position.set(mx, 0.82, mz);
+        this.root.add(sp);
+        this.pickups.push({
+          id: `pickup_map_level-1_2_${m}`,
+          kind: 'map',
+          position: new THREE.Vector3(mx, 0.82, mz),
+          sprite: sp,
+          baseY: 0.82,
+          phase: m * 0.9,
+          cooldown: 0,
+        });
+      });
+    }
   }
 
   private resolveStage2ParkingCollision(pos: THREE.Vector3, radius: number): void {
@@ -3515,6 +3848,33 @@ export class LevelManager {
       });
 
       this.exitPos.set(-28.2, FLOOR_STEP + 1.6, 0);
+    }
+
+    // 20%の確率でステージ3/4の地図を4つ配置！
+    const randMultiMap = this.createSeededRand(`stage${this.level1Stage}_maps`);
+    if (randMultiMap() < 0.2) {
+      const mapTex = getMapSpriteTexture();
+      const spots: Array<[number, number, number]> = [
+        [-10, 0.82, -12],
+        [10, 0.82, 12],
+        [-10, FLOOR_STEP + 0.82, 10],
+        [10, FLOOR_STEP + 0.82, -10],
+      ];
+      spots.forEach(([mx, my, mz], m) => {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mapTex, transparent: true }));
+        sp.scale.set(0.85, 0.85, 1);
+        sp.position.set(mx, my, mz);
+        this.root.add(sp);
+        this.pickups.push({
+          id: `pickup_map_level-1_${this.level1Stage}_${m}`,
+          kind: 'map',
+          position: new THREE.Vector3(mx, my, mz),
+          sprite: sp,
+          baseY: my,
+          phase: m * 0.9,
+          cooldown: 0,
+        });
+      });
     }
 
     // 各フロアに物資＆コインを配置
