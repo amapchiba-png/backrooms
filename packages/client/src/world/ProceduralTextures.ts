@@ -194,42 +194,37 @@ export function createWallTexture(def: LevelDefinition): THREE.CanvasTexture {
 }
 
 /**
- * Level 0 ノークリップ壁専用：他の壁より明らかに解像度が低く荒い（ドット粗め＋強いノイズ＋歪み縞）テクスチャ
+ * Level 0 ノークリップ壁専用：他の壁（256px滑らか）より圧倒的に解像度が低く荒い
+ * 極粗12×12モザイクドット＋強いモノクロ砂嵐ノイズ＋ズレた歪み縞テクスチャ
  */
 export function createRoughNoclipWallTexture(def: LevelDefinition): THREE.CanvasTexture {
-  const size = 28; // 通常の256pxに対して極端に粗い28px + NearestFilterでザラザラ＆ブロック荒れ！
+  const size = 12; // 通常の256pxに対して極端に粗い12px（約33cm角の巨大ブロック荒れ！）
   const [canvas, ctx] = createCanvas(size);
 
   ctx.fillStyle = def.wallColor;
   ctx.fillRect(0, 0, size, size);
 
-  // 歪んでズレた粗い縦縞
-  ctx.fillStyle = def.wallAccent;
-  for (let x = 0; x < size; x += 4) {
-    ctx.globalAlpha = 0.45;
-    ctx.fillRect(x, 0, 2, size);
-  }
-  // 強いブロックノイズ＆暗いシミ・グリッチ横線
-  ctx.globalAlpha = 1;
+  // 極太の荒い縦縞＋強い明暗ブロックノイズ
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const r = Math.random();
-      if (r < 0.22) {
-        ctx.fillStyle = 'rgba(28, 22, 8, 0.48)';
-        ctx.fillRect(x, y, 1, 1);
-      } else if (r < 0.36) {
-        ctx.fillStyle = 'rgba(255, 248, 180, 0.32)';
-        ctx.fillRect(x, y, 1, 1);
+      if (r < 0.28) {
+        ctx.fillStyle = '#1a1608'; // 濃い黒茶ブロック
+      } else if (r < 0.52) {
+        ctx.fillStyle = '#5c5220'; // 暗い黄土ブロック
+      } else if (r < 0.76) {
+        ctx.fillStyle = '#b8aa58'; // 荒い壁紙ブロック
+      } else if (r < 0.9) {
+        ctx.fillStyle = '#fef9c3'; // 白飛びノイズブロック
+      } else {
+        ctx.fillStyle = '#71717a'; // 砂嵐グレーノイズ
       }
-    }
-    if (y % 7 === 3) {
-      ctx.fillStyle = 'rgba(15, 12, 4, 0.35)';
-      ctx.fillRect(0, y, size, 1);
+      ctx.fillRect(x, y, 1, 1);
     }
   }
-  // 粗い巾木
-  ctx.fillStyle = '#29220e';
-  ctx.fillRect(0, size - 3, size, 3);
+  // 粗い巾木ライン
+  ctx.fillStyle = '#181408';
+  ctx.fillRect(0, size - 1, size, 1);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

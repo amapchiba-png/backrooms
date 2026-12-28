@@ -837,14 +837,14 @@ export class LevelManager {
       const faceX = nc.fromGx * CELL_SIZE + nc.dx * (CELL_SIZE / 2);
       const faceZ = nc.fromGz * CELL_SIZE + nc.dz * (CELL_SIZE / 2);
 
-      // 1. 当たり判定のない「偽の壁」（他の壁より明らかに解像度が粗くザラザラ・歪んだノークリップ壁！）
+      // 1. 当たり判定のない「偽の壁」（他の壁より圧倒的に解像度が粗い12×12モザイク＆動く砂嵐ノイズ壁！）
       const roughNoclipTex = createRoughNoclipWallTexture(def);
       this.noclipWallTex = roughNoclipTex;
       const fakeWallMat = new THREE.MeshStandardMaterial({
         map: roughNoclipTex,
-        color: 0xd6c870,
-        emissive: 0x3b3510,
-        emissiveIntensity: 0.35,
+        color: 0xffffff,
+        emissive: 0x26220c,
+        emissiveIntensity: 0.4,
         roughness: 1.0,
         metalness: 0.0,
         side: THREE.DoubleSide,
@@ -2252,27 +2252,35 @@ export class LevelManager {
       const mat = this.exitPortalMesh.material as THREE.MeshStandardMaterial;
       mat.emissiveIntensity = 0.65 + Math.sin(elapsed * 2.6) * 0.2;
     }
-    // Level 0 ノークリップ壁の粗いノイズテクスチャをリアルタイムでザラザラ動かす！
+    // Level 0 ノークリップ壁の極粗12×12モザイクノイズをリアルタイムでザラザラ動かす！
     if (this.noclipWallTex) {
       this.noclipNoiseAccum += dt;
-      if (this.noclipNoiseAccum >= 0.06) {
+      if (this.noclipNoiseAccum >= 0.07) {
         this.noclipNoiseAccum = 0;
         const img = this.noclipWallTex.image as HTMLCanvasElement;
         const ctx = img.getContext('2d');
         if (ctx) {
           const s = img.width;
-          // 高密度な砂嵐ブロックノイズ＋時折走る水平グリッチノイズ帯
-          for (let i = 0; i < 48; i++) {
+          // 粗いモザイクブロックを毎フレーム書き換えて強烈な壁ノイズを表現
+          for (let i = 0; i < 26; i++) {
             const rx = Math.floor(Math.random() * s);
-            const ry = Math.floor(Math.random() * (s - 3));
+            const ry = Math.floor(Math.random() * (s - 1));
             const r = Math.random();
             ctx.fillStyle =
-              r < 0.25 ? '#1c1917' : r < 0.55 ? '#52491b' : r < 0.8 ? '#c7b863' : '#fef9c3';
+              r < 0.26
+                ? '#181408'
+                : r < 0.5
+                  ? '#5c5220'
+                  : r < 0.74
+                    ? '#b8aa58'
+                    : r < 0.88
+                      ? '#fef9c3'
+                      : '#71717a';
             ctx.fillRect(rx, ry, 1, 1);
           }
-          if (Math.random() < 0.45) {
-            const gy = Math.floor(Math.random() * (s - 4));
-            ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.55)' : 'rgba(20,20,20,0.65)';
+          if (Math.random() < 0.5) {
+            const gy = Math.floor(Math.random() * (s - 1));
+            ctx.fillStyle = Math.random() < 0.5 ? '#e4e4e7' : '#09090b';
             ctx.fillRect(0, gy, s, 1);
           }
           this.noclipWallTex.needsUpdate = true;
