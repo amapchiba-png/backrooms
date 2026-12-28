@@ -257,11 +257,13 @@ export class AdminWarpModal {
   }
 
   open(): void {
+    this.unlocked = false;
     this.render();
     this.root.classList.remove('hidden');
   }
 
   close(): void {
+    this.unlocked = false;
     this.root.classList.add('hidden');
     this.onClose();
   }
