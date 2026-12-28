@@ -3,6 +3,7 @@ export type ItemTypeId =
   | 'battery'
   | 'battery_case'
   | 'plush_light'
+  | 'light_case'
   | 'juice'
   | 'juice_small'
   | 'energy_bar'
@@ -53,6 +54,7 @@ export interface ItemDefinition {
     rechargeFlashlight?: boolean;
     isBatteryCase?: boolean;
     isPlushLight?: boolean;
+    isLightCase?: boolean;
     unlockSmallBag?: boolean;
     preventDeathInMainHand?: boolean;
     turtleSaveChance?: number;
@@ -113,7 +115,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     width: 4,
     height: 10,
     category: 'helper',
-    description: '電池を最大20個までまとめてしまっておける専用ケース（サイズ 4×10）。',
+    description: '電池を最大40個までまとめてしまっておける専用ケース（サイズ 4×10）。',
     cranePrize: true,
     craneWeight: 8,
     accentColor: '#eab308',
@@ -138,6 +140,23 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     shopPrice: 2,
     effects: {
       isPlushLight: true,
+    },
+  },
+  light_case: {
+    id: 'light_case',
+    name: 'ライトケース',
+    shortName: 'ライトケース',
+    width: 4,
+    height: 10,
+    category: 'helper',
+    description: 'ぬいぐるみ用ライトを最大40個までまとめてしまっておける専用ケース（サイズ 4×10）。',
+    cranePrize: true,
+    craneWeight: 8,
+    accentColor: '#38bdf8',
+    bgColor: '#0c2d48',
+    shopPrice: 4,
+    effects: {
+      isLightCase: true,
     },
   },
   juice: {

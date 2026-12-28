@@ -9,6 +9,7 @@ export class SewingModal {
   private readonly matBarEl: HTMLDivElement;
   private readonly listEl: HTMLDivElement;
   private readonly statusEl: HTMLDivElement;
+  private withLight = false;
   private isOpen = false;
 
   constructor(inventory: InventoryManager, onClose: () => void) {
@@ -21,8 +22,8 @@ export class SewingModal {
       <div class="modal-card shop-modal-card">
         <div class="modal-header">
           <div>
-            <h2>🧵 裁縫セット（ぬいぐるみ作り）</h2>
-            <p class="modal-sub">針と布を使って、布の数に応じた可愛いぬいぐるみを作れます！</p>
+            <h2>🧵 裁縫セット（布・針 無限収納＆ライト同時装着）</h2>
+            <p class="modal-sub">布と針を無限にしまっておけます。ライトを入れて作ると最初から懐中電灯対応のぬいぐるみが完成します！</p>
           </div>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
         </div>
@@ -57,18 +58,47 @@ export class SewingModal {
   }
 
   private render(): void {
-    const cloths = this.inventory.countItemType('cloth');
-    const needles = this.inventory.countItemType('needle');
+    const bagCloth = this.inventory.countItemType('cloth');
+    const bagNeedle = this.inventory.countItemType('needle');
+    const totalCloth = this.inventory.sewingStoredCloth + bagCloth;
+    const totalNeedle = this.inventory.sewingStoredNeedle + bagNeedle;
+    const totalLights = this.inventory.countItemType('plush_light') + this.inventory.lightCaseCount;
+
     this.matBarEl.innerHTML = `
-      <span>🧵 所持している布: <strong>${cloths}枚</strong></span>
-      <span>🪡 所持している針: <strong>${needles}本</strong></span>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;justify-content:space-between;">
+        <span>🧵 布: <strong>${totalCloth}枚</strong> (収納:${this.inventory.sewingStoredCloth} / カバン:${bagCloth})</span>
+        <span>🪡 針: <strong>${totalNeedle}本</strong> (収納:${this.inventory.sewingStoredNeedle} / カバン:${bagNeedle})</span>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;">
+          <button type="button" class="btn btn-small btn-secondary" data-store-cloth ${bagCloth <= 0 ? 'disabled' : ''}>🧵 布を全部しまう</button>
+          <button type="button" class="btn btn-small btn-secondary" data-store-needle ${bagNeedle <= 0 ? 'disabled' : ''}>🪡 針を全部しまう</button>
+          <button type="button" class="btn btn-small ${this.withLight ? 'btn-accent' : 'btn-secondary'}" data-toggle-light>
+            🔦 ライトを入れる: ${this.withLight ? 'ON' : 'OFF'} (所持:${totalLights})
+          </button>
+        </div>
+      </div>
     `;
+
+    this.matBarEl.querySelector('[data-store-cloth]')?.addEventListener('click', () => {
+      const n = this.inventory.storeClothInSewing(9999);
+      this.statusEl.textContent = `🧵 布を ${n}枚 裁縫セットへ無限収納しました！`;
+      this.render();
+    });
+    this.matBarEl.querySelector('[data-store-needle]')?.addEventListener('click', () => {
+      const n = this.inventory.storeNeedleInSewing(9999);
+      this.statusEl.textContent = `🪡 針を ${n}本 裁縫セットへ無限収納しました！`;
+      this.render();
+    });
+    this.matBarEl.querySelector('[data-toggle-light]')?.addEventListener('click', () => {
+      this.withLight = !this.withLight;
+      this.render();
+    });
 
     this.listEl.innerHTML = '';
     for (const plushId of PLUSH_CRAFT_LIST) {
       const def = ITEM_DEFINITIONS[plushId];
       const cost = def.clothCost ?? 2;
-      const canCraft = needles >= 1 && cloths >= cost;
+      const canCraft =
+        totalNeedle >= 1 && totalCloth >= cost && (!this.withLight || totalLights >= 1);
 
       const card = document.createElement('div');
       card.className = 'shop-card';
@@ -79,13 +109,18 @@ export class SewingModal {
           <div class="shop-item-desc">${def.description}</div>
         </div>
         <button class="btn ${canCraft ? 'btn-primary' : 'btn-secondary'} btn-small" ${canCraft ? '' : 'disabled'}>
-          🧵 布${cost}で作る
+          🧵 布${cost}${this.withLight ? '＋🔦' : ''}で作る
         </button>
       `;
       card.querySelector('button')?.addEventListener('click', () => {
-        const res = this.inventory.craftPlushWithSewing(plushId);
+        const res = this.inventory.craftPlushWithSewing(
+          plushId,
+          totalCloth,
+          totalNeedle,
+          this.withLight,
+        );
         if (res.ok) {
-          this.statusEl.textContent = `🎉 「${def.name}」を手作りしました！`;
+          this.statusEl.textContent = `🎉 「${def.name}${res.lightAttached ? ' 🔦ライト装着済' : ''}」を手作りしました！${res.needleBroke ? '（⚠ 針が1本折れました）' : ''}`;
         } else if (res.reason) {
           this.statusEl.textContent = res.reason;
         }

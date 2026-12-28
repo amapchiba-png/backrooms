@@ -6,6 +6,7 @@ import {
 } from '@backrooms/shared';
 import {
   BATTERY_CASE_CAPACITY,
+  LIGHT_CASE_CAPACITY,
   type InventoryItem,
   type InventoryManager,
 } from '../inventory/InventoryManager';
@@ -205,7 +206,8 @@ export class BatteryCaseModal {
       <div class="fl-bar" style="margin-bottom:12px;"><div class="fl-bar-fill" style="width:${pct}%"></div></div>
       <div class="battery-choice-grid" style="margin-bottom:14px;">
         <button type="button" class="btn btn-primary" data-store="1" ${inBag <= 0 || stored >= BATTERY_CASE_CAPACITY ? 'disabled' : ''}>＋ 1個しまう</button>
-        <button type="button" class="btn btn-primary" data-store="20" ${inBag <= 0 || stored >= BATTERY_CASE_CAPACITY ? 'disabled' : ''}>＋ 全部しまう</button>
+        <button type="button" class="btn btn-primary" data-store="10" ${inBag <= 0 || stored >= BATTERY_CASE_CAPACITY ? 'disabled' : ''}>＋ 10個しまう</button>
+        <button type="button" class="btn btn-primary" data-store="${BATTERY_CASE_CAPACITY}" ${inBag <= 0 || stored >= BATTERY_CASE_CAPACITY ? 'disabled' : ''}>＋ 全部まとめてしまう</button>
         <button type="button" class="btn btn-secondary" data-take="1" ${stored <= 0 ? 'disabled' : ''}>－ 1個取り出す</button>
         <button type="button" class="btn btn-secondary" data-take="5" ${stored <= 0 ? 'disabled' : ''}>－ 5個取り出す</button>
       </div>
@@ -268,6 +270,130 @@ export class BatteryCaseModal {
         this.render();
       });
       plushGrid.appendChild(btn);
+    }
+  }
+}
+
+export interface LightCaseCallbacks {
+  onAttachedLightToPlush: (plushName: string) => void;
+  onClose: () => void;
+}
+
+export class LightCaseModal {
+  readonly root: HTMLDivElement;
+  private readonly inventory: InventoryManager;
+  private readonly callbacks: LightCaseCallbacks;
+  private readonly bodyEl: HTMLDivElement;
+  private isOpen = false;
+
+  constructor(inventory: InventoryManager, callbacks: LightCaseCallbacks) {
+    this.inventory = inventory;
+    this.callbacks = callbacks;
+
+    this.root = document.createElement('div');
+    this.root.className = 'modal-overlay hidden';
+    this.root.innerHTML = `
+      <div class="modal-card helper-modal-card">
+        <div class="modal-header">
+          <div>
+            <h2>🔦 ライトケース（4×10）</h2>
+            <p class="modal-sub">ぬいぐるみ用ライトを最大 ${LIGHT_CASE_CAPACITY} 個しまえます（ライトをケースへドラッグ＆ドロップでも収納可）</p>
+          </div>
+          <button class="btn btn-secondary" data-action="close">閉じる</button>
+        </div>
+        <div data-light-case-body></div>
+      </div>
+    `;
+
+    this.bodyEl = this.root.querySelector('[data-light-case-body]')!;
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    this.inventory.onChange(() => {
+      if (this.isOpen) this.render();
+    });
+  }
+
+  open(): void {
+    this.isOpen = true;
+    this.render();
+    this.root.classList.remove('hidden');
+  }
+
+  close(): void {
+    this.isOpen = false;
+    this.root.classList.add('hidden');
+    this.callbacks.onClose();
+  }
+
+  private render(): void {
+    const stored = this.inventory.lightCaseCount;
+    const inBag = this.inventory.countItemType('plush_light');
+    const pct = Math.round((stored / LIGHT_CASE_CAPACITY) * 100);
+
+    const allPlushies = [
+      ...(this.inventory.mainHand ? [this.inventory.mainHand] : []),
+      ...(this.inventory.subHand ? [this.inventory.subHand] : []),
+      ...this.inventory.items,
+      ...this.inventory.basket,
+      ...this.inventory.tempTray,
+    ].filter((it) => ITEM_DEFINITIONS[it.typeId].category === 'plush' && !it.hasLightAttached);
+
+    this.bodyEl.innerHTML = `
+      <div class="shop-balance-bar" style="margin-bottom:10px;">
+        <span>🔦 ケース内: <strong>${stored} / ${LIGHT_CASE_CAPACITY} 個</strong></span>
+        <span>🎒 カバン内: <strong>${inBag} 個</strong></span>
+      </div>
+      <div class="fl-bar" style="margin-bottom:12px;"><div class="fl-bar-fill" style="width:${pct}%"></div></div>
+      <div class="battery-choice-grid" style="margin-bottom:14px;">
+        <button type="button" class="btn btn-primary" data-lstore="1" ${inBag <= 0 || stored >= LIGHT_CASE_CAPACITY ? 'disabled' : ''}>＋ 1個しまう</button>
+        <button type="button" class="btn btn-primary" data-lstore="10" ${inBag <= 0 || stored >= LIGHT_CASE_CAPACITY ? 'disabled' : ''}>＋ 10個しまう</button>
+        <button type="button" class="btn btn-primary" data-lstore="${LIGHT_CASE_CAPACITY}" ${inBag <= 0 || stored >= LIGHT_CASE_CAPACITY ? 'disabled' : ''}>＋ 全部まとめてしまう</button>
+        <button type="button" class="btn btn-secondary" data-ltake="1" ${stored <= 0 ? 'disabled' : ''}>－ 1個取り出す</button>
+        <button type="button" class="btn btn-secondary" data-ltake="5" ${stored <= 0 ? 'disabled' : ''}>－ 5個取り出す</button>
+      </div>
+
+      <div class="section-label" style="margin-bottom:8px;">✨ ケースのライトをぬいぐるみに直接装着する</div>
+      <div class="plush-battery-grid" data-light-plush-grid></div>
+    `;
+
+    this.bodyEl.querySelectorAll('[data-lstore]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const n = parseInt((btn as HTMLElement).dataset.lstore ?? '1', 10);
+        this.inventory.storeLightsInCase(n);
+        this.render();
+      });
+    });
+    this.bodyEl.querySelectorAll('[data-ltake]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const n = parseInt((btn as HTMLElement).dataset.ltake ?? '1', 10);
+        const taken = this.inventory.withdrawLightsFromCase(n);
+        if (taken === 0) alert('カバンに空きスペースがありません！');
+        this.render();
+      });
+    });
+
+    const grid = this.bodyEl.querySelector('[data-light-plush-grid]')!;
+    if (allPlushies.length === 0) {
+      grid.innerHTML = `<div class="hand-empty" style="grid-column:1/-1;">ライト未装着のぬいぐるみがありません（裁縫セットで作成時に「ライトを入れる」も使えます）</div>`;
+    } else {
+      for (const plush of allPlushies) {
+        const def = ITEM_DEFINITIONS[plush.typeId];
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'plush-battery-card';
+        btn.disabled = stored <= 0;
+        btn.innerHTML = `
+          <img src="${getItemIconDataUrl(plush.typeId)}" alt="${def.name}" />
+          <div class="pb-name">${def.shortName}</div>
+          <div class="pb-rem">🔦 ライトを装着 (1個消費)</div>
+        `;
+        btn.addEventListener('click', () => {
+          if (this.inventory.attachLightFromCaseToPlush(plush.instanceId)) {
+            this.callbacks.onAttachedLightToPlush(def.name);
+          }
+          this.render();
+        });
+        grid.appendChild(btn);
+      }
     }
   }
 }

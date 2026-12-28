@@ -5,6 +5,7 @@ import { getItemIconDataUrl } from '../inventory/ItemArt';
 interface CranePrizeEntity {
   id: number;
   typeId: ItemTypeId;
+  isCoinBag50?: boolean;
   x: number;
   y: number;
   radius: number;
@@ -82,8 +83,7 @@ export class CraneGameModal {
         </div>
 
         <div class="crane-top-info">
-          <span>クレジット: <strong data-credits>0</strong></span>
-          <button class="btn btn-small btn-secondary" data-action="refill">無料コイン補充 (+5)</button>
+          <span>所持コイン: <strong data-credits>0</strong> 枚</span>
           <button class="btn btn-small btn-secondary" data-action="reset">景品補充</button>
         </div>
 
@@ -107,11 +107,6 @@ export class CraneGameModal {
     this.creditsEl = this.root.querySelector('[data-credits]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
-    this.root.querySelector('[data-action="refill"]')?.addEventListener('click', () => {
-      this.inventory.addCraneCredits(5);
-      this.updateCreditsUi();
-      this.statusEl.textContent = '無料コインを5枚補充しました！';
-    });
     this.root.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
       this.spawnPrizes();
       this.statusEl.textContent = '景品を補充しました！';
@@ -202,14 +197,16 @@ export class CraneGameModal {
       });
     });
 
-    // Add 2 extra random prizes
+    // Add 2 extra random prizes — 時々レアな「💰 コイン袋（50枚入り）」が出現！
     for (let i = 0; i < 2; i++) {
+      const isCoinBag = i === 0 && Math.random() < 0.25;
       const typeId = CRANE_PRIZE_POOL[Math.floor(Math.random() * CRANE_PRIZE_POOL.length)];
       const img = new Image();
-      img.src = getItemIconDataUrl(typeId);
+      img.src = isCoinBag ? this.createCoinBagDataUrl() : getItemIconDataUrl(typeId);
       this.prizes.push({
         id: 20 + i,
         typeId,
+        isCoinBag50: isCoinBag,
         x: this.chuteWidth + 60 + Math.random() * (this.W - this.chuteWidth - 110),
         y: this.floorY - 24,
         radius: 25,
@@ -219,10 +216,32 @@ export class CraneGameModal {
     }
   }
 
+  private createCoinBagDataUrl(): string {
+    const c = document.createElement('canvas');
+    c.width = 96;
+    c.height = 96;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#ca8a04';
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(48, 56, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(36, 20, 24, 14);
+    ctx.fillStyle = '#fef08a';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('50🪙', 48, 58);
+    return c.toDataURL('image/png');
+  }
+
   private triggerDrop(): void {
     if (this.phase !== 'idle') return;
     if (this.inventory.craneCredits <= 0) {
-      this.statusEl.textContent = 'クレジットが足りません！「無料コイン補充」を押してください。';
+      this.statusEl.textContent = 'コインが足りません！道中でコインを拾うか、売店でアイテムと取引しよう！';
       return;
     }
     this.inventory.addCraneCredits(-1);
@@ -279,7 +298,9 @@ export class CraneGameModal {
         if (grabbed) {
           grabbed.grabbed = true;
           this.heldPrize = grabbed;
-          this.statusEl.textContent = `「${ITEM_DEFINITIONS[grabbed.typeId].name}」を掴んだ！`;
+          this.statusEl.textContent = grabbed.isCoinBag50
+            ? '💰 レアな「コイン袋（50枚入り）」を掴んだ！！'
+            : `「${ITEM_DEFINITIONS[grabbed.typeId].name}」を掴んだ！`;
         } else {
           this.statusEl.textContent = 'おしい！スカってしまった...';
         }
@@ -313,12 +334,18 @@ export class CraneGameModal {
         const won = this.heldPrize;
         this.heldPrize = null;
         this.prizes = this.prizes.filter((p) => p.id !== won.id);
-        const def = ITEM_DEFINITIONS[won.typeId];
-        const added = this.inventory.addItem(won.typeId);
-        if (added) {
-          this.statusEl.textContent = `🎉 「${def.name}」を獲得！カバンに入れました（次回に持ち越せます）`;
+        if (won.isCoinBag50) {
+          this.inventory.addCraneCredits(50);
+          this.updateCreditsUi();
+          this.statusEl.textContent = '🎉💰 レア「コイン袋（50枚入り）」を獲得！コインが +50枚 増えた！';
         } else {
-          this.statusEl.textContent = `⚠ 「${def.name}」を掴みましたがカバンがいっぱいです！整理してください。`;
+          const def = ITEM_DEFINITIONS[won.typeId];
+          const added = this.inventory.addItem(won.typeId);
+          if (added) {
+            this.statusEl.textContent = `🎉 「${def.name}」を獲得！カバンに入れました（次回に持ち越せます）`;
+          } else {
+            this.statusEl.textContent = `⚠ 「${def.name}」を掴みましたがカバンがいっぱいです！整理してください。`;
+          }
         }
       }
       if (this.clawOpen >= 1) {

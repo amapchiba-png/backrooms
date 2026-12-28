@@ -265,6 +265,39 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       break;
     }
 
+    case 'light_case': {
+      // Rugged sky-blue & white LED light storage case (holds 40 lights)
+      ctx.save();
+      const lcGrad = ctx.createLinearGradient(11 * s, 10 * s, 53 * s, 54 * s);
+      lcGrad.addColorStop(0, '#1e3a8a');
+      lcGrad.addColorStop(0.5, '#0f172a');
+      lcGrad.addColorStop(1, '#082f49');
+      ctx.fillStyle = lcGrad;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.4 * s;
+      ctx.beginPath();
+      ctx.roundRect(11 * s, 10 * s, 42 * s, 44 * s, 6 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 3; col++) {
+          const lx = (16.5 + col * 11.2) * s;
+          const ly = (14.5 + row * 8.6) * s;
+          ctx.fillStyle = '#334155';
+          ctx.fillRect(lx, ly, 6.2 * s, 5.4 * s);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillRect(lx + 5.8 * s, ly + 0.6 * s, 2.4 * s, 4.2 * s);
+        }
+      }
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.roundRect(24 * s, 50 * s, 16 * s, 4.5 * s, 1.5 * s);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+
     case 'battery_case': {
       // Rugged hard-shell yellow & charcoal battery case with shaded cells inside
       ctx.save();

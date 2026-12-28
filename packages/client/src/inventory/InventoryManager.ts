@@ -14,7 +14,8 @@ export const MAX_SMALL_BAGS = 3;
 export const SMALL_BAG_KINDS: BagKind[] = ['small-1', 'small-2', 'small-3'];
 export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
-export const BATTERY_CASE_CAPACITY = 20;
+export const BATTERY_CASE_CAPACITY = 40;
+export const LIGHT_CASE_CAPACITY = 40;
 export const TEMP_TRAY_CAPACITY = 6;
 
 export interface LetterMetadata {
@@ -58,6 +59,10 @@ export interface SerializedInventoryState {
   headphonesOwned: boolean;
   flashlightSeconds: number;
   batteryCaseCount?: number;
+  lightCaseCount?: number;
+  sewingStoredCloth?: number;
+  sewingStoredNeedle?: number;
+  coinUpdate100Applied?: boolean;
   plushChargeSeconds?: Record<string, number>;
   plushInsertedBatteries?: Record<string, number>;
   unlockedMaps?: Record<string, DiscoveredLevelMap>;
@@ -86,14 +91,20 @@ export class InventoryManager {
   smallBagCount = 0; // 0 〜 3 個まで解放可能
   headphonesOwned = false;
   flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
-  /** 電池ケース（4×10）内にしまわれている電池の数（最大20個） */
+  /** 電池ケース（4×10）内にしまわれている電池の数（最大40個） */
   batteryCaseCount = 0;
+  /** ライトケース（4×10）内にしまわれているライトの数（最大40個） */
+  lightCaseCount = 0;
+  /** 裁縫セットに無限にしまっておける布と針の数 */
+  sewingStoredCloth = 0;
+  sewingStoredNeedle = 0;
+  private coinUpdate100Applied = false;
   /** モーター内蔵ぬいぐるみ（イルカ30分/ライオン20分/ワニ15分/鳥30分）の残り稼働秒数 */
   plushChargeSeconds: Record<string, number> = {};
   /** 各ぬいぐるみに現在入れている電池の個数（必要数に達すると稼働可能！） */
   plushInsertedBatteries: Record<string, number> = {};
   unlockedMaps: Record<string, DiscoveredLevelMap> = {};
-  craneCredits = 10;
+  craneCredits = 100;
   bestClearedDifficulty: string | null = null;
   playerName = 'Wanderer';
   roomId = 'default';
@@ -923,7 +934,79 @@ export class InventoryManager {
   }
 
   /**
-   * 電池ケースにカバンの電池をしまう（最大20個）
+   * ライトケースにカバンのライトをまとめてしまう（最大40個）
+   */
+  storeLightsInCase(count: number): number {
+    const space = LIGHT_CASE_CAPACITY - this.lightCaseCount;
+    const owned = this.countItemType('plush_light');
+    const toStore = Math.min(space, owned, Math.max(0, count));
+    if (toStore <= 0) return 0;
+    this.removeMultipleOfType('plush_light', toStore);
+    this.lightCaseCount += toStore;
+    this.emit();
+    return toStore;
+  }
+
+  storeSingleLightInstanceInCase(instanceId: string): boolean {
+    if (this.lightCaseCount >= LIGHT_CASE_CAPACITY) return false;
+    const item = this.getItemById(instanceId);
+    if (!item || item.typeId !== 'plush_light') return false;
+    this.removeItem(instanceId);
+    this.lightCaseCount += 1;
+    this.emit();
+    return true;
+  }
+
+  withdrawLightsFromCase(count: number): number {
+    const available = Math.min(this.lightCaseCount, Math.max(0, count));
+    let moved = 0;
+    for (let i = 0; i < available; i++) {
+      const added = this.addItem('plush_light');
+      if (!added) break;
+      this.lightCaseCount -= 1;
+      moved += 1;
+    }
+    if (moved > 0) this.emit();
+    return moved;
+  }
+
+  attachLightFromCaseToPlush(plushInstanceId: string): boolean {
+    if (this.lightCaseCount <= 0) return false;
+    const plush = this.getItemById(plushInstanceId);
+    if (!plush || ITEM_DEFINITIONS[plush.typeId].category !== 'plush' || plush.hasLightAttached) {
+      return false;
+    }
+    this.lightCaseCount -= 1;
+    plush.hasLightAttached = true;
+    this.emit();
+    return true;
+  }
+
+  /**
+   * 裁縫セットに布・針を無限にしまう
+   */
+  storeClothInSewing(count: number): number {
+    const owned = this.countItemType('cloth');
+    const toStore = Math.min(owned, Math.max(0, count));
+    if (toStore <= 0) return 0;
+    this.removeMultipleOfType('cloth', toStore);
+    this.sewingStoredCloth += toStore;
+    this.emit();
+    return toStore;
+  }
+
+  storeNeedleInSewing(count: number): number {
+    const owned = this.countItemType('needle');
+    const toStore = Math.min(owned, Math.max(0, count));
+    if (toStore <= 0) return 0;
+    this.removeMultipleOfType('needle', toStore);
+    this.sewingStoredNeedle += toStore;
+    this.emit();
+    return toStore;
+  }
+
+  /**
+   * 電池ケースにカバンの電池をしまう（最大40個）
    */
   storeBatteriesInCase(count: number): number {
     const space = BATTERY_CASE_CAPACITY - this.batteryCaseCount;
@@ -991,40 +1074,75 @@ export class InventoryManager {
 
   /**
    * 裁縫セット（布＋針）でぬいぐるみをクラフトする
-   * ・布はクラフトする量に応じてその数ぶん減る
+   * ・裁縫セットに無限収納した布・針とカバン内の布・針の両方を使用可能
+   * ・withLight = true の場合、ライトを1個消費して最初からライト装着済みのぬいぐるみを作成！
    * ・針は20%の確率で折れて1本消えてしまう
    */
   craftPlushWithSewing(
     targetPlushId: ItemTypeId,
     availableCloth?: number,
     availableNeedle?: number,
-  ): { ok: boolean; needleBroke?: boolean; reason?: string } {
+    withLight = false,
+  ): { ok: boolean; needleBroke?: boolean; lightAttached?: boolean; reason?: string } {
     const def = ITEM_DEFINITIONS[targetPlushId];
     const clothNeeded = def.clothCost ?? 2;
-    const needleCount = availableNeedle ?? this.countItemType('needle');
-    const clothCount = availableCloth ?? this.countItemType('cloth');
+    const totalCloth = this.sewingStoredCloth + this.countItemType('cloth');
+    const totalNeedle = this.sewingStoredNeedle + this.countItemType('needle');
+    const needleCount = availableNeedle ?? totalNeedle;
+    const clothCount = availableCloth ?? totalCloth;
 
-    if (needleCount < 1) {
-      return { ok: false, reason: '🪡 針スロットに針を1本以上入れてください！' };
+    if (needleCount < 1 || totalNeedle < 1) {
+      return { ok: false, reason: '🪡 針が1本以上必要です！' };
     }
-    if (clothCount < clothNeeded) {
+    if (clothCount < clothNeeded || totalCloth < clothNeeded) {
       return {
         ok: false,
-        reason: `🧵 ${def.name}を作るには布が${clothNeeded}枚必要です（スロット内: ${clothCount}枚）`,
+        reason: `🧵 ${def.name}を作るには布が${clothNeeded}枚必要です（合計: ${totalCloth}枚）`,
       };
     }
+
+    const totalLights = this.countItemType('plush_light') + this.lightCaseCount;
+    if (withLight && totalLights < 1) {
+      return {
+        ok: false,
+        reason: '🔦 ライトを入れて作るにはライトが1個以上必要です（カバンまたはライトケース）！',
+      };
+    }
+
     const created = this.addItem(targetPlushId);
     if (!created) {
       return { ok: false, reason: '⚠ カバンがいっぱいでぬいぐるみを作れません！' };
     }
-    this.removeMultipleOfType('cloth', clothNeeded);
 
-    // 針は20%の確率で折れて1本消える
+    // 布を消費（裁縫セット内から優先）
+    const fromStoredCloth = Math.min(this.sewingStoredCloth, clothNeeded);
+    this.sewingStoredCloth -= fromStoredCloth;
+    const remCloth = clothNeeded - fromStoredCloth;
+    if (remCloth > 0) {
+      this.removeMultipleOfType('cloth', remCloth);
+    }
+
+    // ライトを入れて作る場合はライトを1個消費して即装着！
+    if (withLight) {
+      if (this.lightCaseCount > 0) {
+        this.lightCaseCount -= 1;
+      } else {
+        this.removeMultipleOfType('plush_light', 1);
+      }
+      created.hasLightAttached = true;
+    }
+
+    // 針は20%の確率で折れて1本消える（裁縫セット内から優先）
     const needleBroke = Math.random() < 0.2;
     if (needleBroke) {
-      this.removeMultipleOfType('needle', 1);
+      if (this.sewingStoredNeedle > 0) {
+        this.sewingStoredNeedle -= 1;
+      } else {
+        this.removeMultipleOfType('needle', 1);
+      }
     }
-    return { ok: true, needleBroke };
+    this.emit();
+    return { ok: true, needleBroke, lightAttached: withLight };
   }
 
   hasTurtleInMainHand(): boolean {
@@ -1081,6 +1199,10 @@ export class InventoryManager {
         headphonesOwned: this.headphonesOwned,
         flashlightSeconds: this.flashlightSeconds,
         batteryCaseCount: this.batteryCaseCount,
+        lightCaseCount: this.lightCaseCount,
+        sewingStoredCloth: this.sewingStoredCloth,
+        sewingStoredNeedle: this.sewingStoredNeedle,
+        coinUpdate100Applied: this.coinUpdate100Applied,
         plushChargeSeconds: this.plushChargeSeconds,
         plushInsertedBatteries: this.plushInsertedBatteries,
         unlockedMaps: this.unlockedMaps,
@@ -1141,6 +1263,18 @@ export class InventoryManager {
             Math.min(BATTERY_CASE_CAPACITY, Math.floor(data.batteryCaseCount)),
           );
         }
+        if (typeof data.lightCaseCount === 'number' && Number.isFinite(data.lightCaseCount)) {
+          this.lightCaseCount = Math.max(
+            0,
+            Math.min(LIGHT_CASE_CAPACITY, Math.floor(data.lightCaseCount)),
+          );
+        }
+        if (typeof data.sewingStoredCloth === 'number' && Number.isFinite(data.sewingStoredCloth)) {
+          this.sewingStoredCloth = Math.max(0, Math.floor(data.sewingStoredCloth));
+        }
+        if (typeof data.sewingStoredNeedle === 'number' && Number.isFinite(data.sewingStoredNeedle)) {
+          this.sewingStoredNeedle = Math.max(0, Math.floor(data.sewingStoredNeedle));
+        }
         if (data.plushChargeSeconds && typeof data.plushChargeSeconds === 'object') {
           this.plushChargeSeconds = { ...data.plushChargeSeconds };
         }
@@ -1157,6 +1291,14 @@ export class InventoryManager {
         }
         if (typeof data.craneCredits === 'number' && Number.isFinite(data.craneCredits)) {
           this.craneCredits = Math.max(0, Math.floor(data.craneCredits));
+        }
+        // この更新を適用した際に一度だけコインの数を 100 にする！
+        if (!data.coinUpdate100Applied) {
+          this.craneCredits = 100;
+          this.coinUpdate100Applied = true;
+          this.save();
+        } else {
+          this.coinUpdate100Applied = true;
         }
         if (typeof data.bestClearedDifficulty === 'string') {
           this.bestClearedDifficulty = data.bestClearedDifficulty;

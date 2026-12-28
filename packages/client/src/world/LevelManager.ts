@@ -2255,20 +2255,25 @@ export class LevelManager {
     // Level 0 ノークリップ壁の粗いノイズテクスチャをリアルタイムでザラザラ動かす！
     if (this.noclipWallTex) {
       this.noclipNoiseAccum += dt;
-      if (this.noclipNoiseAccum >= 0.1) {
+      if (this.noclipNoiseAccum >= 0.06) {
         this.noclipNoiseAccum = 0;
         const img = this.noclipWallTex.image as HTMLCanvasElement;
         const ctx = img.getContext('2d');
         if (ctx) {
           const s = img.width;
-          // ランダムなブロックノイズを数ピクセル書き換えて砂嵐感を演出
-          for (let i = 0; i < 24; i++) {
+          // 高密度な砂嵐ブロックノイズ＋時折走る水平グリッチノイズ帯
+          for (let i = 0; i < 48; i++) {
             const rx = Math.floor(Math.random() * s);
             const ry = Math.floor(Math.random() * (s - 3));
             const r = Math.random();
             ctx.fillStyle =
-              r < 0.35 ? '#3a3210' : r < 0.7 ? '#c7b863' : '#fef9c3';
+              r < 0.25 ? '#1c1917' : r < 0.55 ? '#52491b' : r < 0.8 ? '#c7b863' : '#fef9c3';
             ctx.fillRect(rx, ry, 1, 1);
+          }
+          if (Math.random() < 0.45) {
+            const gy = Math.floor(Math.random() * (s - 4));
+            ctx.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.55)' : 'rgba(20,20,20,0.65)';
+            ctx.fillRect(0, gy, s, 1);
           }
           this.noclipWallTex.needsUpdate = true;
         }

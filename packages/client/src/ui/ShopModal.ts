@@ -10,6 +10,7 @@ const SHOP_ITEM_IDS: ItemTypeId[] = [
   'battery',
   'battery_case',
   'plush_light',
+  'light_case',
   'axolotl_plush',
   'dog_plush',
   'cat_plush',
@@ -28,6 +29,17 @@ const SHOP_ITEM_IDS: ItemTypeId[] = [
 ];
 
 const HEADPHONES_PRICE = 5;
+
+const TRADE_IN_ITEMS: Array<{ typeId: ItemTypeId; coins: number }> = [
+  { typeId: 'almond_water', coins: 2 },
+  { typeId: 'juice', coins: 3 },
+  { typeId: 'juice_small', coins: 1 },
+  { typeId: 'energy_bar', coins: 2 },
+  { typeId: 'battery', coins: 1 },
+  { typeId: 'plush_light', coins: 2 },
+  { typeId: 'cloth', coins: 1 },
+  { typeId: 'needle', coins: 1 },
+];
 
 export class ShopModal {
   readonly root: HTMLDivElement;
@@ -49,7 +61,7 @@ export class ShopModal {
         <div class="modal-header">
           <div>
             <h2>🏪 Backrooms 売店</h2>
-            <p class="modal-sub">道中で拾ったコインでヘッドホン・飲食類・お助けアイテムを購入できます</p>
+            <p class="modal-sub">コインでの購入に加え、アーモンドウォーターなどのアイテム取引（コイン交換）もできます</p>
           </div>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
         </div>
@@ -89,6 +101,44 @@ export class ShopModal {
   private render(): void {
     this.coinsEl.textContent = String(this.inventory.craneCredits);
     this.listEl.innerHTML = '';
+
+    // 0. Item Barter / Trade-in Section (アーモンドウォーター等との取引)
+    const tradeHeader = document.createElement('div');
+    tradeHeader.className = 'section-label';
+    tradeHeader.style.gridColumn = '1 / -1';
+    tradeHeader.textContent = '🔄 アイテム取引（所持アイテムをコインと交換）';
+    this.listEl.appendChild(tradeHeader);
+
+    for (const offer of TRADE_IN_ITEMS) {
+      const def = ITEM_DEFINITIONS[offer.typeId];
+      const owned = this.inventory.countItemType(offer.typeId);
+      const card = document.createElement('div');
+      card.className = 'shop-card';
+      card.innerHTML = `
+        <img class="shop-item-img" src="${getItemIconDataUrl(offer.typeId)}" alt="${def.name}" />
+        <div class="shop-card-body">
+          <div class="shop-item-name">${def.name} <small>(所持: ${owned}個)</small></div>
+          <div class="shop-item-desc">1個渡すと 🪙 ${offer.coins} 枚と交換できます</div>
+        </div>
+        <button class="btn btn-accent btn-small" ${owned <= 0 ? 'disabled' : ''}>🔄 +🪙${offer.coins}</button>
+      `;
+      card.querySelector('button')?.addEventListener('click', () => {
+        const removed = this.inventory.removeMultipleOfType(offer.typeId, 1);
+        if (removed.length > 0) {
+          this.inventory.addCraneCredits(offer.coins);
+          this.statusEl.textContent = `🔄 「${def.name}」を取引してコイン +${offer.coins} 枚を獲得！`;
+          this.render();
+        }
+      });
+      this.listEl.appendChild(card);
+    }
+
+    const buyHeader = document.createElement('div');
+    buyHeader.className = 'section-label';
+    buyHeader.style.gridColumn = '1 / -1';
+    buyHeader.style.marginTop = '8px';
+    buyHeader.textContent = '🛒 アイテム購入（コインで購入）';
+    this.listEl.appendChild(buyHeader);
 
     // 1. Special One-Time Purchase: Headphones
     const hpCard = document.createElement('div');

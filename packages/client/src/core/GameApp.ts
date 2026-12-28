@@ -21,6 +21,7 @@ import {
   AdminWarpModal,
   BatteryCaseModal,
   BatteryUseModal,
+  LightCaseModal,
 } from '../ui/BatteryAndAdminModals';
 import { CraneGameModal } from '../ui/CraneGameModal';
 import { GameHud } from '../ui/GameHud';
@@ -85,6 +86,7 @@ export class GameApp {
   private readonly mapViewerModal: MapViewerModal;
   private readonly batteryUseModal: BatteryUseModal;
   private readonly batteryCaseModal: BatteryCaseModal;
+  private readonly lightCaseModal: LightCaseModal;
   private readonly adminWarpModal: AdminWarpModal;
   private readonly sewingModal: SewingModal;
   private readonly headphoneModal: HeadphoneModal;
@@ -293,6 +295,21 @@ export class GameApp {
       },
     });
 
+    this.lightCaseModal = new LightCaseModal(this.inventory, {
+      onAttachedLightToPlush: (plushName) => {
+        this.audio.playPickup();
+        this.hud.showToast(
+          `🔦 ライトケースから「${plushName}」にライトを装着しました！持ったまま懐中電灯が使えます！`,
+          3400,
+        );
+      },
+      onClose: () => {
+        if (this.mode === 'playing' && !this.bagModal.opened) {
+          this.player.setActive(true);
+        }
+      },
+    });
+
     this.adminWarpModal = new AdminWarpModal(
       (levelId, stage) => this.startAdminWarp(levelId, stage ?? 1),
       () => {
@@ -401,6 +418,7 @@ export class GameApp {
     this.container.appendChild(this.mapViewerModal.root);
     this.container.appendChild(this.batteryUseModal.root);
     this.container.appendChild(this.batteryCaseModal.root);
+    this.container.appendChild(this.lightCaseModal.root);
     this.container.appendChild(this.adminWarpModal.root);
     this.container.appendChild(this.sewingModal.root);
     this.container.appendChild(this.headphoneModal.root);
@@ -1484,6 +1502,12 @@ export class GameApp {
     if (eff.isBatteryCase) {
       if (this.mode === 'playing') this.player.setActive(false);
       this.batteryCaseModal.open();
+      return;
+    }
+
+    if (eff.isLightCase) {
+      if (this.mode === 'playing') this.player.setActive(false);
+      this.lightCaseModal.open();
       return;
     }
 

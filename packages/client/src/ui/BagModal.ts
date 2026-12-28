@@ -10,6 +10,8 @@ import {
 import {
   BASKET_MAX_PER_TYPE,
   BASKET_MAX_TYPES,
+  BATTERY_CASE_CAPACITY,
+  LIGHT_CASE_CAPACITY,
   MAX_SMALL_BAGS,
   SMALL_BAG_KINDS,
   TEMP_TRAY_CAPACITY,
@@ -38,6 +40,7 @@ export class BagModal {
   private sewingSectionOpen = false;
   private sewingClothSlot = 0;
   private sewingNeedleSlot = 0;
+  private sewingWithLight = false;
   private sewingStatusMsg = '';
 
   private longPressTimer: number | null = null;
@@ -410,34 +413,43 @@ export class BagModal {
     }
     this.sewingPanelEl.classList.remove('hidden');
 
-    const ownedCloth = this.inventory.countItemType('cloth');
-    const ownedNeedle = this.inventory.countItemType('needle');
-    this.sewingClothSlot = Math.max(0, Math.min(ownedCloth, this.sewingClothSlot));
-    this.sewingNeedleSlot = Math.max(0, Math.min(ownedNeedle, this.sewingNeedleSlot));
+    const storedCloth = this.inventory.sewingStoredCloth;
+    const storedNeedle = this.inventory.sewingStoredNeedle;
+    const bagCloth = this.inventory.countItemType('cloth');
+    const bagNeedle = this.inventory.countItemType('needle');
+    const totalCloth = storedCloth + bagCloth;
+    const totalNeedle = storedNeedle + bagNeedle;
+    const totalLights = this.inventory.lightCaseCount + this.inventory.countItemType('plush_light');
 
     this.sewingPanelEl.innerHTML = `
       <div class="inline-sewing-header">
-        <div class="section-label">🧵 裁縫画面（布と針のみセット可・針は20%で折れる）</div>
+        <div class="section-label">🧵 裁縫画面（布・針は無限に収納可・針は20%で折れる）</div>
         <button type="button" class="btn btn-small btn-secondary" data-close-sewing>閉じる</button>
       </div>
 
       <div class="sewing-slots-row">
         <div class="sewing-slot-card">
-          <button type="button" class="quick-slot-btn ${this.sewingClothSlot > 0 ? 'active' : ''}" data-add-cloth>
+          <button type="button" class="quick-slot-btn ${totalCloth > 0 ? 'active' : ''}" data-store-all-cloth ${bagCloth <= 0 ? 'disabled' : ''}>
             <img src="${getItemIconDataUrl('cloth')}" alt="布" />
-            <span class="qs-name">布を入れる</span>
-            <span class="qs-count">*${this.sewingClothSlot}/${ownedCloth}</span>
+            <span class="qs-name">布を全部しまう</span>
+            <span class="qs-count">収納:${storedCloth} / 鞄:${bagCloth}</span>
           </button>
-          <button type="button" class="btn btn-small btn-secondary" data-sub-cloth>-1</button>
         </div>
 
         <div class="sewing-slot-card">
-          <button type="button" class="quick-slot-btn ${this.sewingNeedleSlot > 0 ? 'active' : ''}" data-add-needle>
+          <button type="button" class="quick-slot-btn ${totalNeedle > 0 ? 'active' : ''}" data-store-all-needle ${bagNeedle <= 0 ? 'disabled' : ''}>
             <img src="${getItemIconDataUrl('needle')}" alt="針" />
-            <span class="qs-name">針を入れる</span>
-            <span class="qs-count">*${this.sewingNeedleSlot}/${ownedNeedle}</span>
+            <span class="qs-name">針を全部しまう</span>
+            <span class="qs-count">収納:${storedNeedle} / 鞄:${bagNeedle}</span>
           </button>
-          <button type="button" class="btn btn-small btn-secondary" data-sub-needle>-1</button>
+        </div>
+
+        <div class="sewing-slot-card">
+          <button type="button" class="quick-slot-btn ${this.sewingWithLight ? 'active' : ''}" data-toggle-sewing-light>
+            <img src="${getItemIconDataUrl('plush_light')}" alt="ライト" />
+            <span class="qs-name">ライトを入れる</span>
+            <span class="qs-count">${this.sewingWithLight ? 'ON' : 'OFF'} (所持:${totalLights})</span>
+          </button>
         </div>
       </div>
 
@@ -450,58 +462,51 @@ export class BagModal {
       this.sewingSectionOpen = false;
       this.render();
     });
-    this.sewingPanelEl.querySelector('[data-add-cloth]')?.addEventListener('click', () => {
-      if (this.sewingClothSlot < ownedCloth) {
-        this.sewingClothSlot += 1;
-        this.renderInlineSewing();
-      }
+    this.sewingPanelEl.querySelector('[data-store-all-cloth]')?.addEventListener('click', () => {
+      const moved = this.inventory.storeClothInSewing(9999);
+      if (moved > 0) this.sewingStatusMsg = `🧵 布を ${moved}個 裁縫セットにしまいました！`;
+      this.render();
     });
-    this.sewingPanelEl.querySelector('[data-sub-cloth]')?.addEventListener('click', () => {
-      if (this.sewingClothSlot > 0) {
-        this.sewingClothSlot -= 1;
-        this.renderInlineSewing();
-      }
+    this.sewingPanelEl.querySelector('[data-store-all-needle]')?.addEventListener('click', () => {
+      const moved = this.inventory.storeNeedleInSewing(9999);
+      if (moved > 0) this.sewingStatusMsg = `🪡 針を ${moved}個 裁縫セットにしまいました！`;
+      this.render();
     });
-    this.sewingPanelEl.querySelector('[data-add-needle]')?.addEventListener('click', () => {
-      if (this.sewingNeedleSlot < ownedNeedle) {
-        this.sewingNeedleSlot += 1;
-        this.renderInlineSewing();
-      }
-    });
-    this.sewingPanelEl.querySelector('[data-sub-needle]')?.addEventListener('click', () => {
-      if (this.sewingNeedleSlot > 0) {
-        this.sewingNeedleSlot -= 1;
-        this.renderInlineSewing();
-      }
+    this.sewingPanelEl.querySelector('[data-toggle-sewing-light]')?.addEventListener('click', () => {
+      this.sewingWithLight = !this.sewingWithLight;
+      this.renderInlineSewing();
     });
 
     const recipesEl = this.sewingPanelEl.querySelector('[data-sewing-recipes]')!;
     for (const plushId of PLUSH_CRAFT_LIST) {
       const def = ITEM_DEFINITIONS[plushId];
       const cost = def.clothCost ?? 2;
-      const canCraft = this.sewingNeedleSlot >= 1 && this.sewingClothSlot >= cost;
+      const canCraft =
+        totalNeedle >= 1 &&
+        totalCloth >= cost &&
+        (!this.sewingWithLight || totalLights >= 1);
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `quick-slot-btn sewing-recipe-btn ${canCraft ? 'active' : ''}`;
       btn.disabled = !canCraft;
       btn.innerHTML = `
         <img src="${getItemIconDataUrl(plushId)}" alt="${def.shortName}" />
-        <span class="qs-name">${def.shortName}</span>
-        <span class="qs-count">布*${cost}</span>
+        <span class="qs-name">${def.shortName}${this.sewingWithLight ? ' 🔦' : ''}</span>
+        <span class="qs-count">布*${cost}${this.sewingWithLight ? '+🔦1' : ''}</span>
       `;
       btn.addEventListener('click', () => {
         const res = this.inventory.craftPlushWithSewing(
           plushId,
-          this.sewingClothSlot,
-          this.sewingNeedleSlot,
+          totalCloth,
+          totalNeedle,
+          this.sewingWithLight,
         );
         if (res.ok) {
-          this.sewingClothSlot = Math.max(0, this.sewingClothSlot - cost);
+          const lightNote = res.lightAttached ? '（🔦ライト内蔵済！）' : '';
           if (res.needleBroke) {
-            this.sewingNeedleSlot = Math.max(0, this.sewingNeedleSlot - 1);
-            this.sewingStatusMsg = `🎉 ${def.name}を作成！（⚠ 針が折れて1本消えてしまった！）`;
+            this.sewingStatusMsg = `🎉 ${def.name}${lightNote}を作成！（⚠ 針が折れて1本消えてしまった！）`;
           } else {
-            this.sewingStatusMsg = `🎉 ${def.name}を作成しました！`;
+            this.sewingStatusMsg = `🎉 ${def.name}${lightNote}を作成しました！`;
           }
         } else {
           this.sewingStatusMsg = res.reason ?? '作成できません';
@@ -535,10 +540,12 @@ export class BagModal {
 
       const labelText =
         item.typeId === 'battery_case'
-          ? `${def.shortName} (${this.inventory.batteryCaseCount}/20)`
-          : item.hasLightAttached
-            ? `${def.shortName} 🔦`
-            : def.shortName;
+          ? `${def.shortName} (${this.inventory.batteryCaseCount}/${BATTERY_CASE_CAPACITY})`
+          : item.typeId === 'light_case'
+            ? `${def.shortName} (${this.inventory.lightCaseCount}/${LIGHT_CASE_CAPACITY})`
+            : item.hasLightAttached
+              ? `${def.shortName} 🔦`
+              : def.shortName;
 
       el.innerHTML = `
         <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
@@ -869,6 +876,17 @@ export class BagModal {
     return null;
   }
 
+  private findLightCaseElementAt(clientX: number, clientY: number): HTMLElement | null {
+    const cases = this.root.querySelectorAll<HTMLElement>('[data-type-id="light_case"]');
+    for (const el of cases) {
+      const r = el.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return el;
+      }
+    }
+    return null;
+  }
+
   private findPlushTargetElementAt(clientX: number, clientY: number): HTMLElement | null {
     const candidates = this.root.querySelectorAll<HTMLElement>('[data-instance-id][data-type-id]');
     for (const el of candidates) {
@@ -908,6 +926,11 @@ export class BagModal {
       }
     }
     if (item.typeId === 'plush_light') {
+      const targetLightCase = this.findLightCaseElementAt(clientX, clientY);
+      if (targetLightCase) {
+        targetLightCase.classList.add('battery-case-drop-target');
+        return;
+      }
       const targetPlush = this.findPlushTargetElementAt(clientX, clientY);
       if (targetPlush) {
         targetPlush.classList.add('battery-case-drop-target');
@@ -988,14 +1011,29 @@ export class BagModal {
     const rotated = this.dragRotated;
     const droppedCase =
       item.typeId === 'battery' ? this.findBatteryCaseElementAt(e.clientX, e.clientY) : null;
+    const droppedLightCase =
+      item.typeId === 'plush_light' ? this.findLightCaseElementAt(e.clientX, e.clientY) : null;
     const droppedPlush =
-      item.typeId === 'plush_light' ? this.findPlushTargetElementAt(e.clientX, e.clientY) : null;
+      item.typeId === 'plush_light' && !droppedLightCase
+        ? this.findPlushTargetElementAt(e.clientX, e.clientY)
+        : null;
     this.cancelDrag();
 
     // 電池を電池ケースへドラッグ＆ドロップするとそのまま収納！
     if (droppedCase) {
       if (!this.inventory.storeSingleBatteryInstanceInCase(item.instanceId)) {
-        alert('🔋 電池ケースがいっぱいです（最大20個まで）！');
+        alert(`🔋 電池ケースがいっぱいです（最大${BATTERY_CASE_CAPACITY}個まで）！`);
+      } else if (this.selectedId === item.instanceId) {
+        this.selectedId = null;
+      }
+      this.render();
+      return;
+    }
+
+    // ライトをライトケースへドラッグ＆ドロップするとそのまま収納！
+    if (droppedLightCase) {
+      if (!this.inventory.storeSingleLightInstanceInCase(item.instanceId)) {
+        alert(`🔦 ライトケースがいっぱいです（最大${LIGHT_CASE_CAPACITY}個まで）！`);
       } else if (this.selectedId === item.instanceId) {
         this.selectedId = null;
       }
