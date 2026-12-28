@@ -2,9 +2,57 @@ export class AmbientAudio {
   private ctx: AudioContext | null = null;
   private muted = false;
   private volumeScale = 0.75;
+  private staticGain: GainNode | null = null;
+  private staticStarted = false;
 
   setVolume(vol: number): void {
     this.volumeScale = Math.max(0, Math.min(1, vol));
+  }
+
+  /**
+   * リアルタイムのVHS／ノークリップ／危機ノイズ（ザーッという静電気音）を制御する
+   */
+  setStaticNoiseLevel(level: number): void {
+    const clamped = Math.max(0, Math.min(1, level));
+    if (clamped <= 0.02) {
+      if (this.staticGain && this.ctx) {
+        this.staticGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      }
+      return;
+    }
+    // AudioContext が既にユーザー操作で起動済みの場合のみ鳴らす
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+
+    if (!this.staticStarted) {
+      this.staticStarted = true;
+      const sampleRate = this.ctx.sampleRate;
+      const buf = this.ctx.createBuffer(1, sampleRate * 2, sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1800;
+      filter.Q.value = 0.65;
+
+      const gain = this.ctx.createGain();
+      gain.gain.value = 0;
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.ctx.destination);
+      src.start();
+      this.staticGain = gain;
+    }
+
+    if (this.staticGain) {
+      const targetGain = clamped * 0.11 * this.volumeScale;
+      this.staticGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.08);
+    }
   }
 
   private ensureContext(): AudioContext | null {

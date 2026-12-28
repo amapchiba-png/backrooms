@@ -176,6 +176,8 @@ export class LevelManager {
   private elevatorDoorRight: THREE.Mesh | null = null;
   private elevatorDoorsTargetOpen = true;
   private elevatorShaftCell: { gx: number; gz: number } | null = null;
+  private noclipWallTex: THREE.CanvasTexture | null = null;
+  private noclipNoiseAccum = 0;
   private noclipWallCell: {
     gx: number;
     gz: number;
@@ -506,6 +508,13 @@ export class LevelManager {
     return { pos: new THREE.Vector3(entryX, 1.6, entryZ), yaw };
   }
 
+  getDistanceToNoclipWall(pos: THREE.Vector3): number {
+    if (!this.noclipWallCell) return Infinity;
+    const faceX = this.noclipWallCell.fromGx * CELL_SIZE + this.noclipWallCell.dx * (CELL_SIZE / 2);
+    const faceZ = this.noclipWallCell.fromGz * CELL_SIZE + this.noclipWallCell.dz * (CELL_SIZE / 2);
+    return Math.hypot(pos.x - faceX, pos.z - faceZ);
+  }
+
   private findAdjacentWallDir(
     gx: number,
     gz: number,
@@ -830,6 +839,7 @@ export class LevelManager {
 
       // 1. 当たり判定のない「偽の壁」（他の壁より明らかに解像度が粗くザラザラ・歪んだノークリップ壁！）
       const roughNoclipTex = createRoughNoclipWallTexture(def);
+      this.noclipWallTex = roughNoclipTex;
       const fakeWallMat = new THREE.MeshStandardMaterial({
         map: roughNoclipTex,
         color: 0xd6c870,
@@ -2241,6 +2251,28 @@ export class LevelManager {
     if (this.exitPortalMesh) {
       const mat = this.exitPortalMesh.material as THREE.MeshStandardMaterial;
       mat.emissiveIntensity = 0.65 + Math.sin(elapsed * 2.6) * 0.2;
+    }
+    // Level 0 ノークリップ壁の粗いノイズテクスチャをリアルタイムでザラザラ動かす！
+    if (this.noclipWallTex) {
+      this.noclipNoiseAccum += dt;
+      if (this.noclipNoiseAccum >= 0.1) {
+        this.noclipNoiseAccum = 0;
+        const img = this.noclipWallTex.image as HTMLCanvasElement;
+        const ctx = img.getContext('2d');
+        if (ctx) {
+          const s = img.width;
+          // ランダムなブロックノイズを数ピクセル書き換えて砂嵐感を演出
+          for (let i = 0; i < 24; i++) {
+            const rx = Math.floor(Math.random() * s);
+            const ry = Math.floor(Math.random() * (s - 3));
+            const r = Math.random();
+            ctx.fillStyle =
+              r < 0.35 ? '#3a3210' : r < 0.7 ? '#c7b863' : '#fef9c3';
+            ctx.fillRect(rx, ry, 1, 1);
+          }
+          this.noclipWallTex.needsUpdate = true;
+        }
+      }
     }
     // エレベーター両開き扉のスムーズ開閉アニメーション
     if (this.elevatorDoorLeft && this.elevatorDoorRight) {
@@ -4091,6 +4123,7 @@ export class LevelManager {
     this.elevatorDoorRight = null;
     this.elevatorDoorsTargetOpen = true;
     this.elevatorShaftCell = null;
+    this.noclipWallTex = null;
     this.noclipWallCell = null;
 
     for (const d of this.disposables) {

@@ -1805,6 +1805,7 @@ export class GameApp {
     this.levels.update(dt, this.elapsed);
 
     if (this.mode === 'menu') {
+      this.audio.setStaticNoiseLevel(0);
       const spawn = this.levels.getSpawnPosition();
       this.camera.position.set(
         spawn.x + Math.sin(this.elapsed * 0.25) * 0.6,
@@ -2178,6 +2179,16 @@ export class GameApp {
         }, 1900);
       }
     }
+
+    // 画面VHSノイズ＆音声ノイズ（常時うっすら＋ノークリップ壁の近く／敵接近／低正気度で強く発生！）
+    const noclipDist = this.levels.getDistanceToNoclipWall(this.player.position);
+    const noclipNoise = noclipDist < 9 ? (1 - noclipDist / 9) * 0.52 : 0;
+    const enemyNoise = nearestDist < 10 ? (1 - nearestDist / 10) * 0.35 : 0;
+    const sanityNoise = this.player.sanity < 40 ? ((40 - this.player.sanity) / 40) * 0.28 : 0;
+    const visualNoise = Math.min(0.62, 0.1 + noclipNoise + enemyNoise + sanityNoise);
+    const audioNoise = Math.min(1, noclipNoise * 1.4 + enemyNoise * 0.9 + sanityNoise * 0.6);
+    this.hud.updateStaticNoise(dt, visualNoise);
+    this.audio.setStaticNoiseLevel(audioNoise);
 
     this.hud.updateStats({
       sanity: this.player.sanity,
