@@ -356,9 +356,12 @@ export class EncyclopediaModal {
         <div class="modal-header">
           <div>
             <h2>📖 Backrooms 図鑑</h2>
-            <p class="modal-sub">エンティティ（敵）の習性・弱点、全アイテムの効果・サイズ、各階層の攻略情報を確認できます</p>
+            <p class="modal-sub">エンティティ（敵）の習性・弱点、全アイテムの実物アイコン・効果・サイズ、各階層の攻略情報を確認できます</p>
           </div>
-          <button class="btn btn-secondary" data-action="close">閉じる</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-secondary btn-small" data-action="toggle-item-bg">🎨 背景: 白/黒</button>
+            <button class="btn btn-secondary" data-action="close">閉じる</button>
+          </div>
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
@@ -375,6 +378,18 @@ export class EncyclopediaModal {
     this.tabBtns = this.root.querySelectorAll('[data-enc-tab]');
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    this.root.querySelector('[data-action="toggle-item-bg"]')?.addEventListener('click', () => {
+      const next = !document.documentElement.classList.contains('item-bg-white');
+      document.documentElement.classList.toggle('item-bg-white', next);
+      try {
+        const raw = localStorage.getItem('backrooms_settings_v1');
+        const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        parsed.itemBgWhite = next;
+        localStorage.setItem('backrooms_settings_v1', JSON.stringify(parsed));
+      } catch {
+        // ignore
+      }
+    });
     this.tabBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         this.activeTab = (btn.dataset.encTab as EncyclopediaTab) ?? 'entities';
@@ -487,7 +502,7 @@ export class EncyclopediaModal {
       const card = document.createElement('div');
       card.className = 'shop-card';
       card.innerHTML = `
-        <img class="shop-item-img" src="${getItemIconDataUrl(typeId)}" alt="${def.name}" />
+        <img class="shop-item-img enc-item-img" src="${getItemIconDataUrl(typeId)}" alt="${def.name}" />
         <div class="shop-card-body">
           <div class="shop-item-name">${def.name}</div>
           <div class="shop-item-desc" style="color:#7dd3fc;margin-bottom:2px;">${metaParts.join(' ｜ ')}</div>

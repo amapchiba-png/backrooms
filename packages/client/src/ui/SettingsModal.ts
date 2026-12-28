@@ -19,6 +19,7 @@ export class SettingsModal {
   private readonly hintModeSelect: HTMLSelectElement;
   private readonly enemyStyleSelect: HTMLSelectElement;
   private readonly plushStyleSelect: HTMLSelectElement;
+  private readonly itemBgSelect: HTMLSelectElement;
   private readonly masterVolInput: HTMLInputElement;
   private readonly sfxVolInput: HTMLInputElement;
   private readonly hpRatioInput: HTMLInputElement;
@@ -75,6 +76,13 @@ export class SettingsModal {
               <option value="legacy">旧（初期の2D手描きアイコン）</option>
             </select>
           </div>
+          <div class="setting-row">
+            <label>アイテムの背景色（見えにくい時に白へ変更）</label>
+            <select data-item-bg>
+              <option value="dark">ダーク（標準）</option>
+              <option value="white">白背景（実写アイテムを見やすくする）</option>
+            </select>
+          </div>
         </div>
 
         <div class="settings-section">
@@ -116,6 +124,7 @@ export class SettingsModal {
     this.hintModeSelect = this.root.querySelector('[data-hint-mode]')!;
     this.enemyStyleSelect = this.root.querySelector('[data-enemy-style]')!;
     this.plushStyleSelect = this.root.querySelector('[data-plush-style]')!;
+    this.itemBgSelect = this.root.querySelector('[data-item-bg]')!;
     this.masterVolInput = this.root.querySelector('[data-master-vol]')!;
     this.sfxVolInput = this.root.querySelector('[data-sfx-vol]')!;
     this.hpRatioInput = this.root.querySelector('[data-hp-ratio]')!;
@@ -152,6 +161,9 @@ export class SettingsModal {
     });
     this.plushStyleSelect.addEventListener('change', () => {
       this.settings.update({ plushTextureMode: this.plushStyleSelect.value as PlushTextureMode });
+    });
+    this.itemBgSelect.addEventListener('change', () => {
+      this.settings.update({ itemBgWhite: this.itemBgSelect.value === 'white' });
     });
     this.masterVolInput.addEventListener('input', () => {
       this.settings.update({ masterVolume: parseFloat(this.masterVolInput.value) });
@@ -191,6 +203,7 @@ export class SettingsModal {
     this.hintModeSelect.value = s.hintMode;
     this.enemyStyleSelect.value = s.enemyAppearance;
     this.plushStyleSelect.value = s.plushTextureMode;
+    this.itemBgSelect.value = s.itemBgWhite ? 'white' : 'dark';
     this.masterVolInput.value = String(s.masterVolume);
     this.masterVolVal.textContent = `${Math.round(s.masterVolume * 100)}%`;
     this.sfxVolInput.value = String(s.sfxVolume);

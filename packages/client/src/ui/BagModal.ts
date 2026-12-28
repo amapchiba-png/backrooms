@@ -88,9 +88,12 @@ export class BagModal {
         <div class="modal-header">
           <div>
             <h2>カバン整理</h2>
-            <p class="modal-sub">アイテムを<strong>タップ</strong>で選択・使用・まとめて落とす/捨てる ／ <strong>長押し</strong>で見た目のまま移動</p>
+            <p class="modal-sub">アイテムを<strong>タップ</strong>で選択・使用・まとめて落とす/捨てる ／ <strong>長押し</strong>で同じ大きさのまま移動</p>
           </div>
-          <button class="btn btn-secondary" data-action="close">閉じる</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-secondary btn-small" data-action="toggle-item-bg">🎨 背景: 白/黒</button>
+            <button class="btn btn-secondary" data-action="close">閉じる</button>
+          </div>
         </div>
 
         <div class="bag-top-bar">
@@ -194,6 +197,19 @@ export class BagModal {
       }
     });
 
+    this.root.querySelector('[data-action="toggle-item-bg"]')?.addEventListener('click', () => {
+      const next = !document.documentElement.classList.contains('item-bg-white');
+      document.documentElement.classList.toggle('item-bg-white', next);
+      try {
+        const raw = localStorage.getItem('backrooms_settings_v1');
+        const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        parsed.itemBgWhite = next;
+        localStorage.setItem('backrooms_settings_v1', JSON.stringify(parsed));
+      } catch {
+        // ignore
+      }
+    });
+
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerUp);
     window.addEventListener('pointercancel', this.onPointerUp);
@@ -206,12 +222,10 @@ export class BagModal {
       e.preventDefault();
       this.dragRotated = !this.dragRotated;
       if (this.dragGhost) {
-        const { w, h } = this.inventory.getItemSize(this.draggingItem.typeId, this.dragRotated);
-        const mainRect = this.mainGridEl.getBoundingClientRect();
-        const cellW = mainRect.width / MAIN_BAG_COLS;
-        const cellH = mainRect.height / MAIN_BAG_ROWS;
-        this.dragGhost.style.width = `${Math.max(36, w * cellW)}px`;
-        this.dragGhost.style.height = `${Math.max(36, h * cellH)}px`;
+        const { w, h } = this.inventory.getInstanceSize(this.draggingItem, this.dragRotated);
+        const { cellW, cellH } = this.getActiveDragCellSize(this.dragPointerX, this.dragPointerY);
+        this.dragGhost.style.width = `${w * cellW}px`;
+        this.dragGhost.style.height = `${h * cellH}px`;
       }
       this.updateGhostAndPreview(this.dragPointerX, this.dragPointerY);
     }
@@ -858,6 +872,26 @@ export class BagModal {
     });
   }
 
+  private getActiveDragCellSize(clientX: number, clientY: number): { cellW: number; cellH: number } {
+    const mainRect = this.mainGridEl.getBoundingClientRect();
+    if (
+      clientX >= mainRect.left &&
+      clientX <= mainRect.right &&
+      clientY >= mainRect.top &&
+      clientY <= mainRect.bottom
+    ) {
+      return { cellW: mainRect.width / MAIN_BAG_COLS, cellH: mainRect.height / MAIN_BAG_ROWS };
+    }
+    for (const [bagKind, gridEl] of this.smallGridEls) {
+      const r = gridEl.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        const dims = this.inventory.getBagDimensions(bagKind);
+        return { cellW: r.width / dims.cols, cellH: r.height / dims.rows };
+      }
+    }
+    return { cellW: mainRect.width / MAIN_BAG_COLS, cellH: mainRect.height / MAIN_BAG_ROWS };
+  }
+
   private beginDrag(
     item: InventoryItem,
     sourceEl: HTMLElement,
@@ -870,20 +904,23 @@ export class BagModal {
     sourceEl.classList.add('dragging-origin');
 
     const def = ITEM_DEFINITIONS[item.typeId];
-    const { w, h } = this.inventory.getItemSize(item.typeId, item.rotated);
-    const mainRect = this.mainGridEl.getBoundingClientRect();
-    const cellW = mainRect.width / MAIN_BAG_COLS;
-    const cellH = mainRect.height / MAIN_BAG_ROWS;
+    const { w, h } = this.inventory.getInstanceSize(item, item.rotated);
+    const sourceRect = sourceEl.getBoundingClientRect();
+    const isFromGrid = sourceEl.classList.contains('bag-item');
+    const { cellW, cellH } = this.getActiveDragCellSize(clientX, clientY);
+    const exactW = isFromGrid && sourceRect.width > 4 ? sourceRect.width : w * cellW;
+    const exactH = isFromGrid && sourceRect.height > 4 ? sourceRect.height : h * cellH;
 
     const ghost = document.createElement('div');
     ghost.className = 'bag-item bag-drag-exact';
-    ghost.style.width = `${Math.max(36, w * cellW)}px`;
-    ghost.style.height = `${Math.max(36, h * cellH)}px`;
+    ghost.style.width = `${exactW}px`;
+    ghost.style.height = `${exactH}px`;
     ghost.style.backgroundColor = def.bgColor;
-    ghost.style.borderColor = def.accentColor;
+    ghost.style.borderColor = item.isMiniPlush ? '#38bdf8' : def.accentColor;
+    const labelText = item.isMiniPlush ? `【小】${def.shortName}` : def.shortName;
     ghost.innerHTML = `
-      <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
-      <span class="bag-item-label">${def.shortName}</span>
+      <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" style="${item.isMiniPlush ? 'transform:scale(0.75);' : ''}" />
+      <span class="bag-item-label">${labelText}</span>
     `;
     document.body.appendChild(ghost);
     this.dragGhost = ghost;
@@ -1055,6 +1092,9 @@ export class BagModal {
     }
 
     const { w, h } = this.inventory.getInstanceSize(item, this.dragRotated);
+    const { cellW, cellH } = this.getActiveDragCellSize(clientX, clientY);
+    this.dragGhost.style.width = `${w * cellW}px`;
+    this.dragGhost.style.height = `${h * cellH}px`;
 
     if (this.showGridPreview('main', this.mainGridEl, MAIN_BAG_COLS, MAIN_BAG_ROWS, w, h, clientX, clientY)) {
       return;

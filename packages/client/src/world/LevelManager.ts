@@ -280,6 +280,10 @@ export class LevelManager {
       'energy_bar',
       'juice_small',
       'juice_small',
+      'juice_small',
+      'juice_small',
+      'juice_small',
+      'juice_medium',
       'juice_medium',
       'juice',
       'plush_light',
@@ -3719,8 +3723,37 @@ export class LevelManager {
     def: LevelDefinition,
   ): void {
     const pool: ItemTypeId[] = def.isSafeLevel
-      ? ['almond_water', 'almond_water', 'juice_small', 'juice', 'energy_bar', 'battery', 'eraser', 'pen', 'small_bag']
-      : ['almond_water', 'battery', 'juice_small', 'juice', 'energy_bar', 'eraser', 'battery', 'small_bag'];
+      ? [
+          'almond_water',
+          'almond_water',
+          'juice_small',
+          'juice_small',
+          'juice_small',
+          'juice_small',
+          'juice_medium',
+          'juice_medium',
+          'juice',
+          'energy_bar',
+          'battery',
+          'eraser',
+          'pen',
+          'small_bag',
+        ]
+      : [
+          'almond_water',
+          'battery',
+          'juice_small',
+          'juice_small',
+          'juice_small',
+          'juice_small',
+          'juice_medium',
+          'juice_medium',
+          'juice',
+          'energy_bar',
+          'eraser',
+          'battery',
+          'small_bag',
+        ];
 
     const filtered = openCells.filter(
       (c) => !(c.gx === 1 && c.gz === 1) && !(c.gx === exitCell.gx && c.gz === exitCell.gz),

@@ -2579,17 +2579,20 @@ export class GameApp {
   private update(dt: number): void {
     this.levels.update(dt, this.elapsed);
 
-    // カワウソのぬいぐるみ：30秒タイマー完了でジュース（小）・ジュース（大）を最大3つお届け！
+    // カワウソのぬいぐるみ：30秒タイマー完了でジュース（リンゴ小/マスカット中/オレンジ大）を最大3つお届け！
     if (this.otterFetchTimer > 0) {
       this.otterFetchTimer = Math.max(0, this.otterFetchTimer - dt);
       if (this.otterFetchTimer <= 0) {
         const count = 1 + Math.floor(Math.random() * 3); // 1〜3個
         let smallCount = 0;
+        let mediumCount = 0;
         let largeCount = 0;
         let droppedCount = 0;
         for (let i = 0; i < count; i++) {
-          const typeId: ItemTypeId = Math.random() < 0.55 ? 'juice_small' : 'juice';
+          const r = Math.random();
+          const typeId: ItemTypeId = r < 0.65 ? 'juice_small' : r < 0.9 ? 'juice_medium' : 'juice';
           if (typeId === 'juice_small') smallCount += 1;
+          else if (typeId === 'juice_medium') mediumCount += 1;
           else largeCount += 1;
           const added = this.inventory.addItem(typeId);
           if (!added && this.mode === 'playing') {
@@ -2600,8 +2603,9 @@ export class GameApp {
           }
         }
         const parts: string[] = [];
-        if (smallCount > 0) parts.push(`ジュース（小）×${smallCount}`);
-        if (largeCount > 0) parts.push(`ジュース（大）×${largeCount}`);
+        if (smallCount > 0) parts.push(`リンゴジュース（小）×${smallCount}`);
+        if (mediumCount > 0) parts.push(`シャインマスカット（中）×${mediumCount}`);
+        if (largeCount > 0) parts.push(`オレンジジュース（大）×${largeCount}`);
         const dropNote = droppedCount > 0 ? `（カバン満杯のため${droppedCount}個は足元に置きました）` : '';
         this.audio.playLevelClear();
         this.hud.showToast(`🦦 カワウソが帰ってきた！${parts.join('・')}を持ってきてくれた！${dropNote}`, 4500);

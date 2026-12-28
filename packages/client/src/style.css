@@ -1530,9 +1530,52 @@ canvas {
 }
 
 .shop-item-img {
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 56px;
   object-fit: contain;
+  border-radius: 8px;
+  padding: 3px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  flex-shrink: 0;
+}
+
+.enc-item-img {
+  width: 68px;
+  height: 68px;
+  padding: 4px;
+}
+
+/* アイテム背景を白にして見やすくするモード */
+html.item-bg-white .bag-item,
+html.item-bg-white .bag-drag-exact {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+html.item-bg-white .bag-item-label {
+  background: rgba(255, 255, 255, 0.88) !important;
+  color: #0f172a !important;
+  text-shadow: none !important;
+}
+
+html.item-bg-white .shop-item-img,
+html.item-bg-white .enc-item-img,
+html.item-bg-white .quick-slot-btn,
+html.item-bg-white .hand-slot img,
+html.item-bg-white .temp-tray-pill img {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+}
+
+html.item-bg-white .quick-slot-btn {
+  color: #0f172a !important;
+}
+
+html.item-bg-white .quick-slot-name,
+html.item-bg-white .quick-slot-count {
+  color: #0f172a !important;
+  text-shadow: none !important;
 }
 
 .shop-card-body {

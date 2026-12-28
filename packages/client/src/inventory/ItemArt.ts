@@ -31,15 +31,21 @@ const HIGH_RES_PLUSH_IMAGES = new Set<ItemTypeId>([
 const HIGH_RES_ITEM_IMAGES: Partial<Record<ItemTypeId, string>> = {
   almond_water: 'almond_water.png',
   juice: 'juice.png',
-  juice_medium: 'juice.png',
-  juice_small: 'juice.png',
+  juice_medium: 'juice_medium.png',
+  juice_small: 'juice_small.png',
   energy_bar: 'energy_bar.png',
   battery: 'battery.png',
+  battery_case: 'battery_case.png',
   plush_light: 'flashlight.png',
   small_bag: 'small_bag.png',
   large_bag: 'large_bag.png',
   mini_container: 'mini_container.png',
   mini_container_3: 'mini_container.png',
+  cloth: 'cloth.png',
+  needle: 'needle.png',
+  transceiver: 'transceiver.png',
+  group_transceiver: 'group_transceiver.png',
+  pen: 'pen.png',
 };
 
 function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
@@ -1601,12 +1607,12 @@ export function getItemIconDataUrl(itemType: ItemTypeId): string {
   }
   const photoFile = HIGH_RES_ITEM_IMAGES[itemType];
   if (photoFile) {
-    return `./items/${photoFile}?v=1`;
+    return `./items/${photoFile}?v=2`;
   }
   const cacheKey = `${itemType}_${currentPlushTextureMode}`;
   let cached = dataUrlCache.get(cacheKey);
   if (!cached) {
-    const canvas = drawItemToCanvas(itemType, 128);
+    const canvas = drawItemToCanvas(itemType, 256);
     cached = canvas.toDataURL('image/png');
     dataUrlCache.set(cacheKey, cached);
   }
@@ -1625,10 +1631,10 @@ export function getItemSpriteTexture(itemType: ItemTypeId): THREE.Texture {
       cached = imageLoader.load(path);
       cached.colorSpace = THREE.SRGBColorSpace;
     } else if (HIGH_RES_ITEM_IMAGES[itemType]) {
-      cached = imageLoader.load(`./items/${HIGH_RES_ITEM_IMAGES[itemType]}?v=1`);
+      cached = imageLoader.load(`./items/${HIGH_RES_ITEM_IMAGES[itemType]}?v=2`);
       cached.colorSpace = THREE.SRGBColorSpace;
     } else {
-      const canvas = drawItemToCanvas(itemType, 128);
+      const canvas = drawItemToCanvas(itemType, 256);
       cached = new THREE.CanvasTexture(canvas);
       cached.colorSpace = THREE.SRGBColorSpace;
       cached.needsUpdate = true;
