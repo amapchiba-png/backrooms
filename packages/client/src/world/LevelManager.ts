@@ -362,7 +362,7 @@ export class LevelManager {
       this.root.add(sun);
     }
 
-    this.gridSize = isOutdoorCity ? 15 : def.mazeSize % 2 === 0 ? def.mazeSize + 1 : def.mazeSize;
+    this.gridSize = levelId === 'test-room' ? 7 : 30;
     this.grid =
       levelId === 'test-room'
         ? this.generateTestRoomGrid(this.gridSize)
@@ -758,13 +758,22 @@ export class LevelManager {
     // Level-specific 3D architectural props & decor!
     this.buildLevelDecorations(levelId, openCells, bestCell, def);
 
-    // Ceiling lights (disabled on dark physics levels and outdoor city)
+    // Ceiling lights (disabled on dark physics levels and outdoor city; capped for 30x30 mobile WebGL performance)
     if (!isDark && !isOutdoorCity) {
-      const lightStep = def.isSafeLevel ? 3 : 4;
-      for (let gz = 1; gz < this.gridSize - 1; gz += lightStep) {
-        for (let gx = 1; gx < this.gridSize - 1; gx += lightStep) {
+      const isLargeWorld = this.gridSize >= 20;
+      const lightStep = isLargeWorld ? 7 : def.isSafeLevel ? 3 : 4;
+      const lightRadius = isLargeWorld ? 26 : 14;
+      const lightDecay = isLargeWorld ? 1.35 : 1.6;
+      const maxLights = 16;
+      for (let gz = 2; gz < this.gridSize - 1 && this.level1Lights.length < maxLights; gz += lightStep) {
+        for (let gx = 2; gx < this.gridSize - 1 && this.level1Lights.length < maxLights; gx += lightStep) {
           if (this.grid[gz][gx] === 0) {
-            const pt = new THREE.PointLight(def.lightColor, def.isSafeLevel ? 1.25 : 0.95, 14, 1.6);
+            const pt = new THREE.PointLight(
+              def.lightColor,
+              def.isSafeLevel ? 1.35 : 1.05,
+              lightRadius,
+              lightDecay,
+            );
             pt.position.set(gx * CELL_SIZE, WALL_HEIGHT - 0.35, gz * CELL_SIZE);
             this.root.add(pt);
             this.level1Lights.push(pt);
@@ -1769,7 +1778,8 @@ export class LevelManager {
       }
     }
 
-    const itemCount = Math.min(6 + (def.bonusPickups ?? 0), filtered.length - cursor);
+    const extraItems = this.gridSize >= 20 ? 10 : 0;
+    const itemCount = Math.min(6 + extraItems + (def.bonusPickups ?? 0), filtered.length - cursor);
     for (let i = 0; i < itemCount && cursor < filtered.length; i++, cursor++) {
       const cell = filtered[cursor];
       const typeId = pool[i % pool.length];
@@ -1794,7 +1804,8 @@ export class LevelManager {
       });
     }
 
-    const coinCount = Math.min(3 + (def.bonusCoins ?? 0), filtered.length - cursor);
+    const extraCoins = this.gridSize >= 20 ? 4 : 0;
+    const coinCount = Math.min(3 + extraCoins + (def.bonusCoins ?? 0), filtered.length - cursor);
     const coinTex = getCoinSpriteTexture();
     for (let i = 0; i < coinCount && cursor < filtered.length; i++, cursor++) {
       const cell = filtered[cursor];
@@ -2309,15 +2320,14 @@ export class LevelManager {
     }
 
     // Carve open rooms/halls so it's not a pure 1-tile maze!
-    const roomCount =
-      levelId === 'level-4' || levelId === 'level-5' || levelId === 'level-37' || levelId === 'level-1'
-        ? 5
-        : 3;
+    const isSpacious =
+      levelId === 'level-4' || levelId === 'level-5' || levelId === 'level-37' || levelId === 'level-1';
+    const roomCount = size >= 20 ? (isSpacious ? 22 : 16) : isSpacious ? 5 : 3;
     for (let r = 0; r < roomCount; r++) {
       const rx = 2 + Math.floor(rand() * (size - 5));
       const rz = 2 + Math.floor(rand() * (size - 5));
-      const rw = 2 + Math.floor(rand() * 2);
-      const rh = 2 + Math.floor(rand() * 2);
+      const rw = 2 + Math.floor(rand() * 3);
+      const rh = 2 + Math.floor(rand() * 3);
       for (let z = rz; z < Math.min(size - 1, rz + rh); z++) {
         for (let x = rx; x < Math.min(size - 1, rx + rw); x++) {
           grid[z][x] = 0;
