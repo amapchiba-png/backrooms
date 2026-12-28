@@ -4,6 +4,7 @@ export type ItemTypeId =
   | 'battery_case'
   | 'plush_light'
   | 'light_case'
+  | 'mini_container'
   | 'juice'
   | 'juice_small'
   | 'energy_bar'
@@ -58,6 +59,7 @@ export interface ItemDefinition {
     isBatteryCase?: boolean;
     isPlushLight?: boolean;
     isLightCase?: boolean;
+    isMiniContainer?: boolean;
     isPencilCase?: boolean;
     unlockSmallBag?: boolean;
     unlockLargeBag?: boolean;
@@ -163,6 +165,23 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     shopPrice: 4,
     effects: {
       isLightCase: true,
+    },
+  },
+  mini_container: {
+    id: 'mini_container',
+    name: '入れ物',
+    shortName: '入れ物',
+    width: 4,
+    height: 6,
+    category: 'helper',
+    description: '1×2・2×1の小物アイテム（電池・ライト・ジュース小・針）を合計50個まで入れられる！使用すると在庫付きアイコンから選んでそのまま使える（サイズ 4×6）。',
+    cranePrize: true,
+    craneWeight: 8,
+    accentColor: '#2dd4bf',
+    bgColor: '#113a36',
+    shopPrice: 5,
+    effects: {
+      isMiniContainer: true,
     },
   },
   juice: {

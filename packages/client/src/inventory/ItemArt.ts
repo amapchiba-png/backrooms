@@ -1439,6 +1439,49 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       ctx.fillText('PEN', 32 * s, 40 * s);
       break;
     }
+
+    case 'mini_container': {
+      // Clear-lid compartmentalized 50-slot organizer box for 1x2 small items
+      ctx.strokeStyle = '#115e59';
+      ctx.lineWidth = 2.2 * s;
+      // Outer plastic case body
+      const boxGrad = ctx.createLinearGradient(10 * s, 10 * s, 54 * s, 56 * s);
+      boxGrad.addColorStop(0, '#5eead4');
+      boxGrad.addColorStop(0.5, '#14b8a6');
+      boxGrad.addColorStop(1, '#0f766e');
+      ctx.fillStyle = boxGrad;
+      ctx.beginPath();
+      ctx.roundRect(10 * s, 10 * s, 44 * s, 46 * s, 6 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Top latch handle
+      ctx.fillStyle = '#ccfbf1';
+      ctx.beginPath();
+      ctx.roundRect(24 * s, 6 * s, 16 * s, 6 * s, 2.5 * s);
+      ctx.fill();
+      ctx.stroke();
+      // 4 translucent organizer compartments inside
+      const slots: Array<[number, number, string]> = [
+        [15, 16, '#facc15'], // battery
+        [34, 16, '#fb923c'], // juice_small
+        [15, 36, '#fef08a'], // plush_light
+        [34, 36, '#cbd5e1'], // needle
+      ];
+      for (const [sx, sy, dotColor] of slots) {
+        ctx.fillStyle = 'rgba(240, 253, 250, 0.85)';
+        ctx.strokeStyle = '#0f766e';
+        ctx.lineWidth = 1.5 * s;
+        ctx.beginPath();
+        ctx.roundRect(sx * s, sy * s, 15 * s, 15 * s, 3 * s);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = dotColor;
+        ctx.beginPath();
+        ctx.roundRect((sx + 4) * s, (sy + 3) * s, 7 * s, 9 * s, 2 * s);
+        ctx.fill();
+      }
+      break;
+    }
   }
 
   return canvas;

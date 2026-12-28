@@ -6,7 +6,9 @@ import {
 } from '@backrooms/shared';
 import {
   BATTERY_CASE_CAPACITY,
+  getMiniContainerEligibleTypes,
   LIGHT_CASE_CAPACITY,
+  MINI_CONTAINER_CAPACITY,
   type InventoryItem,
   type InventoryManager,
 } from '../inventory/InventoryManager';
@@ -510,6 +512,137 @@ export class PencilCaseModal {
         this.render();
       });
     });
+  }
+}
+
+export interface MiniContainerCallbacks {
+  onUseContainerItem: (typeId: ItemTypeId) => void;
+  onClose: () => void;
+}
+
+export class MiniContainerModal {
+  readonly root: HTMLDivElement;
+  private readonly inventory: InventoryManager;
+  private readonly callbacks: MiniContainerCallbacks;
+  private readonly bodyEl: HTMLDivElement;
+  private isOpen = false;
+
+  constructor(inventory: InventoryManager, callbacks: MiniContainerCallbacks) {
+    this.inventory = inventory;
+    this.callbacks = callbacks;
+
+    this.root = document.createElement('div');
+    this.root.className = 'modal-overlay hidden';
+    this.root.innerHTML = `
+      <div class="modal-card helper-modal-card">
+        <div class="modal-header">
+          <div>
+            <h2>📦 入れ物（1×2・2×1専用 / 最大${MINI_CONTAINER_CAPACITY}個）</h2>
+            <p class="modal-sub">使うアイテムのアイコンをタップしてそのまま使用！ドラッグ＆ドロップでも収納可</p>
+          </div>
+          <button class="btn btn-secondary" data-action="close">閉じる</button>
+        </div>
+        <div data-mini-container-body></div>
+      </div>
+    `;
+
+    this.bodyEl = this.root.querySelector('[data-mini-container-body]')!;
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    this.inventory.onChange(() => {
+      if (this.isOpen) this.render();
+    });
+  }
+
+  open(): void {
+    this.isOpen = true;
+    this.render();
+    this.root.classList.remove('hidden');
+  }
+
+  close(): void {
+    this.isOpen = false;
+    this.root.classList.add('hidden');
+    this.callbacks.onClose();
+  }
+
+  private render(): void {
+    const total = this.inventory.getMiniContainerTotal();
+    const pct = Math.round((total / MINI_CONTAINER_CAPACITY) * 100);
+    const eligibleTypes = getMiniContainerEligibleTypes();
+
+    this.bodyEl.innerHTML = `
+      <div class="shop-balance-bar" style="margin-bottom:8px;">
+        <span>📦 合計収納: <strong>${total} / ${MINI_CONTAINER_CAPACITY} 個</strong></span>
+        <button type="button" class="btn btn-primary btn-small" data-store-all-eligible ${total >= MINI_CONTAINER_CAPACITY ? 'disabled' : ''}>＋ 1×2アイテムを全部しまう</button>
+      </div>
+      <div class="fl-bar" style="margin-bottom:12px;"><div class="fl-bar-fill" style="width:${pct}%"></div></div>
+
+      <div class="section-label" style="margin-bottom:8px;">✨ どのアイテムを使用しますか？（アイコン下に在庫を表示）</div>
+      <div class="plush-battery-grid" style="margin-bottom:14px;" data-mc-use-grid></div>
+
+      <div class="section-label" style="margin-bottom:8px;">📥 出し入れ管理</div>
+      <div class="mc-manage-list" data-mc-manage></div>
+    `;
+
+    this.bodyEl.querySelector('[data-store-all-eligible]')?.addEventListener('click', () => {
+      for (const tid of eligibleTypes) {
+        this.inventory.storeInMiniContainer(tid, MINI_CONTAINER_CAPACITY);
+      }
+      this.render();
+    });
+
+    const useGrid = this.bodyEl.querySelector('[data-mc-use-grid]')!;
+    const manageList = this.bodyEl.querySelector('[data-mc-manage]')!;
+
+    for (const typeId of eligibleTypes) {
+      const def = ITEM_DEFINITIONS[typeId];
+      const stock = this.inventory.getMiniContainerCount(typeId);
+      const inBag = this.inventory.countItemType(typeId);
+
+      // 1. 使用選択カード（アイコンの下に在庫を表示！）
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `plush-battery-card ${stock > 0 ? 'charged' : ''}`;
+      btn.disabled = stock <= 0;
+      btn.innerHTML = `
+        <img src="${getItemIconDataUrl(typeId)}" alt="${def.name}" />
+        <div class="pb-name">${def.shortName}</div>
+        <div class="pb-rem">在庫: <strong>${stock}個</strong></div>
+      `;
+      btn.addEventListener('click', () => {
+        this.callbacks.onUseContainerItem(typeId);
+        this.render();
+      });
+      useGrid.appendChild(btn);
+
+      // 2. 個別出し入れ行
+      const row = document.createElement('div');
+      row.className = 'shop-balance-bar';
+      row.style.marginBottom = '6px';
+      row.innerHTML = `
+        <span><strong>${def.shortName}</strong>（在庫:${stock} / 鞄:${inBag}）</span>
+        <span style="display:flex;gap:4px;">
+          <button type="button" class="btn btn-small btn-primary" data-s1 ${inBag <= 0 || total >= MINI_CONTAINER_CAPACITY ? 'disabled' : ''}>+1</button>
+          <button type="button" class="btn btn-small btn-primary" data-sall ${inBag <= 0 || total >= MINI_CONTAINER_CAPACITY ? 'disabled' : ''}>+全部</button>
+          <button type="button" class="btn btn-small btn-secondary" data-t1 ${stock <= 0 ? 'disabled' : ''}>-1</button>
+        </span>
+      `;
+      row.querySelector('[data-s1]')?.addEventListener('click', () => {
+        this.inventory.storeInMiniContainer(typeId, 1);
+        this.render();
+      });
+      row.querySelector('[data-sall]')?.addEventListener('click', () => {
+        this.inventory.storeInMiniContainer(typeId, MINI_CONTAINER_CAPACITY);
+        this.render();
+      });
+      row.querySelector('[data-t1]')?.addEventListener('click', () => {
+        if (this.inventory.withdrawFromMiniContainer(typeId, 1) === 0) {
+          alert('カバンに空きスペースがありません！');
+        }
+        this.render();
+      });
+      manageList.appendChild(row);
+    }
   }
 }
 

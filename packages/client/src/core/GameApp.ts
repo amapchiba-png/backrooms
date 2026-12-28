@@ -22,6 +22,7 @@ import {
   BatteryCaseModal,
   BatteryUseModal,
   LightCaseModal,
+  MiniContainerModal,
   PencilCaseModal,
 } from '../ui/BatteryAndAdminModals';
 import { CraneGameModal } from '../ui/CraneGameModal';
@@ -90,6 +91,7 @@ export class GameApp {
   private readonly batteryCaseModal: BatteryCaseModal;
   private readonly lightCaseModal: LightCaseModal;
   private readonly pencilCaseModal: PencilCaseModal;
+  private readonly miniContainerModal: MiniContainerModal;
   private readonly adminWarpModal: AdminWarpModal;
   private readonly sewingModal: SewingModal;
   private readonly headphoneModal: HeadphoneModal;
@@ -318,6 +320,15 @@ export class GameApp {
       },
     });
 
+    this.miniContainerModal = new MiniContainerModal(this.inventory, {
+      onUseContainerItem: (typeId) => this.useItemFromMiniContainer(typeId),
+      onClose: () => {
+        if (this.mode === 'playing' && !this.bagModal.opened) {
+          this.player.setActive(true);
+        }
+      },
+    });
+
     this.adminWarpModal = new AdminWarpModal(
       (levelId, stage) => this.startAdminWarp(levelId, stage ?? 1),
       () => {
@@ -428,6 +439,7 @@ export class GameApp {
     this.container.appendChild(this.batteryCaseModal.root);
     this.container.appendChild(this.lightCaseModal.root);
     this.container.appendChild(this.pencilCaseModal.root);
+    this.container.appendChild(this.miniContainerModal.root);
     this.container.appendChild(this.adminWarpModal.root);
     this.container.appendChild(this.sewingModal.root);
     this.container.appendChild(this.headphoneModal.root);
@@ -1546,6 +1558,12 @@ export class GameApp {
       return;
     }
 
+    if (eff.isMiniContainer) {
+      if (this.mode === 'playing') this.player.setActive(false);
+      this.miniContainerModal.open();
+      return;
+    }
+
     if (eff.isPlushLight) {
       this.hud.showToast(
         '🔦 カバン整理で「ライト」をぬいぐるみにドラッグ＆ドロップすると装着でき、持ったまま懐中電灯が使えます！',
@@ -1863,6 +1881,72 @@ export class GameApp {
       } else {
         this.hud.showToast('⚠ 目の前に消せる文字が見つかりません。壁の文字に近づいて向いてください。', 2600);
       }
+    }
+  }
+
+  private useItemFromMiniContainer(typeId: ItemTypeId): void {
+    const def = ITEM_DEFINITIONS[typeId];
+    if (!def || this.inventory.getMiniContainerCount(typeId) <= 0) return;
+
+    if (def.category === 'consumable' && def.effects) {
+      if (this.levels.level7?.wearingHelmet) {
+        this.hud.showToast('🤿 潜水用ヘルメット装着中は食べ物を食べられません！', 2800);
+        return;
+      }
+      if (!this.inventory.consumeOneFromMiniContainer(typeId)) return;
+      this.player.applyConsumable({
+        sanity: def.effects.sanity,
+        stamina: def.effects.stamina,
+        speedBoost: def.effects.speedBoost,
+        speedDuration: def.effects.speedDuration,
+        isJuice: def.effects.isJuice,
+      });
+      this.audio.playUseItem();
+      this.hud.showToast(
+        def.effects.isJuice
+          ? `🍊 入れ物から「${def.name}」を使用！効果中は速度UP＆スタミナ無限！`
+          : `📦 入れ物から「${def.name}」を使用しました！`,
+        2600,
+      );
+      return;
+    }
+
+    if (typeId === 'battery') {
+      if (!this.inventory.consumeOneFromMiniContainer('battery')) return;
+      this.inventory.rechargeFlashlight();
+      this.audio.playUseItem();
+      this.hud.showToast('🔋 入れ物から電池を使用！懐中電灯が満タン（1時間分）になりました！', 2800);
+      return;
+    }
+
+    if (typeId === 'plush_light') {
+      const targetPlush = [
+        ...(this.inventory.mainHand ? [this.inventory.mainHand] : []),
+        ...(this.inventory.subHand ? [this.inventory.subHand] : []),
+        ...this.inventory.items,
+        ...this.inventory.basket,
+      ].find((it) => ITEM_DEFINITIONS[it.typeId].category === 'plush' && !it.hasLightAttached);
+      if (!targetPlush) {
+        this.hud.showToast('🔦 ライト未装着のぬいぐるみがありません！', 2600);
+        return;
+      }
+      if (!this.inventory.consumeOneFromMiniContainer('plush_light')) return;
+      targetPlush.hasLightAttached = true;
+      this.inventory.save();
+      this.audio.playPickup();
+      this.hud.showToast(
+        `🔦 入れ物のライトを「${ITEM_DEFINITIONS[targetPlush.typeId].name}」に装着しました！`,
+        3000,
+      );
+      return;
+    }
+
+    if (typeId === 'needle') {
+      if (!this.inventory.consumeOneFromMiniContainer('needle')) return;
+      this.inventory.sewingStoredNeedle += 1;
+      this.inventory.save();
+      this.audio.playPickup();
+      this.hud.showToast('🪡 入れ物の針を1本、裁縫セットへ補充しました！', 2600);
     }
   }
 

@@ -20,7 +20,18 @@ export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
 export const BATTERY_CASE_CAPACITY = 40;
 export const LIGHT_CASE_CAPACITY = 40;
+export const MINI_CONTAINER_CAPACITY = 50;
 export const TEMP_TRAY_CAPACITY = 6;
+
+export function isMiniContainerEligible(typeId: ItemTypeId): boolean {
+  const def = ITEM_DEFINITIONS[typeId];
+  if (!def) return false;
+  return (def.width === 1 && def.height === 2) || (def.width === 2 && def.height === 1);
+}
+
+export function getMiniContainerEligibleTypes(): ItemTypeId[] {
+  return (Object.keys(ITEM_DEFINITIONS) as ItemTypeId[]).filter(isMiniContainerEligible);
+}
 
 export interface LetterMetadata {
   recipient: string;
@@ -69,6 +80,7 @@ export interface SerializedInventoryState {
   sewingStoredNeedle?: number;
   pencilCasePens?: number;
   pencilCaseErasers?: number;
+  miniContainerItems?: Partial<Record<ItemTypeId, number>>;
   coinUpdate100Applied?: boolean;
   plushChargeSeconds?: Record<string, number>;
   plushInsertedBatteries?: Record<string, number>;
@@ -109,6 +121,8 @@ export class InventoryManager {
   /** 筆箱に無限にしまっておけるペンと消しゴムの数 */
   pencilCasePens = 0;
   pencilCaseErasers = 0;
+  /** 入れ物（4×6）にしまわれている1×2・2×1アイテム（合計最大50個） */
+  miniContainerItems: Partial<Record<ItemTypeId, number>> = {};
   private coinUpdate100Applied = false;
   /** モーター内蔵ぬいぐるみ（イルカ30分/ライオン20分/ワニ15分/鳥30分）の残り稼働秒数 */
   plushChargeSeconds: Record<string, number> = {};
@@ -1102,6 +1116,64 @@ export class InventoryManager {
   }
 
   /**
+   * 入れ物（1×2・2×1アイテム専用・合計最大50個）の操作メソッド
+   */
+  getMiniContainerTotal(): number {
+    let total = 0;
+    for (const v of Object.values(this.miniContainerItems)) {
+      if (typeof v === 'number' && v > 0) total += v;
+    }
+    return total;
+  }
+
+  getMiniContainerCount(typeId: ItemTypeId): number {
+    return this.miniContainerItems[typeId] ?? 0;
+  }
+
+  storeInMiniContainer(typeId: ItemTypeId, count: number): number {
+    if (!isMiniContainerEligible(typeId)) return 0;
+    const space = MINI_CONTAINER_CAPACITY - this.getMiniContainerTotal();
+    const owned = this.countItemType(typeId);
+    const toStore = Math.min(space, owned, Math.max(0, count));
+    if (toStore <= 0) return 0;
+    this.removeMultipleOfType(typeId, toStore);
+    this.miniContainerItems[typeId] = this.getMiniContainerCount(typeId) + toStore;
+    this.emit();
+    return toStore;
+  }
+
+  storeSingleInstanceInMiniContainer(instanceId: string): boolean {
+    if (this.getMiniContainerTotal() >= MINI_CONTAINER_CAPACITY) return false;
+    const item = this.getItemById(instanceId);
+    if (!item || !isMiniContainerEligible(item.typeId)) return false;
+    this.removeItem(instanceId);
+    this.miniContainerItems[item.typeId] = this.getMiniContainerCount(item.typeId) + 1;
+    this.emit();
+    return true;
+  }
+
+  withdrawFromMiniContainer(typeId: ItemTypeId, count: number): number {
+    const available = Math.min(this.getMiniContainerCount(typeId), Math.max(0, count));
+    let moved = 0;
+    for (let i = 0; i < available; i++) {
+      const added = this.addItem(typeId);
+      if (!added) break;
+      this.miniContainerItems[typeId] = this.getMiniContainerCount(typeId) - 1;
+      moved += 1;
+    }
+    if (moved > 0) this.emit();
+    return moved;
+  }
+
+  consumeOneFromMiniContainer(typeId: ItemTypeId): boolean {
+    const cur = this.getMiniContainerCount(typeId);
+    if (cur <= 0) return false;
+    this.miniContainerItems[typeId] = cur - 1;
+    this.emit();
+    return true;
+  }
+
+  /**
    * 電池ケースにカバンの電池をしまう（最大40個）
    */
   storeBatteriesInCase(count: number): number {
@@ -1301,6 +1373,7 @@ export class InventoryManager {
         sewingStoredNeedle: this.sewingStoredNeedle,
         pencilCasePens: this.pencilCasePens,
         pencilCaseErasers: this.pencilCaseErasers,
+        miniContainerItems: this.miniContainerItems,
         coinUpdate100Applied: this.coinUpdate100Applied,
         plushChargeSeconds: this.plushChargeSeconds,
         plushInsertedBatteries: this.plushInsertedBatteries,
@@ -1384,6 +1457,22 @@ export class InventoryManager {
         }
         if (typeof data.pencilCaseErasers === 'number' && Number.isFinite(data.pencilCaseErasers)) {
           this.pencilCaseErasers = Math.max(0, Math.floor(data.pencilCaseErasers));
+        }
+        if (data.miniContainerItems && typeof data.miniContainerItems === 'object') {
+          const cleaned: Partial<Record<ItemTypeId, number>> = {};
+          let running = 0;
+          for (const [k, v] of Object.entries(data.miniContainerItems)) {
+            const tid = k as ItemTypeId;
+            if (!isMiniContainerEligible(tid)) continue;
+            if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+              const allowed = Math.min(Math.floor(v), MINI_CONTAINER_CAPACITY - running);
+              if (allowed > 0) {
+                cleaned[tid] = allowed;
+                running += allowed;
+              }
+            }
+          }
+          this.miniContainerItems = cleaned;
         }
         if (data.plushChargeSeconds && typeof data.plushChargeSeconds === 'object') {
           this.plushChargeSeconds = { ...data.plushChargeSeconds };
