@@ -12,6 +12,8 @@ export interface GameHudCallbacks {
   onOpenBag: () => void;
   onOpenQuickBasket: () => void;
   onOpenShop: () => void;
+  onOpenCrane: () => void;
+  onOpenMaps: () => void;
   onOpenSettings: () => void;
   onExitToMenu: () => void;
   onToggleFlashlight: () => void;
@@ -165,6 +167,8 @@ export class GameHud {
         <button class="btn btn-accent hud-btn" data-action="bag">🎒 カバン</button>
         <button class="btn btn-secondary hud-btn" data-action="quick-basket">🧺 かご</button>
         <button class="btn btn-secondary hud-btn" data-action="shop">🏪 売店</button>
+        <button class="btn btn-secondary hud-btn" data-action="crane">🕹️ クレーン</button>
+        <button class="btn btn-secondary hud-btn" data-action="maps">🗺️ 地図</button>
         <button class="btn btn-secondary hud-btn" data-action="settings">⚙️</button>
         <button class="btn btn-secondary hud-btn" data-action="exit">🚪 退出</button>
       </div>
@@ -282,6 +286,12 @@ export class GameHud {
     });
     this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => {
       this.callbacks.onOpenShop();
+    });
+    this.root.querySelector('[data-action="crane"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenCrane();
+    });
+    this.root.querySelector('[data-action="maps"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenMaps();
     });
     this.root.querySelector('[data-action="settings"]')?.addEventListener('click', () => {
       this.callbacks.onOpenSettings();

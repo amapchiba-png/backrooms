@@ -132,18 +132,7 @@ export class GameApp {
       onOpenBag: () => this.openBag(),
       onOpenCrane: () => this.openCrane(),
       onOpenShop: () => this.openShop(),
-      onOpenMaps: () => {
-        // 世界のサイズ・構造が変わった場合も、解放済みの地図をすべて最新の地形へ自動更新する
-        for (const lvlId of Object.keys(this.inventory.unlockedMaps)) {
-          const fresh = this.levels.buildLiveMapSnapshot(
-            lvlId as LevelId,
-            lvlId === 'level-1' ? this.levels.level1Stage : 1,
-            this.inventory.roomId,
-          );
-          this.inventory.unlockLevelMap(fresh);
-        }
-        this.mapViewerModal.open();
-      },
+      onOpenMaps: () => this.openMaps(),
       onOpenAdminWarp: () => this.adminWarpModal.open(),
       onOpenSettings: () => this.openSettings(),
       onProfileChange: (playerName, roomId, serverUrl) => {
@@ -165,6 +154,8 @@ export class GameApp {
       onOpenBag: () => this.openBag(),
       onOpenQuickBasket: () => this.openQuickBasket(),
       onOpenShop: () => this.openShop(),
+      onOpenCrane: () => this.openCrane(),
+      onOpenMaps: () => this.openMaps(),
       onOpenSettings: () => this.openSettings(),
       onExitToMenu: () => this.exitToMenuMidRun(),
       onToggleFlashlight: () => this.handleToggleFlashlight(),
@@ -224,7 +215,11 @@ export class GameApp {
     });
 
     this.craneModal = new CraneGameModal(this.inventory, () => {
-      this.mainMenu.show();
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      } else {
+        this.mainMenu.show();
+      }
     });
 
     this.shopModal = new ShopModal(this.inventory, () => {
@@ -234,7 +229,9 @@ export class GameApp {
     });
 
     this.mapViewerModal = new MapViewerModal(this.inventory, () => {
-      // Returns to Main Menu
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
     });
 
     this.batteryUseModal = new BatteryUseModal(this.inventory, {
@@ -832,8 +829,28 @@ export class GameApp {
   }
 
   private openCrane(): void {
-    this.mainMenu.hide();
+    if (this.mode === 'playing') {
+      this.player.setActive(false);
+    } else {
+      this.mainMenu.hide();
+    }
     this.craneModal.open();
+  }
+
+  private openMaps(): void {
+    // 世界のサイズ・構造が変わった場合も、解放済みの地図をすべて最新の地形へ自動更新する
+    for (const lvlId of Object.keys(this.inventory.unlockedMaps)) {
+      const fresh = this.levels.buildLiveMapSnapshot(
+        lvlId as LevelId,
+        lvlId === 'level-1' ? this.levels.level1Stage : 1,
+        this.inventory.roomId,
+      );
+      this.inventory.unlockLevelMap(fresh);
+    }
+    if (this.mode === 'playing') {
+      this.player.setActive(false);
+    }
+    this.mapViewerModal.open();
   }
 
   private openShop(): void {

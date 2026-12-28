@@ -34,6 +34,7 @@ export interface ColorCluePaper {
 
 export interface ShelterRoom {
   center: THREE.Vector3;
+  doorPos: THREE.Vector3;
   doorMesh: THREE.Mesh;
   closed: boolean;
   calmTimer: number;
@@ -211,10 +212,11 @@ export class LevelManager {
     return this.currentLevel ? DARK_PHYSICS_LEVELS.has(this.currentLevel) : false;
   }
 
-  getNearestShelter(playerPos: THREE.Vector3, radius = 3.2): ShelterRoom | null {
+  getNearestShelter(playerPos: THREE.Vector3, radius = 4.4): ShelterRoom | null {
     for (const s of this.shelterRooms) {
-      const d = Math.hypot(playerPos.x - s.center.x, playerPos.z - s.center.z);
-      if (d <= radius) return s;
+      const dCenter = Math.hypot(playerPos.x - s.center.x, playerPos.z - s.center.z);
+      const dDoor = Math.hypot(playerPos.x - s.doorPos.x, playerPos.z - s.doorPos.z);
+      if (dCenter <= radius || dDoor <= 3.0) return s;
     }
     return null;
   }
@@ -347,7 +349,9 @@ export class LevelManager {
   }
 
   /**
-   * 敵が侵入できないエリア判定：扉が閉じた避難部屋のみブロック（開いている安全地帯は扉から敵が入ってこられる！）
+   * 敵が侵入できないエリア判定：
+   * ・扉が閉じた避難部屋（Stage 2）
+   * ・ステージ4の安全地帯（トの字へこみ安全部屋：扉が開いていても敵は絶対に入れない！）
    */
   isPositionBlockedForEnemy(x: number, z: number, margin = 3.75): boolean {
     for (const s of this.shelterRooms) {
@@ -356,30 +360,45 @@ export class LevelManager {
       const dz = z - s.center.z;
       if (dx * dx + dz * dz <= margin * margin) return true;
     }
+    if (this.currentLevel === 'level-1' && this.level1Stage === 4) {
+      const s4Margin = Math.max(margin, 5.2);
+      for (const spot of this.safeRefugePositions) {
+        const dx = x - spot.x;
+        const dz = z - spot.z;
+        if (dx * dx + dz * dz <= s4Margin * s4Margin) return true;
+      }
+    }
     return false;
   }
 
   /**
-   * 扉が閉じた避難部屋に敵が入ろうとした時だけ押し戻す（開いている扉からはそのまま進入可能）
+   * 扉が閉じた避難部屋＆ステージ4の安全地帯に敵が入ろうとした時に押し戻す
    */
   pushEnemyOutOfSafeZones(pos: THREE.Vector3, margin = 3.85): boolean {
     let pushed = false;
-    const zones: THREE.Vector3[] = [];
+    const zones: Array<{ spot: THREE.Vector3; radius: number }> = [];
     for (const s of this.shelterRooms) {
-      if (s.closed) zones.push(s.center);
+      if (s.closed) zones.push({ spot: s.center, radius: margin });
+    }
+    if (this.currentLevel === 'level-1' && this.level1Stage === 4) {
+      for (const spot of this.safeRefugePositions) {
+        if (Math.abs(pos.y - (spot.y - 1.6)) <= 2.4) {
+          zones.push({ spot, radius: 5.2 });
+        }
+      }
     }
 
-    for (const spot of zones) {
+    for (const { spot, radius } of zones) {
       const dx = pos.x - spot.x;
       const dz = pos.z - spot.z;
       const distSq = dx * dx + dz * dz;
-      if (distSq < margin * margin) {
+      if (distSq < radius * radius) {
         const dist = Math.sqrt(distSq);
         if (dist > 0.001) {
-          pos.x = spot.x + (dx / dist) * margin;
-          pos.z = spot.z + (dz / dist) * margin;
+          pos.x = spot.x + (dx / dist) * radius;
+          pos.z = spot.z + (dz / dist) * radius;
         } else {
-          pos.x = spot.x + margin;
+          pos.x = spot.x + radius;
         }
         this.resolveCollision(pos, 0.42);
         pushed = true;
@@ -1316,17 +1335,14 @@ export class LevelManager {
         for (let i = 0; i < Math.min(4, pool.length); i++) {
           const cell = pool[Math.floor(((i + 1) * pool.length) / 5)];
           const wallDir = this.findAdjacentWallDir(cell.gx, cell.gz) ?? { dx: 0, dz: -1, rotY: 0 };
-          const { center, doorMesh } = this.buildEscapeSafeRoom(cell, wallDir, {
+          const room = this.buildEscapeSafeRoom(cell, wallDir, {
             signText: `SAFE ZONE ${i + 1} — 安全地帯`,
             closableDoor: true,
             includeSupplies: false,
           });
-          this.shelterRooms.push({
-            center,
-            doorMesh,
-            closed: false,
-            calmTimer: 0,
-          });
+          if (room.shelter) {
+            this.shelterRooms.push(room.shelter);
+          }
         }
       } else {
         // Stage 3 (暗闇の立体駐車場) & Stage 4 (停電する駐車場)
@@ -1847,10 +1863,14 @@ export class LevelManager {
     }
 
     const center = new THREE.Vector3(cx, cy + 1.6, cz);
+    const doorWorldX = cx + Math.sin(wallDir.rotY) * frontZ;
+    const doorWorldZ = cz + Math.cos(wallDir.rotY) * frontZ;
+    const doorPos = new THREE.Vector3(doorWorldX, cy + 1.6, doorWorldZ);
     let shelter: ShelterRoom | undefined;
     if (options.closableDoor) {
       shelter = {
         center,
+        doorPos,
         doorMesh,
         closed: false,
         calmTimer: 0,
