@@ -436,30 +436,129 @@ export class LevelManager {
       this.hasLevelKey = false;
     }
 
-    // 3D Architectural Doorway (natural exit door instead of spinning cube)
-    const doorGroup = new THREE.Group();
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
-    const doorColor = this.exitLocked ? 0xf59e0b : def.isGoal ? 0x67e8f9 : 0x4ade80;
-    const doorMat = new THREE.MeshStandardMaterial({
-      color: doorColor,
-      emissive: doorColor,
-      emissiveIntensity: 0.72,
-      roughness: 0.25,
-    });
-    const frameGeo = new THREE.BoxGeometry(1.9, 2.95, 0.36);
-    const doorGeo = new THREE.BoxGeometry(1.5, 2.65, 0.4);
-    const handleGeo = new THREE.SphereGeometry(0.08, 8, 8);
-    const handleMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8, roughness: 0.2 });
-    this.disposables.push(frameMat, doorMat, frameGeo, doorGeo, handleGeo, handleMat);
+    // レベルごとの出口の仕方に合わせた3D構造（ノークリップ壁 / エレベーター / 階段 / 紫のガラス扉 / 通常の扉）
+    const isElevatorExit =
+      (levelId === 'level-1' && (level1Stage === 1 || level1Stage === 3)) ||
+      levelId === 'level-3' ||
+      levelId === 'level-4';
+    const isNoclipWallExit = levelId === 'level-0';
+    const isStairExit = levelId === 'level-5' || levelId === 'level-6' || levelId === 'level-8';
+    const isGlassPortalExit =
+      levelId === 'level-11' ||
+      levelId === 'level-399' ||
+      levelId === 'level-3998' ||
+      levelId === 'level-3999';
 
-    const frame = new THREE.Mesh(frameGeo, frameMat);
-    const door = new THREE.Mesh(doorGeo, doorMat);
-    const handle = new THREE.Mesh(handleGeo, handleMat);
-    handle.position.set(0.55, -0.05, 0.24);
-    doorGroup.add(frame, door, handle);
-    doorGroup.position.set(this.exitPos.x, 1.48, this.exitPos.z);
-    this.root.add(doorGroup);
-    this.exitPortalMesh = door;
+    const doorColor = this.exitLocked
+      ? 0xf59e0b
+      : def.isGoal
+        ? 0x67e8f9
+        : isGlassPortalExit
+          ? 0xc084fc
+          : 0x4ade80;
+
+    const exitGroup = new THREE.Group();
+    let exitCoreMesh: THREE.Mesh;
+
+    if (isNoclipWallExit) {
+      // Level 0: 当たり判定のない壁（少し色が歪んで光るノークリップ壁・そのまま突き抜けられる）
+      const noclipMat = new THREE.MeshStandardMaterial({
+        color: 0x9e8f3e,
+        emissive: 0x4d4315,
+        emissiveIntensity: 0.55,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.9,
+      });
+      const noclipGeo = new THREE.BoxGeometry(2.4, WALL_HEIGHT, 0.22);
+      this.disposables.push(noclipMat, noclipGeo);
+      exitCoreMesh = new THREE.Mesh(noclipGeo, noclipMat);
+      exitCoreMesh.position.y = WALL_HEIGHT / 2;
+      exitGroup.add(exitCoreMesh);
+    } else if (isElevatorExit) {
+      // 3D 金属製エレベーター（両開きステンレス扉＋上階表示ランプ＋呼び出しボタンパネル）
+      const steelMat = new THREE.MeshStandardMaterial({
+        color: 0x94a3b8,
+        metalness: 0.78,
+        roughness: 0.28,
+      });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 });
+      const lampMat = new THREE.MeshStandardMaterial({
+        color: doorColor,
+        emissive: doorColor,
+        emissiveIntensity: 0.9,
+      });
+      this.disposables.push(steelMat, frameMat, lampMat);
+
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.1, 0.45), frameMat);
+      frame.position.y = 1.55;
+      const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.65, 0.5), steelMat);
+      leftDoor.position.set(-0.48, 1.35, 0);
+      const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.65, 0.5), steelMat);
+      rightDoor.position.set(0.48, 1.35, 0);
+      const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.54), lampMat);
+      indicator.position.set(0, 2.86, 0.04);
+      const btnPanel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, 0.52), lampMat);
+      btnPanel.position.set(1.06, 1.35, 0.05);
+      exitGroup.add(frame, leftDoor, rightDoor, indicator, btnPanel);
+      exitCoreMesh = indicator;
+    } else if (isStairExit) {
+      // 3D 下り階段（次の暗層へ降りるステップ）
+      const stepMat = new THREE.MeshStandardMaterial({
+        color: 0x475569,
+        emissive: doorColor,
+        emissiveIntensity: 0.25,
+        roughness: 0.85,
+      });
+      this.disposables.push(stepMat);
+      let firstStep: THREE.Mesh | null = null;
+      for (let s = 0; s < 5; s++) {
+        const step = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.26, 0.55), stepMat);
+        step.position.set(0, 0.14 + s * 0.22, -0.9 + s * 0.45);
+        exitGroup.add(step);
+        if (!firstStep) firstStep = step;
+      }
+      exitCoreMesh = firstStep!;
+    } else if (isGlassPortalExit) {
+      // 紫／シアンの透過ガラス扉（Level 11 / 399 / 3999 用）
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, metalness: 0.5, roughness: 0.3 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: doorColor,
+        emissive: doorColor,
+        emissiveIntensity: 0.8,
+        transparent: true,
+        opacity: 0.65,
+        roughness: 0.1,
+      });
+      this.disposables.push(frameMat, glassMat);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.1, 3.0, 0.32), frameMat);
+      frame.position.y = 1.5;
+      exitCoreMesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.72, 0.36), glassMat);
+      exitCoreMesh.position.y = 1.42;
+      exitGroup.add(frame, exitCoreMesh);
+    } else {
+      // 通常の立体ドア
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
+      const doorMat = new THREE.MeshStandardMaterial({
+        color: doorColor,
+        emissive: doorColor,
+        emissiveIntensity: 0.72,
+        roughness: 0.25,
+      });
+      const handleMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8, roughness: 0.2 });
+      this.disposables.push(frameMat, doorMat, handleMat);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.95, 0.36), frameMat);
+      frame.position.y = 1.48;
+      exitCoreMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.65, 0.4), doorMat);
+      exitCoreMesh.position.y = 1.48;
+      const handle = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), handleMat);
+      handle.position.set(0.55, 1.43, 0.24);
+      exitGroup.add(frame, exitCoreMesh, handle);
+    }
+
+    exitGroup.position.set(this.exitPos.x, 0, this.exitPos.z);
+    this.root.add(exitGroup);
+    this.exitPortalMesh = exitCoreMesh;
 
     const exitLight = new THREE.PointLight(doorColor, isDark ? 1.8 : 2.6, 14, 1.8);
     exitLight.position.set(this.exitPos.x, 2.2, this.exitPos.z);

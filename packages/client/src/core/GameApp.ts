@@ -528,8 +528,9 @@ export class GameApp {
     this.player.resetForLevel(this.levels.getSpawnPosition());
     this.remotePlayers.setContext(this.inventory.roomId, levelId);
 
+    // Level 1 Stage 1（パスワードのところ）は敵がわかない！
     const enemyCount =
-      def.isGoal || def.isSafeLevel || levelId === 'level-7'
+      def.isGoal || def.isSafeLevel || levelId === 'level-7' || (levelId === 'level-1' && level1Stage === 1)
         ? 0
         : levelId === 'level-1'
           ? level1Stage === 4
