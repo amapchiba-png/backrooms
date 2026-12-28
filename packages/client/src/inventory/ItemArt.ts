@@ -14,6 +14,7 @@ const HIGH_RES_PLUSH_IMAGES = new Set<ItemTypeId>([
   'lion_plush',
   'crocodile_plush',
   'bird_plush',
+  'otter_plush',
 ]);
 
 function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {

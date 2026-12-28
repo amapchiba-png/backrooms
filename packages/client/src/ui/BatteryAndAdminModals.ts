@@ -537,7 +537,7 @@ export class MiniContainerModal {
       <div class="modal-card helper-modal-card">
         <div class="modal-header">
           <div>
-            <h2>📦 入れ物（1×2・2×1専用 / 最大${MINI_CONTAINER_CAPACITY}個）</h2>
+            <h2>📦 入れ物（x×4・4×x専用 / 最大${MINI_CONTAINER_CAPACITY}個）</h2>
             <p class="modal-sub">使うアイテムのアイコンをタップしてそのまま使用！ドラッグ＆ドロップでも収納可</p>
           </div>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
@@ -573,7 +573,7 @@ export class MiniContainerModal {
     this.bodyEl.innerHTML = `
       <div class="shop-balance-bar" style="margin-bottom:8px;">
         <span>📦 合計収納: <strong>${total} / ${MINI_CONTAINER_CAPACITY} 個</strong></span>
-        <button type="button" class="btn btn-primary btn-small" data-store-all-eligible ${total >= MINI_CONTAINER_CAPACITY ? 'disabled' : ''}>＋ 1×2アイテムを全部しまう</button>
+        <button type="button" class="btn btn-primary btn-small" data-store-all-eligible ${total >= MINI_CONTAINER_CAPACITY ? 'disabled' : ''}>＋ x×4 / 4×x アイテムを全部しまう</button>
       </div>
       <div class="fl-bar" style="margin-bottom:12px;"><div class="fl-bar-fill" style="width:${pct}%"></div></div>
 

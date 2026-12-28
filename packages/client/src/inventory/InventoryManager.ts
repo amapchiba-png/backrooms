@@ -24,9 +24,10 @@ export const MINI_CONTAINER_CAPACITY = 50;
 export const TEMP_TRAY_CAPACITY = 6;
 
 export function isMiniContainerEligible(typeId: ItemTypeId): boolean {
+  if (typeId === 'mini_container') return false;
   const def = ITEM_DEFINITIONS[typeId];
   if (!def) return false;
-  return (def.width === 1 && def.height === 2) || (def.width === 2 && def.height === 1);
+  return def.width === 4 || def.height === 4;
 }
 
 export function getMiniContainerEligibleTypes(): ItemTypeId[] {

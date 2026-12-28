@@ -1947,6 +1947,61 @@ export class GameApp {
       this.inventory.save();
       this.audio.playPickup();
       this.hud.showToast('🪡 入れ物の針を1本、裁縫セットへ補充しました！', 2600);
+      return;
+    }
+
+    if (typeId === 'small_bag') {
+      if (!this.inventory.unlockSmallBag()) {
+        this.hud.showToast('小さいカバンは最大3つまで解放済みです！');
+        return;
+      }
+      this.inventory.consumeOneFromMiniContainer('small_bag');
+      this.audio.playLevelClear();
+      this.hud.showToast(
+        `🎒 入れ物から小さいカバン ${this.inventory.smallBagCount}/3（15×15）を解放しました！`,
+      );
+      return;
+    }
+
+    if (typeId === 'battery_case') {
+      this.miniContainerModal.close();
+      this.batteryCaseModal.open();
+      return;
+    }
+
+    if (typeId === 'light_case') {
+      this.miniContainerModal.close();
+      this.lightCaseModal.open();
+      return;
+    }
+
+    if (typeId === 'sewing_kit') {
+      this.miniContainerModal.close();
+      this.sewingModal.open();
+      return;
+    }
+
+    if (typeId === 'pen') {
+      if (this.mode !== 'playing') {
+        this.hud.showToast('🖊️ ペンは探索中に壁に向かって使用できます！');
+        return;
+      }
+      this.miniContainerModal.close();
+      this.player.setActive(false);
+      this.penModal.open((text) => {
+        const placed = this.levels.addWallNoteAtRay(this.camera, text);
+        if (placed) {
+          this.audio.playUseItem();
+          this.hud.showToast(`🖊️ 入れ物のペンで壁に「${text}」と書き残しました！`, 2600);
+        } else {
+          this.hud.showToast('⚠ 目の前に壁がありません。壁に近づいて向いてください。', 2600);
+        }
+      });
+      return;
+    }
+
+    if (typeId === 'paper') {
+      this.hud.showToast('📄 紙は取り出してペンと一緒に両手に持つと壁に画像を貼れます！', 2800);
     }
   }
 
