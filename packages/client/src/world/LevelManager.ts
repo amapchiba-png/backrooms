@@ -3185,7 +3185,40 @@ export class LevelManager {
     }
     if (this.exitPortalMesh) {
       const mat = this.exitPortalMesh.material as THREE.MeshStandardMaterial;
-      mat.emissiveIntensity = 0.65 + Math.sin(elapsed * 2.6) * 0.2;
+      mat.emissiveIntensity = 0.65 + Math.sin(elapsed * 2.6) * 0.22;
+    }
+    // 複数出口ポータル・配電盤・段ボール・蛍光灯のリアルタイムアニメーション！
+    for (let i = 0; i < this.extraExitMeshes.length; i++) {
+      const mat = this.extraExitMeshes[i].material as THREE.MeshStandardMaterial;
+      if (mat && 'emissiveIntensity' in mat) {
+        mat.emissiveIntensity = 0.6 + Math.sin(elapsed * 2.8 + i) * 0.24;
+      }
+    }
+    for (let i = 0; i < this.breakerPanels.length; i++) {
+      const b = this.breakerPanels[i];
+      if (!b.fixed) {
+        // 故障中の配電盤は赤く点滅＆スパーク感！
+        const blink = Math.sin(elapsed * 7.5 + i * 1.7) > 0 ? 1.1 : 0.2;
+        (b.lampMesh.material as THREE.MeshStandardMaterial).emissiveIntensity = blink;
+        b.light.intensity = blink * 2.0;
+      } else {
+        (b.lampMesh.material as THREE.MeshStandardMaterial).emissiveIntensity =
+          0.75 + Math.sin(elapsed * 2.5 + i) * 0.15;
+      }
+    }
+    for (const box of this.cardboardBoxes) {
+      if (box.opened && box.mesh.scale.y > 0.56) {
+        box.mesh.scale.y = Math.max(0.55, box.mesh.scale.y - dt * 2.2);
+      } else if (!box.opened && box.isRareWarpBox) {
+        // レア黄金段ボールはゆっくり回転＆浮遊アニメーション！
+        box.mesh.rotation.y += dt * 0.9;
+        box.mesh.position.y = box.position.y - 1.0 + Math.sin(elapsed * 3.0) * 0.12;
+      }
+    }
+    // 蛍光灯のかすかなチラつき（Backrooms らしい環境アニメーション）
+    if (!this.level1Blackout && this.level1Lights.length > 0 && Math.random() < 0.08) {
+      const idx = Math.floor(Math.random() * this.level1Lights.length);
+      this.level1Lights[idx].intensity = 0.72 + Math.random() * 0.45;
     }
     // Level 0 ノークリップ壁の極粗12×12モザイクノイズをリアルタイムでザラザラ動かす！
     if (this.noclipWallTex) {
