@@ -607,14 +607,8 @@ export class LevelManager {
 
     const size =
       levelId === 'test-room' ? 7 : levelId === 'level-1' && level1Stage === 1 ? 10 : 30;
-    const isOutdoorCity = levelId === 'level-11';
     const seed = this.hashString(`${roomSeedKey || 'default'}_${levelId}_${level1Stage}`);
-    const grid =
-      levelId === 'test-room'
-        ? this.generateTestRoomGrid(size)
-        : isOutdoorCity
-          ? this.generateOutdoorCityGrid(size, seed)
-          : this.generateRoomyBackroomsMap(size, seed, levelId);
+    const grid = this.generateThemedGrid(levelId, size, seed, level1Stage);
 
     const openCells: Array<{ gx: number; gz: number }> = [];
     for (let gz = 0; gz < size; gz++) {
@@ -758,6 +752,14 @@ export class LevelManager {
 
     const isDark = DARK_PHYSICS_LEVELS.has(levelId) || (levelId === 'level-1' && level1Stage === 3);
     const isOutdoorCity = levelId === 'level-11';
+    const isOutdoorOpen =
+      isOutdoorCity ||
+      levelId === 'level-9' ||
+      levelId === 'level-10' ||
+      levelId === 'level-66' ||
+      levelId === 'level-94' ||
+      levelId === 'level-188' ||
+      levelId === 'level-998';
 
     if (levelId === 'level-7') {
       this.buildLevel7Thalassophobia(def);
@@ -784,21 +786,42 @@ export class LevelManager {
       return;
     }
 
-    // 暗い階層は光の物理演算を強調 / Level 11 は青白い曇り空の屋外大都市
-    const skyColor = isOutdoorCity ? '#8fb2d4' : isDark ? '#020204' : def.fogColor;
+    // 屋外階層はそれぞれの空の色（曇天・真夜中・夕暮れ・霧の空）で天井なし！
+    const outdoorSkyMap: Record<string, string> = {
+      'level-9': '#0b1020',
+      'level-10': '#9aa8b0',
+      'level-11': '#8fb2d4',
+      'level-66': '#1c2b1e',
+      'level-94': '#4a3d6e',
+      'level-188': '#9fb0c2',
+      'level-998': '#4d2316',
+    };
+    const skyColor = isOutdoorOpen
+      ? (outdoorSkyMap[levelId] ?? def.fogColor)
+      : isDark
+        ? '#020204'
+        : def.fogColor;
     this.scene.background = new THREE.Color(skyColor);
     this.scene.fog = new THREE.FogExp2(
       skyColor,
-      isOutdoorCity ? 0.022 : isDark ? Math.max(def.fogDensity, 0.115) : def.fogDensity,
+      isOutdoorCity
+        ? 0.022
+        : isOutdoorOpen
+          ? Math.min(def.fogDensity, 0.042)
+          : isDark
+            ? Math.max(def.fogDensity, 0.115)
+            : def.fogDensity,
     );
 
     const ambientStrength = isOutdoorCity
       ? 0.95
-      : isDark
-        ? levelId === 'level-6'
-          ? 0.025
-          : 0.055
-        : def.ambientIntensity;
+      : isOutdoorOpen
+        ? Math.max(0.45, def.ambientIntensity)
+        : isDark
+          ? levelId === 'level-6'
+            ? 0.025
+            : 0.055
+          : def.ambientIntensity;
     const hemi = new THREE.HemisphereLight(
       isOutdoorCity ? '#e6f2ff' : def.lightColor,
       isOutdoorCity ? '#4b5563' : def.floorColor,
@@ -807,8 +830,11 @@ export class LevelManager {
     this.root.add(hemi);
     this.level1HemiLight = hemi;
 
-    if (isOutdoorCity) {
-      const sun = new THREE.DirectionalLight(0xfff8eb, 0.85);
+    if (isOutdoorOpen) {
+      const sun = new THREE.DirectionalLight(
+        levelId === 'level-9' ? 0x93c5fd : levelId === 'level-94' ? 0xfbbf24 : 0xfff8eb,
+        levelId === 'level-9' ? 0.35 : 0.78,
+      );
       sun.position.set(30, 50, 20);
       this.root.add(sun);
     }
@@ -816,14 +842,7 @@ export class LevelManager {
     this.gridSize =
       levelId === 'test-room' ? 7 : levelId === 'level-1' && level1Stage === 1 ? 10 : 30;
     const mapSeed = this.hashString(`${this.roomSeedKey}_${levelId}_${seedOffset}`);
-    this.grid =
-      levelId === 'test-room'
-        ? this.generateTestRoomGrid(this.gridSize)
-        : isOutdoorCity
-          ? this.generateOutdoorCityGrid(this.gridSize, mapSeed)
-          : levelId === 'level-1' && (level1Stage === 3 || level1Stage === 4)
-            ? this.generateParkingGarageGrid(this.gridSize, mapSeed)
-            : this.generateRoomyBackroomsMap(this.gridSize, mapSeed, levelId);
+    this.grid = this.generateThemedGrid(levelId, this.gridSize, mapSeed, level1Stage);
 
     const totalSize = this.gridSize * CELL_SIZE;
 
@@ -852,8 +871,8 @@ export class LevelManager {
     floor.position.set(totalSize / 2 - CELL_SIZE / 2, 0, totalSize / 2 - CELL_SIZE / 2);
     this.root.add(floor);
 
-    // 屋外の Level 11 には天井を作らず空が見えるようにする！
-    if (!isOutdoorCity) {
+    // 屋外階層（Level 9/10/11/66/94/188/998）は天井を作らず空が見えるようにする！
+    if (!isOutdoorOpen) {
       const ceiling = new THREE.Mesh(planeGeo, ceilingMat);
       ceiling.rotation.x = Math.PI / 2;
       ceiling.position.set(totalSize / 2 - CELL_SIZE / 2, WALL_HEIGHT, totalSize / 2 - CELL_SIZE / 2);
@@ -1873,6 +1892,310 @@ export class LevelManager {
         pillar.position.set(c.gx * CELL_SIZE, 0.55, c.gz * CELL_SIZE);
         this.root.add(pillar);
       }
+      return;
+    }
+
+    // その他の全レベルにもテーマ固有の3Dランドマーク＆装飾を配置！
+    this.buildExtendedThemeProps(levelId, usable, def);
+  }
+
+  /**
+   * Level 9 / 10 / 14 / 18 / 19 / 23 / 52 / 66 / 94 / 150 / 188 / 200 / 500 / 666 /
+   * 797 / 906 / 974 / 998 / 1000 / 1500 / 2000 / 2500 / 3000 / 3500 / 3998 の専用3D建築・装飾
+   */
+  private buildExtendedThemeProps(
+    levelId: string,
+    usable: Array<{ gx: number; gz: number }>,
+    def: LevelDefinition,
+  ): void {
+    const pickCells = (count: number) => {
+      const res: Array<{ gx: number; gz: number }> = [];
+      const n = Math.min(count, usable.length);
+      for (let i = 0; i < n; i++) {
+        res.push(usable[Math.floor((i * usable.length) / n)]);
+      }
+      return res;
+    };
+
+    if (levelId === 'level-9') {
+      // 真夜中の郊外住宅街：街灯＋青い光＋家屋の窓明かり＋矢印標識
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.6, roughness: 0.4 });
+      const lampMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, emissive: 0x60a5fa, emissiveIntensity: 0.95 });
+      const signMat = new THREE.MeshStandardMaterial({ color: 0x15803d, emissive: 0x166534, emissiveIntensity: 0.4 });
+      const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 4.6, 8);
+      const lampGeo = new THREE.SphereGeometry(0.22, 8, 8);
+      const signGeo = new THREE.BoxGeometry(0.9, 0.35, 0.08);
+      this.disposables.push(poleMat, lampMat, signMat, poleGeo, lampGeo, signGeo);
+      for (const [i, c] of pickCells(16).entries()) {
+        const cx = c.gx * CELL_SIZE;
+        const cz = c.gz * CELL_SIZE;
+        const pole = new THREE.Mesh(poleGeo, poleMat);
+        pole.position.set(cx + 1.3, 2.3, cz + 1.3);
+        const lamp = new THREE.Mesh(lampGeo, lampMat);
+        lamp.position.set(cx + 1.3, 4.65, cz + 1.3);
+        this.root.add(pole, lamp);
+        if (i % 4 === 0) {
+          const sign = new THREE.Mesh(signGeo, signMat);
+          sign.position.set(cx + 1.3, 2.4, cz + 1.15);
+          this.root.add(sign);
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-10') {
+      // 麦畑（The Bumper Crop）：黄金色の麦の穂パッチ＆木製フェンス
+      const wheatMat = new THREE.MeshStandardMaterial({ color: 0xd4a93a, roughness: 0.92 });
+      const fenceMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+      const wheatGeo = new THREE.BoxGeometry(2.6, 0.85, 2.6);
+      const postGeo = new THREE.BoxGeometry(0.14, 1.1, 0.14);
+      const railGeo = new THREE.BoxGeometry(2.8, 0.12, 0.08);
+      this.disposables.push(wheatMat, fenceMat, wheatGeo, postGeo, railGeo);
+      for (const [i, c] of pickCells(28).entries()) {
+        const cx = c.gx * CELL_SIZE;
+        const cz = c.gz * CELL_SIZE;
+        if (i % 3 !== 0) {
+          const patch = new THREE.Mesh(wheatGeo, wheatMat);
+          patch.position.set(cx, 0.42, cz);
+          this.root.add(patch);
+        } else {
+          const p1 = new THREE.Mesh(postGeo, fenceMat);
+          p1.position.set(cx - 1.3, 0.55, cz + 1.3);
+          const p2 = new THREE.Mesh(postGeo, fenceMat);
+          p2.position.set(cx + 1.3, 0.55, cz + 1.3);
+          const r = new THREE.Mesh(railGeo, fenceMat);
+          r.position.set(cx, 0.82, cz + 1.3);
+          this.root.add(p1, p2, r);
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-52') {
+      // 学校の廊下（School Halls）：青い金属ロッカー列＋教室の机＋緑の黒板
+      const lockerMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.45, roughness: 0.45 });
+      const deskMat = new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.8 });
+      const boardMat = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.7 });
+      const lockerGeo = new THREE.BoxGeometry(0.55, 1.95, 2.2);
+      const deskGeo = new THREE.BoxGeometry(0.95, 0.72, 0.62);
+      const boardGeo = new THREE.BoxGeometry(2.2, 1.05, 0.08);
+      this.disposables.push(lockerMat, deskMat, boardMat, lockerGeo, deskGeo, boardGeo);
+      for (const [i, c] of pickCells(22).entries()) {
+        const cx = c.gx * CELL_SIZE;
+        const cz = c.gz * CELL_SIZE;
+        if (i % 2 === 0) {
+          const locker = new THREE.Mesh(lockerGeo, lockerMat);
+          locker.position.set(cx + 1.5, 0.98, cz);
+          this.root.add(locker);
+        } else {
+          const desk = new THREE.Mesh(deskGeo, deskMat);
+          desk.position.set(cx - 0.9, 0.36, cz);
+          this.root.add(desk);
+          if (i % 5 === 1) {
+            const board = new THREE.Mesh(boardGeo, boardMat);
+            board.position.set(cx, 1.55, cz - 1.65);
+            this.root.add(board);
+          }
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-66') {
+      // 霧の沼地（The Swamp）：木道ボードウォーク＋枯れ木＋淡い沼ランタン
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.92 });
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2d241e, roughness: 0.96 });
+      const glowMat = new THREE.MeshStandardMaterial({ color: 0xbef264, emissive: 0x84cc16, emissiveIntensity: 0.85 });
+      const plankGeo = new THREE.BoxGeometry(2.4, 0.14, 3.6);
+      const trunkGeo = new THREE.CylinderGeometry(0.24, 0.36, 4.8, 7);
+      const lanternGeo = new THREE.SphereGeometry(0.16, 8, 8);
+      this.disposables.push(woodMat, trunkMat, glowMat, plankGeo, trunkGeo, lanternGeo);
+      for (const [i, c] of pickCells(24).entries()) {
+        const cx = c.gx * CELL_SIZE;
+        const cz = c.gz * CELL_SIZE;
+        const plank = new THREE.Mesh(plankGeo, woodMat);
+        plank.position.set(cx, 0.08, cz);
+        this.root.add(plank);
+        if (i % 2 === 0) {
+          const tree = new THREE.Mesh(trunkGeo, trunkMat);
+          tree.position.set(cx + 1.45, 2.4, cz - 1.3);
+          this.root.add(tree);
+        }
+        if (i % 4 === 0) {
+          const l = new THREE.Mesh(lanternGeo, glowMat);
+          l.position.set(cx - 1.2, 1.2, cz);
+          this.root.add(l);
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-94') {
+      // Motion（夕暮れのアニメーション住宅と城）：パステル絵本風の小家＆遠くの城シルエット
+      const houseColors = [0xfef3c7, 0xfce7f3, 0xe0f2fe, 0xdcfce7];
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x4c1d95, roughness: 0.8 });
+      const winMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfbbf24, emissiveIntensity: 0.85 });
+      const bodyGeo = new THREE.BoxGeometry(2.4, 2.2, 2.4);
+      const roofGeo = new THREE.ConeGeometry(1.9, 1.3, 4);
+      const winGeo = new THREE.PlaneGeometry(0.55, 0.55);
+      this.disposables.push(roofMat, winMat, bodyGeo, roofGeo, winGeo);
+      for (const [i, c] of pickCells(14).entries()) {
+        const hMat = new THREE.MeshStandardMaterial({ color: houseColors[i % houseColors.length], roughness: 0.85 });
+        this.disposables.push(hMat);
+        const g = new THREE.Group();
+        const b = new THREE.Mesh(bodyGeo, hMat);
+        b.position.y = 1.1;
+        const r = new THREE.Mesh(roofGeo, roofMat);
+        r.rotation.y = Math.PI / 4;
+        r.position.y = 2.85;
+        const w = new THREE.Mesh(winGeo, winMat);
+        w.position.set(0, 1.25, 1.22);
+        g.add(b, r, w);
+        g.position.set(c.gx * CELL_SIZE, 0, c.gz * CELL_SIZE);
+        this.root.add(g);
+      }
+      return;
+    }
+
+    if (levelId === 'level-188') {
+      // The Courtyard（ホテル中庭）：中庭の噴水・ベンチ＋見下ろす無数のホテル窓！
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.8 });
+      const waterMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35 });
+      const winLitMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfde047, emissiveIntensity: 0.7 });
+      const winDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3 });
+      this.disposables.push(stoneMat, waterMat, winLitMat, winDarkMat);
+      const mid = (this.gridSize / 2) * CELL_SIZE;
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 0.8, 16), stoneMat);
+      basin.position.set(mid, 0.4, mid);
+      const pool = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.8, 0.12, 16), waterMat);
+      pool.position.set(mid, 0.82, mid);
+      this.root.add(basin, pool);
+      // 周囲を取り囲むホテル壁の高層窓列
+      const winGeo = new THREE.BoxGeometry(1.1, 1.6, 0.14);
+      this.disposables.push(winGeo);
+      for (let k = 2; k < this.gridSize - 2; k += 2) {
+        for (const floorY of [4.8, 7.6, 10.4]) {
+          const mat = (k + Math.round(floorY)) % 3 === 0 ? winLitMat : winDarkMat;
+          const wN = new THREE.Mesh(winGeo, mat);
+          wN.position.set(k * CELL_SIZE, floorY, CELL_SIZE * 0.52);
+          const wS = new THREE.Mesh(winGeo, mat);
+          wS.position.set(k * CELL_SIZE, floorY, (this.gridSize - 1.52) * CELL_SIZE);
+          this.root.add(wN, wS);
+        }
+      }
+      return;
+    }
+
+    if (levelId === 'level-906') {
+      // Cygnus Archive（大図書館）：天井まで届く木製本棚＆カラフルな蔵書＋閲覧テーブル
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.85 });
+      const bookColors = [0xb91c1c, 0x1d4ed8, 0x15803d, 0xa16207, 0x6d28d9];
+      const shelfGeo = new THREE.BoxGeometry(0.65, 3.2, 2.6);
+      const bookRowGeo = new THREE.BoxGeometry(0.7, 0.32, 2.3);
+      this.disposables.push(woodMat, shelfGeo, bookRowGeo);
+      for (const [i, c] of pickCells(24).entries()) {
+        const cx = c.gx * CELL_SIZE;
+        const cz = c.gz * CELL_SIZE;
+        const shelf = new THREE.Mesh(shelfGeo, woodMat);
+        shelf.position.set(cx + 1.45, 1.6, cz);
+        this.root.add(shelf);
+        const bMat = new THREE.MeshStandardMaterial({ color: bookColors[i % bookColors.length], roughness: 0.7 });
+        this.disposables.push(bMat);
+        const row = new THREE.Mesh(bookRowGeo, bMat);
+        row.position.set(cx + 1.45, 1.5, cz);
+        this.root.add(row);
+      }
+      return;
+    }
+
+    if (levelId === 'level-974') {
+      // Kitty's House（ピンクの可愛い屋敷）：パステルピンクのラグ・クッション・星ランプ
+      const rugMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.9 });
+      const cushionMat = new THREE.MeshStandardMaterial({ color: 0xfce7f3, roughness: 0.85 });
+      const starMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfde047, emissiveIntensity: 0.9 });
+      const rugGeo = new THREE.CircleGeometry(1.5, 16);
+      const cushGeo = new THREE.CylinderGeometry(0.45, 0.5, 0.24, 12);
+      const starGeo = new THREE.OctahedronGeometry(0.22, 0);
+      this.disposables.push(rugMat, cushionMat, starMat, rugGeo, cushGeo, starGeo);
+      for (const c of pickCells(18)) {
+        const cx = c.gx * CELL_SIZE;
+        const cz = c.gz * CELL_SIZE;
+        const rug = new THREE.Mesh(rugGeo, rugMat);
+        rug.rotation.x = -Math.PI / 2;
+        rug.position.set(cx, 0.03, cz);
+        const cush = new THREE.Mesh(cushGeo, cushionMat);
+        cush.position.set(cx + 1.1, 0.12, cz - 1.1);
+        const star = new THREE.Mesh(starGeo, starMat);
+        star.position.set(cx, WALL_HEIGHT - 0.55, cz);
+        this.root.add(rug, cush, star);
+      }
+      return;
+    }
+
+    if (levelId === 'level-1500') {
+      // Crystal Corridors：発光するシアン結晶クラスター
+      const crysMat = new THREE.MeshStandardMaterial({
+        color: 0x7dd3fc,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.85,
+        roughness: 0.15,
+      });
+      const crysGeo = new THREE.OctahedronGeometry(0.55, 0);
+      this.disposables.push(crysMat, crysGeo);
+      for (const [i, c] of pickCells(22).entries()) {
+        const m = new THREE.Mesh(crysGeo, crysMat);
+        m.scale.set(0.7, 1.9, 0.7);
+        m.position.set(c.gx * CELL_SIZE + 1.3, 0.85, c.gz * CELL_SIZE - 1.2);
+        m.rotation.set(0.2, i * 0.6, 0.15);
+        this.root.add(m);
+      }
+      return;
+    }
+
+    if (levelId === 'level-2000') {
+      // The Millennial Vault：巨大な丸型金庫扉＆金属保管ボックス
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.8, roughness: 0.25 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.75, roughness: 0.3 });
+      const wheelGeo = new THREE.CylinderGeometry(1.15, 1.15, 0.22, 16);
+      const spokeGeo = new THREE.BoxGeometry(1.7, 0.12, 0.28);
+      this.disposables.push(steelMat, goldMat, wheelGeo, spokeGeo);
+      for (const c of pickCells(12)) {
+        const g = new THREE.Group();
+        const w = new THREE.Mesh(wheelGeo, steelMat);
+        w.rotation.x = Math.PI / 2;
+        const s1 = new THREE.Mesh(spokeGeo, goldMat);
+        const s2 = new THREE.Mesh(spokeGeo, goldMat);
+        s2.rotation.z = Math.PI / 2;
+        g.add(w, s1, s2);
+        g.position.set(c.gx * CELL_SIZE + 1.4, 1.45, c.gz * CELL_SIZE);
+        this.root.add(g);
+      }
+      return;
+    }
+
+    // その他（Level 14 / 18 / 19 / 23 / 150 / 200 / 500 / 666 / 797 / 998 / 1000 / 2500 / 3000 / 3500 / 3998）：
+    // 各レベルのアクセントカラーで発光するテーマ象徴アーチ＆オブジェを配置！
+    const accentColor = new THREE.Color(def.wallAccent);
+    const propMat = new THREE.MeshStandardMaterial({
+      color: def.wallColor,
+      emissive: accentColor,
+      emissiveIntensity: 0.45,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+    const pillarGeo = new THREE.BoxGeometry(0.45, WALL_HEIGHT - 0.1, 0.45);
+    const beamGeo = new THREE.BoxGeometry(3.2, 0.22, 0.35);
+    this.disposables.push(propMat, pillarGeo, beamGeo);
+    for (const c of pickCells(18)) {
+      const cx = c.gx * CELL_SIZE;
+      const cz = c.gz * CELL_SIZE;
+      const pL = new THREE.Mesh(pillarGeo, propMat);
+      pL.position.set(cx - 1.45, WALL_HEIGHT / 2, cz);
+      const pR = new THREE.Mesh(pillarGeo, propMat);
+      pR.position.set(cx + 1.45, WALL_HEIGHT / 2, cz);
+      const top = new THREE.Mesh(beamGeo, propMat);
+      top.position.set(cx, WALL_HEIGHT - 0.2, cz);
+      this.root.add(pL, pR, top);
     }
   }
 
@@ -4548,6 +4871,166 @@ export class LevelManager {
 
     // Keep def referenced
     void def;
+  }
+
+  /**
+   * 全レベルのテーマに沿った建築レイアウト生成（迷路一辺倒を避け、屋外・中庭・大廊下・アトリウム・ロビーを使い分け！）
+   */
+  private generateThemedGrid(
+    levelId: LevelId,
+    size: number,
+    seed: number,
+    level1Stage: 1 | 2 | 3 | 4 = 1,
+  ): number[][] {
+    if (levelId === 'test-room') return this.generateTestRoomGrid(size);
+    if (levelId === 'level-11') return this.generateOutdoorCityGrid(size, seed);
+    if (levelId === 'level-1' && (level1Stage === 3 || level1Stage === 4)) {
+      return this.generateParkingGarageGrid(size, seed);
+    }
+    if (levelId === 'level-188') {
+      return this.generateCourtyardGrid(size);
+    }
+    if (
+      levelId === 'level-9' ||
+      levelId === 'level-10' ||
+      levelId === 'level-23' ||
+      levelId === 'level-66' ||
+      levelId === 'level-94' ||
+      levelId === 'level-998'
+    ) {
+      return this.generateOpenThemeFieldGrid(size, seed);
+    }
+    if (
+      levelId === 'level-4' ||
+      levelId === 'level-5' ||
+      levelId === 'level-52' ||
+      levelId === 'level-200' ||
+      levelId === 'level-500' ||
+      levelId === 'level-797' ||
+      levelId === 'level-906' ||
+      levelId === 'level-974' ||
+      levelId === 'level-1000' ||
+      levelId === 'level-2000'
+    ) {
+      return this.generateGrandHallwayGrid(size, seed);
+    }
+    if (
+      levelId === 'level-18' ||
+      levelId === 'level-37' ||
+      levelId === 'level-40' ||
+      levelId === 'level-150' ||
+      levelId === 'level-399' ||
+      levelId === 'level-1500' ||
+      levelId === 'level-2500' ||
+      levelId === 'level-3998' ||
+      levelId === 'level-3999'
+    ) {
+      return this.generateOpenAtriumGrid(size, seed);
+    }
+    return this.generateRoomyBackroomsMap(size, seed, levelId);
+  }
+
+  /** Level 188（The Courtyard）：巨大な吹き抜け中庭を取り囲むホテル構造 */
+  private generateCourtyardGrid(size: number): number[][] {
+    const grid = Array.from({ length: size }, (_, z) =>
+      Array.from({ length: size }, (__, x) =>
+        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+      ),
+    );
+    // 四隅にホテルの柱アーケードを少しだけ配置
+    for (const [x, z] of [
+      [5, 5],
+      [size - 6, 5],
+      [5, size - 6],
+      [size - 6, size - 6],
+    ]) {
+      grid[z][x] = 1;
+    }
+    return grid;
+  }
+
+  /** 屋外・広場テーマ（Level 9 / 10 / 23 / 66 / 94 / 998）：開けた地形＋点在する建物・納屋・岩塊 */
+  private generateOpenThemeFieldGrid(size: number, seed: number): number[][] {
+    let s = seed || 909;
+    const rand = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 0xffffffff;
+    };
+    const grid = Array.from({ length: size }, (_, z) =>
+      Array.from({ length: size }, (__, x) =>
+        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+      ),
+    );
+    for (let z = 4; z < size - 4; z += 5) {
+      for (let x = 4; x < size - 4; x += 5) {
+        if (rand() < 0.58) {
+          grid[z][x] = 1;
+          if (rand() < 0.5) grid[z][x + 1] = 1;
+          if (rand() < 0.4) grid[z + 1][x] = 1;
+        }
+      }
+    }
+    grid[1][1] = 0;
+    grid[1][2] = 0;
+    grid[2][1] = 0;
+    return grid;
+  }
+
+  /** 建物・大廊下テーマ（Level 4/5/52/200/500/797/906/974/1000/2000）：真っ直ぐ広い大廊下＋左右の部屋群 */
+  private generateGrandHallwayGrid(size: number, seed: number): number[][] {
+    let s = seed || 505;
+    const rand = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 0xffffffff;
+    };
+    const grid = Array.from({ length: size }, (_, z) =>
+      Array.from({ length: size }, (__, x) =>
+        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+      ),
+    );
+    // 縦横の広い大廊下（中央＆外周回廊）を残して、部屋仕切り壁を等間隔に配置
+    const mid = Math.floor(size / 2);
+    for (let z = 5; z < size - 4; z += 6) {
+      for (let x = 2; x < size - 2; x++) {
+        if (Math.abs(x - mid) <= 2 || x % 6 === 3 || rand() < 0.25) continue;
+        grid[z][x] = 1;
+      }
+    }
+    for (let x = 6; x < size - 5; x += 6) {
+      for (let z = 2; z < size - 2; z++) {
+        if (Math.abs(z - mid) <= 2 || z % 6 === 2 || rand() < 0.3) continue;
+        grid[z][x] = 1;
+      }
+    }
+    grid[1][1] = 0;
+    grid[1][2] = 0;
+    grid[2][1] = 0;
+    return grid;
+  }
+
+  /** 広いアトリウム・プール・アーケードテーマ（Level 18/37/40/150/399/1500/2500/3998/3999）：広々したホール＋列柱 */
+  private generateOpenAtriumGrid(size: number, seed: number): number[][] {
+    let s = seed || 3737;
+    const rand = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 0xffffffff;
+    };
+    const grid = Array.from({ length: size }, (_, z) =>
+      Array.from({ length: size }, (__, x) =>
+        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+      ),
+    );
+    for (let z = 4; z < size - 3; z += 4) {
+      for (let x = 4; x < size - 3; x += 4) {
+        if (rand() < 0.72) {
+          grid[z][x] = 1;
+        }
+      }
+    }
+    grid[1][1] = 0;
+    grid[1][2] = 0;
+    grid[2][1] = 0;
+    return grid;
   }
 
   /**
