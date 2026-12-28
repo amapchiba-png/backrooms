@@ -31,6 +31,8 @@ export interface WanderingEnemy {
   eyeMaterial: THREE.MeshBasicMaterial;
   wings?: [THREE.Mesh, THREE.Mesh];
   animParts?: EnemyAnimParts;
+  /** 友好的なエンティティ（襲わない・近くにいると正気度回復） */
+  friendly?: boolean;
 }
 
 const ALL_ARCHETYPES: EnemyArchetype[] = [
@@ -136,6 +138,49 @@ export class EnemyManager {
     });
   }
 
+  /** 安全階層に友好的なエンティティ（キティ・ブランチ・ジェリー・友好フェイスリング等）を配置する */
+  spawnFriendlyEntities(
+    levels: LevelManager,
+    list: Array<{ style: EnemyArchetype; count: number; speed?: number }>,
+  ): void {
+    const total = list.reduce((sum, item) => sum + item.count, 0);
+    if (total <= 0) return;
+    const cells = levels.getRandomWalkableCells(total, 2);
+    let cursor = 0;
+    for (const item of list) {
+      for (let i = 0; i < item.count; i++) {
+        const cell = cells[cursor % Math.max(1, cells.length)];
+        cursor += 1;
+        if (!cell) continue;
+        const { group, eyeMaterial, wings, animParts } = this.buildEnemyMesh(item.style);
+        const pos = levels.gridToWorld(cell.gx, cell.gz, 0);
+        group.position.copy(pos);
+        this.root.add(group);
+        const friendlyEntity: WanderingEnemy = {
+          id: `friendly_${item.style}_${cursor}`,
+          archetype: item.style,
+          mesh: group,
+          position: pos,
+          targetWorld: pos.clone(),
+          lastGrid: { gx: cell.gx, gz: cell.gz },
+          speed: item.speed ?? (item.style === 'jerry' ? 2.4 : 1.55),
+          state: 'wander',
+          phase: cursor * 1.9,
+          slowTimer: 0,
+          lightHitCount: 0,
+          lightHitCooldown: 0,
+          fleeTimer: 0,
+          eyeMaterial,
+          wings,
+          animParts,
+          friendly: true,
+        };
+        this.pickNextWanderTarget(friendlyEntity, levels);
+        this.enemies.push(friendlyEntity);
+      }
+    }
+  }
+
   update(
     dt: number,
     elapsed: number,
@@ -155,11 +200,13 @@ export class EnemyManager {
     nearestDist: number;
     isChasing: boolean;
     houndLightEvent?: { hits: number; fled: boolean };
+    nearFriendlyArchetype?: EnemyArchetype;
   } {
     let caughtBy: WanderingEnemy | null = null;
     let nearestDist = Infinity;
     let isChasing = false;
     let houndLightEvent: { hits: number; fled: boolean } | undefined;
+    let nearFriendlyArchetype: EnemyArchetype | undefined;
 
     const lookX = opts?.playerYaw !== undefined ? -Math.sin(opts.playerYaw) : 0;
     const lookZ = opts?.playerYaw !== undefined ? -Math.cos(opts.playerYaw) : -1;
@@ -179,7 +226,13 @@ export class EnemyManager {
       const dz = playerPos.z - enemy.position.z;
       const dy = Math.abs(playerPos.y - (enemy.position.y + 1.6));
       const dist = Math.hypot(dx, dz);
-      if (dy < 2.2 && dist < nearestDist) nearestDist = dist;
+      if (enemy.friendly) {
+        if (dy < 2.5 && dist < 4.8) {
+          nearFriendlyArchetype = enemy.archetype;
+        }
+      } else if (dy < 2.2 && dist < nearestDist) {
+        nearestDist = dist;
+      }
 
       // ハウンドの習性：苦手な光（懐中電灯）を3回当てると怯えて逃げていく！
       if (enemy.archetype === 'hound') {
@@ -238,6 +291,7 @@ export class EnemyManager {
 
       const detectRange = 12.5 * (opts?.stealthMultiplier ?? 1.0);
       const canSee =
+        !enemy.friendly &&
         enemy.state !== 'flee' &&
         !opts?.playerInSafeRefuge &&
         dy < 2.2 &&
@@ -338,10 +392,10 @@ export class EnemyManager {
         }
       }
 
-      if (enemy.archetype === 'deathmoth' && enemy.wings) {
+      if ((enemy.archetype === 'deathmoth' || enemy.archetype === 'jerry') && enemy.wings) {
         enemy.mesh.position.set(
           enemy.position.x,
-          baseY + 0.65 + Math.sin(elapsed * 4.5 + enemy.phase) * 0.25,
+          baseY + (enemy.archetype === 'jerry' ? 1.15 : 0.65) + Math.sin(elapsed * 4.5 + enemy.phase) * 0.25,
           enemy.position.z,
         );
         const flap = Math.sin(elapsed * 18 + enemy.phase) * 0.65;
@@ -367,12 +421,18 @@ export class EnemyManager {
         );
       }
 
-      if (dist < 1.15 && dy < 2.0 && !opts?.playerInSafeRefuge && enemy.state !== 'flee') {
+      if (
+        !enemy.friendly &&
+        dist < 1.15 &&
+        dy < 2.0 &&
+        !opts?.playerInSafeRefuge &&
+        enemy.state !== 'flee'
+      ) {
         caughtBy = enemy;
       }
     }
 
-    return { caughtBy, nearestDist, isChasing, houndLightEvent };
+    return { caughtBy, nearestDist, isChasing, houndLightEvent, nearFriendlyArchetype };
   }
 
   fleeHoundsNear(): void {
@@ -496,6 +556,7 @@ export class EnemyManager {
     let target: WanderingEnemy | null = null;
     let bestDist = maxRange;
     for (const enemy of this.enemies) {
+      if (enemy.friendly) continue;
       const d = Math.hypot(playerPos.x - enemy.position.x, playerPos.z - enemy.position.z);
       if (d < bestDist) {
         bestDist = d;
@@ -515,6 +576,7 @@ export class EnemyManager {
     let targetIdx = -1;
     let bestDist = maxRange;
     this.enemies.forEach((enemy, idx) => {
+      if (enemy.friendly) return;
       const d = Math.hypot(playerPos.x - enemy.position.x, playerPos.z - enemy.position.z);
       if (d < bestDist) {
         bestDist = d;
@@ -649,6 +711,175 @@ export class EnemyManager {
 
     const eyeGeo = new THREE.SphereGeometry(0.06, 8, 8);
     this.disposables.push(eyeGeo);
+
+    if (style === 'kitty') {
+      // Entity 974: Kitty（キティ）— 身長3mの細長い漆黒の人型（可愛い物好き・無害で優しい存在）
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0b0b10, roughness: 0.72, metalness: 0.08 });
+      const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.45 });
+      const torsoGeo = new THREE.CylinderGeometry(0.16, 0.13, 1.35, 12);
+      const headGeo = new THREE.SphereGeometry(0.24, 14, 14);
+      const limbGeo = new THREE.CylinderGeometry(0.055, 0.042, 1.45, 10);
+      const legGeo = new THREE.CylinderGeometry(0.068, 0.05, 1.55, 10);
+      const bowGeo = new THREE.ConeGeometry(0.11, 0.18, 6);
+      this.disposables.push(bodyMat, ribbonMat, torsoGeo, headGeo, limbGeo, legGeo, bowGeo);
+
+      const torso = new THREE.Mesh(torsoGeo, bodyMat);
+      torso.position.y = 2.05;
+      group.add(torso);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 2.92, 0);
+      const head = new THREE.Mesh(headGeo, bodyMat);
+      head.scale.set(0.9, 1.15, 0.92);
+      headGroup.add(head);
+      const bowL = new THREE.Mesh(bowGeo, ribbonMat);
+      bowL.position.set(-0.1, -0.26, 0.15);
+      bowL.rotation.z = -Math.PI / 2;
+      const bowR = new THREE.Mesh(bowGeo, ribbonMat);
+      bowR.position.set(0.1, -0.26, 0.15);
+      bowR.rotation.z = Math.PI / 2;
+      headGroup.add(bowL, bowR);
+      group.add(headGroup);
+
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.24, 2.58, 0);
+      const laMesh = new THREE.Mesh(limbGeo, bodyMat);
+      laMesh.position.y = -0.7;
+      leftArm.add(laMesh);
+      const rightArm = new THREE.Group();
+      rightArm.position.set(0.24, 2.58, 0);
+      const raMesh = new THREE.Mesh(limbGeo, bodyMat);
+      raMesh.position.y = -0.7;
+      rightArm.add(raMesh);
+
+      const leftLeg = new THREE.Group();
+      leftLeg.position.set(-0.11, 1.42, 0);
+      const llMesh = new THREE.Mesh(legGeo, bodyMat);
+      llMesh.position.y = -0.75;
+      leftLeg.add(llMesh);
+      const rightLeg = new THREE.Group();
+      rightLeg.position.set(0.11, 1.42, 0);
+      const rlMesh = new THREE.Mesh(legGeo, bodyMat);
+      rlMesh.position.y = -0.75;
+      rightLeg.add(rlMesh);
+
+      group.add(leftArm, rightArm, leftLeg, rightLeg);
+      return {
+        group,
+        eyeMaterial,
+        animParts: { torso, head: headGroup, leftArm, rightArm, leftLeg, rightLeg },
+      };
+    }
+
+    if (style === 'blanche') {
+      // Entity 140: Lady Blanche（ブランチ）— 純白のドレスと長い黒髪を持つ穏やかな書庫の主
+      const dressMat = new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0xe0f2fe,
+        emissiveIntensity: 0.18,
+        roughness: 0.55,
+      });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf5e6d8, roughness: 0.65 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e1b24, roughness: 0.7 });
+      const bookMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.6 });
+      const dressGeo = new THREE.ConeGeometry(0.55, 1.65, 16);
+      const headGeo = new THREE.SphereGeometry(0.2, 14, 14);
+      const hairGeo = new THREE.SphereGeometry(0.22, 12, 12);
+      const armGeo = new THREE.CylinderGeometry(0.055, 0.045, 0.68, 8);
+      const bookGeo = new THREE.BoxGeometry(0.26, 0.06, 0.34);
+      this.disposables.push(dressMat, skinMat, hairMat, bookMat, dressGeo, headGeo, hairGeo, armGeo, bookGeo);
+
+      const torso = new THREE.Mesh(dressGeo, dressMat);
+      torso.position.y = 0.85;
+      group.add(torso);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.86, 0);
+      const head = new THREE.Mesh(headGeo, skinMat);
+      const hair = new THREE.Mesh(hairGeo, hairMat);
+      hair.position.set(0, 0.04, -0.05);
+      hair.scale.set(1.05, 1.25, 1.05);
+      headGroup.add(head, hair);
+      group.add(headGroup);
+
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.26, 1.56, 0.05);
+      const la = new THREE.Mesh(armGeo, dressMat);
+      la.position.y = -0.3;
+      leftArm.add(la);
+      const rightArm = new THREE.Group();
+      rightArm.position.set(0.26, 1.56, 0.05);
+      const ra = new THREE.Mesh(armGeo, dressMat);
+      ra.position.y = -0.3;
+      const book = new THREE.Mesh(bookGeo, bookMat);
+      book.position.set(-0.1, -0.58, 0.18);
+      rightArm.add(ra, book);
+      group.add(leftArm, rightArm);
+
+      return {
+        group,
+        eyeMaterial,
+        animParts: { torso, head: headGroup, leftArm, rightArm },
+      };
+    }
+
+    if (style === 'jerry') {
+      // Entity 7: Jerry（ジェリー）— 鮮やかな青い羽を持つ友好的なオウム（青い鳥）
+      const blueMat = new THREE.MeshStandardMaterial({
+        color: 0x0284c7,
+        emissive: 0x0369a1,
+        emissiveIntensity: 0.25,
+        roughness: 0.45,
+      });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
+      const beakMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 });
+      const bodyGeo = new THREE.SphereGeometry(0.32, 14, 12);
+      const headGeo = new THREE.SphereGeometry(0.21, 12, 12);
+      const beakGeo = new THREE.ConeGeometry(0.08, 0.2, 6);
+      const wingGeo = new THREE.BoxGeometry(0.75, 0.04, 0.34);
+      const tailGeo = new THREE.ConeGeometry(0.11, 0.65, 6);
+      this.disposables.push(blueMat, bellyMat, beakMat, bodyGeo, headGeo, beakGeo, wingGeo, tailGeo);
+
+      const torso = new THREE.Mesh(bodyGeo, blueMat);
+      torso.scale.set(0.85, 0.9, 1.3);
+      torso.position.y = 1.0;
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), bellyMat);
+      belly.position.set(0, 0.9, 0.08);
+      group.add(torso, belly);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.24, 0.28);
+      const head = new THREE.Mesh(headGeo, blueMat);
+      const beak = new THREE.Mesh(beakGeo, beakMat);
+      beak.rotation.x = Math.PI / 2;
+      beak.position.set(0, -0.02, 0.24);
+      const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+      lEye.scale.setScalar(0.65);
+      lEye.position.set(-0.14, 0.05, 0.14);
+      const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+      rEye.scale.setScalar(0.65);
+      rEye.position.set(0.14, 0.05, 0.14);
+      headGroup.add(head, beak, lEye, rEye);
+      group.add(headGroup);
+
+      const tail = new THREE.Mesh(tailGeo, blueMat);
+      tail.rotation.x = -Math.PI / 2.2;
+      tail.position.set(0, 0.88, -0.58);
+      group.add(tail);
+
+      const leftWing = new THREE.Mesh(wingGeo, blueMat);
+      leftWing.position.set(-0.46, 1.06, 0);
+      const rightWing = new THREE.Mesh(wingGeo, blueMat);
+      rightWing.position.set(0.46, 1.06, 0);
+      group.add(leftWing, rightWing);
+
+      return {
+        group,
+        eyeMaterial,
+        wings: [leftWing, rightWing],
+        animParts: { torso, head: headGroup },
+      };
+    }
 
     if (style === 'smiler') {
       if (this.appearanceMode === 'classic') {
@@ -1161,7 +1392,7 @@ export function animateEnemyWalkPreview(
     }
   }
 
-  if (entityId === 'deathmoth' && model.wings) {
+  if ((entityId === 'deathmoth' || entityId === 'jerry') && model.wings) {
     const flap = Math.sin(elapsed * 16) * 0.62;
     model.wings[0].rotation.y = flap;
     model.wings[1].rotation.y = -flap;

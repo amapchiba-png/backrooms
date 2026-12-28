@@ -29,7 +29,7 @@ interface EntityLoreEntry {
   name: string;
   enName: string;
   emoji: string;
-  danger: '高' | '中' | '極高' | '特殊';
+  danger: '高' | '中' | '極高' | '特殊' | '友好';
   levels: string;
   description: string;
   countermeasure: string;
@@ -134,15 +134,51 @@ const ENTITY_ENTRIES: EntityLoreEntry[] = [
   },
   {
     id: 'faceling',
-    name: 'フェイスリング',
-    enName: 'Faceling',
+    name: 'フェイスリング（大人）',
+    enName: 'Adult Faceling',
     emoji: '👤',
-    danger: '特殊',
-    levels: 'Level 4 / 10 / 11 / 906（安全階層）',
+    danger: '友好',
+    levels: 'Level 4 / Level 11（安全階層）',
     description:
-      '目や口のないのっぺらぼうの人型存在。安全階層に生息する個体は基本的に無害で襲ってこない。',
+      '目や口のないのっぺらぼうの人型存在。大人の個体は非常に温厚で友好的な住民のように街やオフィスを歩いており、一切襲ってこない。',
     countermeasure:
-      '安全階層では敵が襲ってこないため、正気度の回復や段ボールからの物資補給に専念できる。',
+      '近づくと安心感で正気度が少しずつ回復する！安全階層で落ち着いて探索しよう。',
+  },
+  {
+    id: 'kitty',
+    name: 'キティ（Entity 974）',
+    enName: 'Kitty / Mr. Kitty',
+    emoji: '🎀',
+    danger: '友好',
+    levels: 'Level 974（キティの家）',
+    description:
+      '身長3mを超える細長い漆黒の姿をした友好的なエンティティ。見た目は少し不思議だがとても優しく、可愛いぬいぐるみやピンクの部屋が大好き。',
+    countermeasure:
+      '絶対に攻撃してこない優しい存在。そばにいるだけで正気度が回復し、見守ってくれる。',
+  },
+  {
+    id: 'blanche',
+    name: 'ブランチ（Entity 140）',
+    enName: 'Lady Blanche',
+    emoji: '📚',
+    danger: '友好',
+    levels: 'Level 906（シグナス書庫）',
+    description:
+      '純白のドレスと長い黒髪を持つ穏やかな書庫の主。迷い込んだ旅人を温かく迎え入れ、知識と安らぎを与えてくれる友好的なエンティティ。',
+    countermeasure:
+      '完全に友好的な存在。近くにいるだけで正気度が大きく回復し、次の階層へ向かう準備ができる。',
+  },
+  {
+    id: 'jerry',
+    name: 'ジェリー（Entity 7）',
+    enName: 'Jerry the Blue Bird',
+    emoji: '🦜',
+    danger: '友好',
+    levels: 'Level 11 / Level 37（安全階層）',
+    description:
+      '鮮やかな青い羽を持つ美しいオウム型のエンティティ。安全な街やプールルームの上空を優雅に羽ばたきながら旅人を癒やしてくれる。',
+    countermeasure:
+      '可愛がってあげるととても友好的！そばで羽ばたく姿を見ると正気度が回復する。',
   },
   {
     id: 'shadow',
@@ -414,7 +450,10 @@ export class EncyclopediaModal {
             ? '#f59e0b'
             : e.danger === '中'
               ? '#38bdf8'
-              : '#4ade80';
+              : e.danger === '友好'
+                ? '#10b981'
+                : '#4ade80';
+      const dangerLabel = e.danger === '友好' ? '💚 友好（無害）' : `危険度: ${e.danger}`;
       card.innerHTML = `
         <div class="enc-3d-wrap">
           <canvas class="enc-3d-canvas" width="160" height="160" style="border-color:${dangerColor};"></canvas>
@@ -423,7 +462,7 @@ export class EncyclopediaModal {
         <div class="shop-card-body">
           <div class="shop-item-name">
             ${e.name} <small style="opacity:0.75;">(${e.enName})</small>
-            <span style="margin-left:6px;padding:1px 6px;border-radius:6px;font-size:11px;background:${dangerColor}28;color:${dangerColor};border:1px solid ${dangerColor};">危険度: ${e.danger}</span>
+            <span style="margin-left:6px;padding:1px 6px;border-radius:6px;font-size:11px;background:${dangerColor}28;color:${dangerColor};border:1px solid ${dangerColor};">${dangerLabel}</span>
           </div>
           <div class="shop-item-desc" style="margin-top:3px;"><strong>出現:</strong> ${e.levels}</div>
           <div class="shop-item-desc" style="margin-top:3px;">${e.description}</div>

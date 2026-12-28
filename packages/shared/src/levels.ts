@@ -24,7 +24,10 @@ export type EnemyArchetype =
   | 'faceling'
   | 'deathmoth'
   | 'clump'
-  | 'wretch';
+  | 'wretch'
+  | 'kitty'
+  | 'blanche'
+  | 'jerry';
 
 export interface LevelDefinition {
   id: LevelId;

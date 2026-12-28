@@ -158,6 +158,7 @@ export class GameApp {
   private readonly birdMailChannel: BroadcastChannel | null;
   private isTestRoomMode = false;
   private wasInPool = false;
+  private greetedFriendlySet = new Set<string>();
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -909,6 +910,21 @@ export class GameApp {
       enemyStyle,
       isL1S4 || isL3HoundOnly,
     );
+    this.greetedFriendlySet.clear();
+    if (levelId === 'level-974') {
+      this.enemies.spawnFriendlyEntities(this.levels, [{ style: 'kitty', count: 1, speed: 1.4 }]);
+    } else if (levelId === 'level-906') {
+      this.enemies.spawnFriendlyEntities(this.levels, [{ style: 'blanche', count: 1, speed: 1.3 }]);
+    } else if (levelId === 'level-11') {
+      this.enemies.spawnFriendlyEntities(this.levels, [
+        { style: 'faceling', count: 3, speed: 1.5 },
+        { style: 'jerry', count: 1, speed: 2.3 },
+      ]);
+    } else if (levelId === 'level-4') {
+      this.enemies.spawnFriendlyEntities(this.levels, [{ style: 'faceling', count: 2, speed: 1.4 }]);
+    } else if (levelId === 'level-37') {
+      this.enemies.spawnFriendlyEntities(this.levels, [{ style: 'jerry', count: 1, speed: 2.2 }]);
+    }
 
     this.hud.setLevelInfo(def, this.currentStepIndex, this.activeDifficulty.route.length);
     this.hud.setLevel7Ui({
@@ -2719,7 +2735,8 @@ export class GameApp {
       }
     }
 
-    const { caughtBy, nearestDist, isChasing, houndLightEvent } = this.enemies.update(
+    const { caughtBy, nearestDist, isChasing, houndLightEvent, nearFriendlyArchetype } =
+      this.enemies.update(
       dt,
       this.elapsed,
       this.player.position,
@@ -2733,6 +2750,22 @@ export class GameApp {
         stealthMultiplier: this.inventory.hasMiniPlushEquipped() ? 0.55 : 1.0,
       },
     );
+
+    if (nearFriendlyArchetype) {
+      this.player.sanity = Math.min(100, this.player.sanity + 6 * dt);
+      if (!this.greetedFriendlySet.has(nearFriendlyArchetype)) {
+        this.greetedFriendlySet.add(nearFriendlyArchetype);
+        const msg =
+          nearFriendlyArchetype === 'kitty'
+            ? '🎀 キティが優しく見守ってくれている…（正気度回復中）'
+            : nearFriendlyArchetype === 'blanche'
+              ? '📚 ブランチが穏やかに微笑んでいる…（正気度回復中）'
+              : nearFriendlyArchetype === 'jerry'
+                ? '🦜 青い鳥ジェリーが楽しそうに羽ばたいている！（正気度回復中）'
+                : '👤 友好なフェイスリングが静かにすれ違った（正気度回復中）';
+        this.hud.showToast(msg, 3200);
+      }
+    }
 
     if (houndLightEvent) {
       if (houndLightEvent.fled) {
