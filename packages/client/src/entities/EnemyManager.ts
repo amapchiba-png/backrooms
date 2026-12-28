@@ -325,6 +325,17 @@ export class EnemyManager {
     return { caughtBy, nearestDist, isChasing, houndLightEvent };
   }
 
+  fleeHoundsNear(): void {
+    for (const enemy of this.enemies) {
+      if (enemy.archetype === 'hound') {
+        enemy.fleeTimer = 14;
+        enemy.lightHitCount = 0;
+        enemy.state = 'flee';
+        enemy.eyeMaterial.color.setHex(0x7dd3fc);
+      }
+    }
+  }
+
   /**
    * Level 2：真っ暗ゾーン（Z=30〜48）を抜けた後、後ろからずっと前に迫ってくる敵を出現させる！
    */

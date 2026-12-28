@@ -460,6 +460,13 @@ export class GameApp {
       onPickupBasket: () => {
         this.levels.removeWorldBasket();
         this.inventory.setBasketDropped(false);
+        if (this.network.isConnected) {
+          this.network.send({
+            type: 'basket_sync',
+            levelKey: this.getCurrentLevelKey(),
+            action: 'pickup',
+          });
+        }
         this.audio.playPickup();
         this.hud.showToast('🧺 アイテムのかごを回収しました（カバン整理に復活）', 2400);
       },
@@ -511,6 +518,16 @@ export class GameApp {
 
     this.applyAudioSettings();
     this.settings.onChange(() => this.applyAudioSettings());
+    this.inventory.onBasketSync((itemsJson) => {
+      if (this.network.isConnected) {
+        this.network.send({
+          type: 'basket_sync',
+          levelKey: this.getCurrentLevelKey(),
+          action: 'items',
+          itemsJson,
+        });
+      }
+    });
     this.playlist.onChange(() => {
       this.hud.setHeadphonesWorn(this.playlist.headphonesWorn);
       this.applyAudioSettings();
@@ -602,6 +619,37 @@ export class GameApp {
         }
       } else if (msg.type === 'world_event') {
         this.handleIncomingWorldEvent(msg);
+      } else if (msg.type === 'wall_sync') {
+        if (this.mode === 'playing' && msg.levelKey === this.getCurrentLevelKey()) {
+          if (msg.action === 'add_note' && msg.text && msg.pos && msg.normal) {
+            this.levels.applyRemoteWallNote(msg.noteId, msg.text, msg.pos, msg.normal);
+          } else if (msg.action === 'add_image' && msg.imageUrl && msg.pos && msg.normal) {
+            this.levels.applyRemoteWallImage(msg.noteId, msg.imageUrl, msg.pos, msg.normal);
+          } else if (msg.action === 'erase_note') {
+            this.levels.applyRemoteWallErase(msg.noteId);
+          }
+        }
+      } else if (msg.type === 'basket_sync') {
+        if (msg.action === 'items' && msg.itemsJson) {
+          this.inventory.applyRemoteBasketJson(msg.itemsJson);
+        } else if (
+          msg.action === 'place' &&
+          this.mode === 'playing' &&
+          msg.levelKey === this.getCurrentLevelKey() &&
+          typeof msg.x === 'number' &&
+          typeof msg.y === 'number' &&
+          typeof msg.z === 'number'
+        ) {
+          this.levels.placeWorldBasket(new THREE.Vector3(msg.x, msg.y, msg.z));
+        } else if (
+          msg.action === 'pickup' &&
+          this.mode === 'playing' &&
+          msg.levelKey === this.getCurrentLevelKey()
+        ) {
+          this.levels.removeWorldBasket();
+        }
+      } else if (msg.type === 'bird_mail') {
+        this.scheduleBirdArrival(msg.sender, msg.recipient, msg.message, msg.delayMs);
       } else if (msg.type === 'party_advance') {
         this.handleIncomingPartyAdvance(msg);
       }
@@ -1318,9 +1366,16 @@ export class GameApp {
       | 'random_door_tried'
       | 'cardboard_opened'
       | 'enemy_devoured'
-      | 'enemy_slowed',
+      | 'enemy_slowed'
+      | 'hound_fled'
+      | 'color_clue_found'
+      | 'blackout_state'
+      | 'level2_pursuer'
+      | 'map_unlocked'
+      | 'level7_boat',
     targetId?: string,
     value?: number | boolean,
+    pos?: { x: number; y: number; z: number },
   ): void {
     if (!this.network.isConnected) return;
     this.network.send({
@@ -1329,6 +1384,9 @@ export class GameApp {
       event,
       targetId,
       value,
+      x: pos?.x,
+      y: pos?.y,
+      z: pos?.z,
     });
   }
 
@@ -1342,10 +1400,32 @@ export class GameApp {
       | 'random_door_tried'
       | 'cardboard_opened'
       | 'enemy_devoured'
-      | 'enemy_slowed';
+      | 'enemy_slowed'
+      | 'hound_fled'
+      | 'color_clue_found'
+      | 'blackout_state'
+      | 'level2_pursuer'
+      | 'map_unlocked'
+      | 'level7_boat';
     targetId?: string;
     value?: number | boolean;
+    x?: number;
+    y?: number;
+    z?: number;
   }): void {
+    if (msg.event === 'map_unlocked' && msg.targetId) {
+      const snap = this.levels.buildLiveMapSnapshot(
+        msg.targetId as LevelId,
+        msg.targetId === 'level-1' ? this.levels.level1Stage : 1,
+        this.inventory.roomId,
+      );
+      this.inventory.unlockLevelMap(snap);
+      if (this.mode === 'playing') {
+        this.hud.showToast(`🗺️ 仲間が「${snap.levelNumber}」の地図を発見し共有しました！`, 3000);
+      }
+      return;
+    }
+
     if (this.mode !== 'playing' || msg.levelKey !== this.getCurrentLevelKey()) return;
 
     if (msg.event === 'key_picked') {
@@ -1393,6 +1473,36 @@ export class GameApp {
       if (this.enemies.slowEnemyById(msg.targetId, 15)) {
         this.hud.showToast('🦁 仲間がライオンのぬいぐるみで敵の速度を下げた！', 2400);
       }
+    } else if (msg.event === 'hound_fled') {
+      this.enemies.fleeHoundsNear();
+      this.hud.showToast('🔦 仲間がハウンドに光を3回当てて追い払った！', 2600);
+    } else if (msg.event === 'color_clue_found' && typeof msg.value === 'number') {
+      const clue = this.levels.colorClues.find((c) => c.order === msg.value);
+      if (clue && !clue.discovered) {
+        clue.discovered = true;
+        const colorJp: Record<string, string> = { red: '赤', blue: '青', yellow: '黄', green: '緑' };
+        this.hud.showToast(
+          `📄 仲間が手がかり共有！【 ${clue.order}番目 ＝ ${colorJp[clue.color]} 】`,
+          2800,
+        );
+      }
+    } else if (msg.event === 'blackout_state' && typeof msg.value === 'boolean') {
+      this.levels.setBlackoutState(msg.value);
+    } else if (msg.event === 'level2_pursuer') {
+      if (!this.levels.level2DarkPassed) {
+        this.levels.level2DarkPassed = true;
+        this.enemies.spawnLevel2Pursuer(41, 4.35);
+        this.audio.playDanger();
+        this.hud.showToast('⚠ 仲間が暗闇ゾーンを突破！背後から敵が迫ってくる！！', 3400);
+      }
+    } else if (
+      msg.event === 'level7_boat' &&
+      this.levels.level7 &&
+      typeof msg.x === 'number' &&
+      typeof msg.z === 'number'
+    ) {
+      this.levels.level7.boatPos.set(msg.x, 0.12, msg.z);
+      this.levels.level7.boatMesh.position.set(msg.x, this.levels.level7.boatMesh.position.y, msg.z);
     }
   }
 
@@ -1539,8 +1649,19 @@ export class GameApp {
       this.hud.showToast('⚠ アイテムのかごを落とすのは探索中のみ可能です！', 2400);
       return;
     }
-    this.levels.placeWorldBasket(this.getForwardDropPosition(1.8));
+    const dropPos = this.getForwardDropPosition(1.8);
+    this.levels.placeWorldBasket(dropPos);
     this.inventory.setBasketDropped(true);
+    if (this.network.isConnected) {
+      this.network.send({
+        type: 'basket_sync',
+        levelKey: this.getCurrentLevelKey(),
+        action: 'place',
+        x: dropPos.x,
+        y: dropPos.y,
+        z: dropPos.z,
+      });
+    }
     this.bagModal.close();
     this.audio.playUseItem();
     this.hud.showToast('🧺 アイテムのかごを設置しました！近づいて触れると中身を見れます。', 3200);
@@ -1604,6 +1725,18 @@ export class GameApp {
         (imgUrl) => {
           const placed = this.levels.addWallImageAtRay(this.camera, imgUrl);
           if (placed) {
+            const last = this.levels.getLastMountedWallNote();
+            if (last && this.network.isConnected) {
+              this.network.send({
+                type: 'wall_sync',
+                levelKey: this.getCurrentLevelKey(),
+                action: 'add_image',
+                noteId: last.id,
+                imageUrl: imgUrl,
+                pos: last.pos,
+                normal: last.normal,
+              });
+            }
             this.audio.playUseItem();
             this.hud.showToast('🖼️ 壁に画像を貼り付けました！', 2600);
           } else {
@@ -1969,6 +2102,15 @@ export class GameApp {
         message: meta.message,
         delayMs: delaySeconds * 1000,
       });
+      if (this.network.isConnected) {
+        this.network.send({
+          type: 'bird_mail',
+          sender: this.inventory.playerName,
+          recipient: meta.recipient,
+          message: meta.message,
+          delayMs: delaySeconds * 1000,
+        });
+      }
       // ソロ・試し部屋でも動作確認できるよう自分側にも到着スケジュール
       this.scheduleBirdArrival(
         this.inventory.playerName,
@@ -2029,6 +2171,18 @@ export class GameApp {
       this.penModal.open((text) => {
         const placed = this.levels.addWallNoteAtRay(this.camera, text);
         if (placed) {
+          const last = this.levels.getLastMountedWallNote();
+          if (last && this.network.isConnected) {
+            this.network.send({
+              type: 'wall_sync',
+              levelKey: this.getCurrentLevelKey(),
+              action: 'add_note',
+              noteId: last.id,
+              text: last.text,
+              pos: last.pos,
+              normal: last.normal,
+            });
+          }
           this.audio.playUseItem();
           this.hud.showToast(`🖊️ 壁に「${text}」と書き残しました！`, 2600);
         } else {
@@ -2049,6 +2203,14 @@ export class GameApp {
       if (this.bagModal.opened) this.bagModal.close();
       const erasedText = this.levels.eraseWallNoteAtRay(this.camera);
       if (erasedText !== null) {
+        if (this.levels.lastErasedNoteId && this.network.isConnected) {
+          this.network.send({
+            type: 'wall_sync',
+            levelKey: this.getCurrentLevelKey(),
+            action: 'erase_note',
+            noteId: this.levels.lastErasedNoteId,
+          });
+        }
         this.audio.playUseItem();
         this.hud.showToast(`🧽 壁の文字「${erasedText}」を消しゴムで消しました！`, 2600);
       } else {
@@ -2332,6 +2494,7 @@ export class GameApp {
     ) {
       this.levels.level2DarkPassed = true;
       this.enemies.spawnLevel2Pursuer(41, 4.35);
+      this.broadcastWorldEvent('level2_pursuer');
       this.audio.playDanger();
       this.hud.showToast('⚠ 真っ暗な通路を抜けた背後から敵が現れた！！前へ走り続けろ！！', 3800);
     }
@@ -2350,6 +2513,9 @@ export class GameApp {
 
     if (isLevel1Stage4 && this.levels.level1Blackout !== this.lastBlackoutState) {
       this.lastBlackoutState = this.levels.level1Blackout;
+      if (this.isEnemySyncHost) {
+        this.broadcastWorldEvent('blackout_state', undefined, this.levels.level1Blackout);
+      }
       this.hud.showToast(
         this.levels.level1Blackout
           ? '⚡ 停電発生！スマイラーが出現した！壁の明るい安全部屋へ逃げろ！'
@@ -2364,6 +2530,7 @@ export class GameApp {
       for (const clue of this.levels.colorClues) {
         if (!clue.discovered && Math.hypot(this.player.position.x - clue.position.x, this.player.position.z - clue.position.z) < 2.2) {
           clue.discovered = true;
+          this.broadcastWorldEvent('color_clue_found', undefined, clue.order);
           this.audio.playPickup();
           this.hud.showToast(`📄 手がかり発見！【 ${clue.order}番目 ＝ ${colorJp[clue.color]} 】`, 3200);
         }
@@ -2386,6 +2553,7 @@ export class GameApp {
 
     if (houndLightEvent) {
       if (houndLightEvent.fled) {
+        this.broadcastWorldEvent('hound_fled');
         this.audio.playLevelClear();
         this.hud.showToast(
           '🔦✨ ハウンドに苦手な光を3回当てた！ハウンドは怯えて逃げていった！',
@@ -2494,6 +2662,7 @@ export class GameApp {
           `🗺️ 「${def.levelNumber}」の地図を発見！メインメニューの「地図を見る」から確認できます！`,
           3800,
         );
+        this.broadcastWorldEvent('map_unlocked', def.id);
       } else if (pickup.typeId) {
         const added = this.inventory.addItem(pickup.typeId);
         if (added) {
@@ -2544,6 +2713,13 @@ export class GameApp {
         l7.boatPos.set(this.player.position.x, 0.12, this.player.position.z);
         l7.boatMesh.position.set(l7.boatPos.x, l7.boatMesh.position.y, l7.boatPos.z);
         l7.boatMesh.rotation.y = this.player.yaw;
+        if (this.netSyncAccum >= 0.08) {
+          this.broadcastWorldEvent('level7_boat', undefined, true, {
+            x: l7.boatPos.x,
+            y: l7.boatPos.y,
+            z: l7.boatPos.z,
+          });
+        }
       }
 
       // ゴール(z=62+)に近づくほど霧が濃くなる！

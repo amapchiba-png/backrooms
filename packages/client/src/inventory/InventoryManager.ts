@@ -152,6 +152,7 @@ export class InventoryManager {
   serverUrl = DEFAULT_ONLINE_SERVER_URL;
 
   private readonly listeners = new Set<ChangeListener>();
+  private readonly basketSyncListeners = new Set<(itemsJson: string) => void>();
   private readonly sharedBasketChannel: BroadcastChannel | null;
 
   constructor() {
@@ -201,13 +202,40 @@ export class InventoryManager {
     return () => this.listeners.delete(listener);
   }
 
+  onBasketSync(listener: (itemsJson: string) => void): () => void {
+    this.basketSyncListeners.add(listener);
+    return () => this.basketSyncListeners.delete(listener);
+  }
+
+  applyRemoteBasketJson(itemsJson: string): void {
+    try {
+      const parsed = JSON.parse(itemsJson) as InventoryItem[];
+      if (!Array.isArray(parsed)) return;
+      this.basket = parsed
+        .filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]))
+        .map((i) => ({ ...i, bag: this.normalizeBagKind(i.bag) }));
+      this.save();
+      for (const listener of this.listeners) {
+        listener();
+      }
+    } catch {
+      // Ignore malformed payload
+    }
+  }
+
   private emit(broadcastBasket = false): void {
     this.save();
-    if (broadcastBasket && this.sharedBasketChannel) {
-      this.sharedBasketChannel.postMessage({
-        roomId: this.roomId,
-        basket: this.basket,
-      });
+    if (broadcastBasket) {
+      if (this.sharedBasketChannel) {
+        this.sharedBasketChannel.postMessage({
+          roomId: this.roomId,
+          basket: this.basket,
+        });
+      }
+      const json = JSON.stringify(this.basket);
+      for (const cb of this.basketSyncListeners) {
+        cb(json);
+      }
     }
     for (const listener of this.listeners) {
       listener();

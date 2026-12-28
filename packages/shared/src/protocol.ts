@@ -62,9 +62,44 @@ export type ClientMessage =
         | 'random_door_tried'
         | 'cardboard_opened'
         | 'enemy_devoured'
-        | 'enemy_slowed';
+        | 'enemy_slowed'
+        | 'hound_fled'
+        | 'color_clue_found'
+        | 'blackout_state'
+        | 'level2_pursuer'
+        | 'map_unlocked'
+        | 'level7_boat';
       targetId?: string;
       value?: number | boolean;
+      x?: number;
+      y?: number;
+      z?: number;
+    }
+  | {
+      type: 'wall_sync';
+      levelKey: string;
+      action: 'add_note' | 'add_image' | 'erase_note';
+      noteId: string;
+      text?: string;
+      imageUrl?: string;
+      pos?: [number, number, number];
+      normal?: [number, number, number];
+    }
+  | {
+      type: 'basket_sync';
+      levelKey: string;
+      action: 'items' | 'place' | 'pickup';
+      itemsJson?: string;
+      x?: number;
+      y?: number;
+      z?: number;
+    }
+  | {
+      type: 'bird_mail';
+      sender: string;
+      recipient: string;
+      message: string;
+      delayMs: number;
     }
   | {
       type: 'party_advance';
@@ -123,9 +158,44 @@ export type ServerMessage =
         | 'random_door_tried'
         | 'cardboard_opened'
         | 'enemy_devoured'
-        | 'enemy_slowed';
+        | 'enemy_slowed'
+        | 'hound_fled'
+        | 'color_clue_found'
+        | 'blackout_state'
+        | 'level2_pursuer'
+        | 'map_unlocked'
+        | 'level7_boat';
       targetId?: string;
       value?: number | boolean;
+      x?: number;
+      y?: number;
+      z?: number;
+    }
+  | {
+      type: 'wall_sync';
+      levelKey: string;
+      action: 'add_note' | 'add_image' | 'erase_note';
+      noteId: string;
+      text?: string;
+      imageUrl?: string;
+      pos?: [number, number, number];
+      normal?: [number, number, number];
+    }
+  | {
+      type: 'basket_sync';
+      levelKey: string;
+      action: 'items' | 'place' | 'pickup';
+      itemsJson?: string;
+      x?: number;
+      y?: number;
+      z?: number;
+    }
+  | {
+      type: 'bird_mail';
+      sender: string;
+      recipient: string;
+      message: string;
+      delayMs: number;
     }
   | {
       type: 'party_advance';

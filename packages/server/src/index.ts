@@ -154,6 +154,62 @@ wss.on('connection', (socket) => {
             event: message.event,
             targetId: message.targetId,
             value: message.value,
+            x: message.x,
+            y: message.y,
+            z: message.z,
+          },
+          playerId,
+        );
+        break;
+      }
+
+      case 'wall_sync': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'wall_sync',
+            levelKey: message.levelKey,
+            action: message.action,
+            noteId: message.noteId,
+            text: message.text,
+            imageUrl: message.imageUrl,
+            pos: message.pos,
+            normal: message.normal,
+          },
+          playerId,
+        );
+        break;
+      }
+
+      case 'basket_sync': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'basket_sync',
+            levelKey: message.levelKey,
+            action: message.action,
+            itemsJson: message.itemsJson,
+            x: message.x,
+            y: message.y,
+            z: message.z,
+          },
+          playerId,
+        );
+        break;
+      }
+
+      case 'bird_mail': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'bird_mail',
+            sender: message.sender,
+            recipient: message.recipient,
+            message: message.message,
+            delayMs: message.delayMs,
           },
           playerId,
         );

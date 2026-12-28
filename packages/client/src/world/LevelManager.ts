@@ -188,6 +188,7 @@ export class LevelManager {
     dz: number;
     rotY: number;
   } | null = null;
+  lastErasedNoteId: string | null = null;
   private mountedNotes: MountedWallNote[] = [];
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
@@ -2626,7 +2627,76 @@ export class LevelManager {
     this.root.remove(target.mesh);
     this.mountedNotes = this.mountedNotes.filter((n) => n.data.id !== target!.data.id);
     this.deleteWallNoteFromStorage(target.data.id);
+    this.lastErasedNoteId = target.data.id;
     return target.data.text;
+  }
+
+  getLastMountedWallNote(): WallNoteData | null {
+    return this.mountedNotes.length > 0
+      ? this.mountedNotes[this.mountedNotes.length - 1].data
+      : null;
+  }
+
+  applyRemoteWallNote(
+    noteId: string,
+    text: string,
+    pos: [number, number, number],
+    normal: [number, number, number],
+  ): void {
+    if (!this.currentLevel) return;
+    if (this.mountedNotes.some((n) => n.data.id === noteId)) return;
+    this.mountWallNoteMesh({ id: noteId, levelId: this.currentLevel, text, pos, normal });
+  }
+
+  applyRemoteWallImage(
+    noteId: string,
+    imageUrl: string,
+    pos: [number, number, number],
+    normal: [number, number, number],
+  ): void {
+    if (!this.currentLevel) return;
+    if (this.mountedNotes.some((n) => n.data.id === noteId)) return;
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load(imageUrl);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const geo = new THREE.PlaneGeometry(1.75, 1.35);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      side: THREE.DoubleSide,
+    });
+    this.disposables.push(tex, geo, mat);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.lookAt(pos[0] + normal[0], pos[1] + normal[1], pos[2] + normal[2]);
+    this.root.add(mesh);
+    this.mountedNotes.push({
+      data: { id: noteId, levelId: this.currentLevel, text: '画像ポスター', pos, normal },
+      mesh,
+    });
+  }
+
+  applyRemoteWallErase(noteId: string): void {
+    const target = this.mountedNotes.find((n) => n.data.id === noteId);
+    if (!target) return;
+    this.root.remove(target.mesh);
+    this.mountedNotes = this.mountedNotes.filter((n) => n.data.id !== noteId);
+  }
+
+  setBlackoutState(active: boolean): void {
+    if (this.level1Blackout === active) return;
+    this.level1Blackout = active;
+    for (const pt of this.level1Lights) {
+      pt.intensity = active ? 0 : 0.95;
+    }
+    if (this.level1HemiLight) {
+      this.level1HemiLight.intensity = active ? 0.03 : 0.45;
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.set(active ? '#020205' : '#25282c');
+      this.scene.fog.density = active ? 0.12 : 0.055;
+    }
+    this.scene.background = new THREE.Color(active ? '#020205' : '#25282c');
   }
 
   private mountWallNoteMesh(note: WallNoteData): void {
