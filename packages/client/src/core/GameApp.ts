@@ -179,6 +179,7 @@ export class GameApp {
       onToggleShelterDoor: () => this.handleToggleShelterDoor(),
       onInsertKeyhole: () => this.handleInsertKeyhole(),
       onTryRandomDoor: () => this.handleTryRandomDoor(),
+      onOpenCardboardBox: () => this.handleOpenCardboardBox(),
       onToggleBoat: () => this.handleToggleBoat(),
       onToggleDiveHelmet: () => this.handleToggleDiveHelmet(),
       onDiveUnderwater: () => this.handleDiveUnderwater(),
@@ -857,7 +858,7 @@ export class GameApp {
   }
 
   private handleToggleShelterDoor(): void {
-    const shelter = this.levels.getNearestShelter(this.player.position, 3.2);
+    const shelter = this.levels.getNearestShelter(this.player.position, 4.6);
     if (!shelter) return;
     shelter.closed = !shelter.closed;
     shelter.doorMesh.visible = shelter.closed;
@@ -919,6 +920,21 @@ export class GameApp {
       mat.emissive.setHex(0x1e293b);
       this.audio.playFlashlightClick();
       this.hud.showToast('🚪 この扉はハズレ（行き止まり）だった…別の扉を探そう！', 2600);
+    }
+  }
+
+  private handleOpenCardboardBox(): void {
+    const box = this.levels.getNearestUnopenedCardboardBox(this.player.position, 2.8);
+    if (!box) return;
+    const itemId = this.levels.openCardboardBox(box);
+    const added = this.inventory.addItem(itemId);
+    const name = ITEM_DEFINITIONS[itemId].name;
+    this.audio.playPickup();
+    if (added) {
+      this.hud.showToast(`📦 段ボールから「${name}」を手に入れた！`, 2800);
+    } else {
+      this.levels.dropItemInWorld(itemId, this.getForwardDropPosition(1.4));
+      this.hud.showToast(`📦 段ボールから「${name}」が出た！（カバン満杯のため足元へ配置）`, 3000);
     }
   }
 
@@ -1705,8 +1721,9 @@ export class GameApp {
     const nearBasket = this.levels.isNearWorldBasket(this.player.position);
     const nearArrivedBird = this.levels.isNearArrivedBird(this.player.position);
     const nearExit = this.levels.isNearExit(this.player.position);
-    const nearShelter = this.levels.getNearestShelter(this.player.position, 3.2);
+    const nearShelter = this.levels.getNearestShelter(this.player.position, 4.4);
     const nearRandomDoor = this.levels.getNearestUntriedRandomDoor(this.player.position, 2.6);
+    const nearCardboard = this.levels.getNearestUnopenedCardboardBox(this.player.position, 2.8);
 
     const isL1 = def.id === 'level-1';
     const isL1ElevatorStage = isL1 && (this.levels.level1Stage === 1 || this.levels.level1Stage === 3);
@@ -1725,6 +1742,7 @@ export class GameApp {
       keyholesInserted: this.levels.level1KeyholesInserted,
       keysOwned: this.levels.level1KeysHeld,
       showRandomDoorBtn: Boolean(nearRandomDoor),
+      showCardboardBtn: Boolean(nearCardboard),
     });
 
     if (!this.levelTransitionLock && nearExit) {
