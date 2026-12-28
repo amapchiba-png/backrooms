@@ -1546,6 +1546,35 @@ canvas {
   padding: 4px;
 }
 
+.enc-3d-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.enc-3d-canvas {
+  width: 96px;
+  height: 96px;
+  border-radius: 10px;
+  border: 2px solid #94a3b8;
+  background: #ffffff;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.enc-3d-canvas.dragging {
+  cursor: grabbing;
+}
+
+.enc-3d-hint {
+  font-size: 9.5px;
+  color: #94a3b8;
+  letter-spacing: 0.02em;
+}
+
 /* アイテム背景を白にして見やすくするモード */
 html.item-bg-white .bag-item,
 html.item-bg-white .bag-drag-exact {

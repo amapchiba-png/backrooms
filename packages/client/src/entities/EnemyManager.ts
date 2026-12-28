@@ -1047,4 +1047,131 @@ export class EnemyManager {
     }
     this.disposables.length = 0;
   }
+
+  /** 図鑑用：ゲーム内と完全同一の3D敵モデルを生成して返す */
+  static createPreviewModel(entityId: string): EnemyPreviewModel {
+    if (entityId === 'level7_fish') {
+      const group = new THREE.Group();
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.45,
+        metalness: 0.2,
+      });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      const toothMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      const bodyGeo = new THREE.SphereGeometry(0.95, 16, 14);
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.scale.set(0.85, 0.72, 1.55);
+      body.position.y = 1.1;
+      group.add(body);
+
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.65, 12, 10), bellyMat);
+      belly.scale.set(0.8, 0.45, 1.35);
+      belly.position.set(0, 0.76, 0.05);
+      group.add(belly);
+
+      // Eyes
+      const eyeGeo = new THREE.SphereGeometry(0.11, 10, 10);
+      const lEye = new THREE.Mesh(eyeGeo, eyeMat);
+      lEye.position.set(-0.38, 1.28, 1.12);
+      const rEye = new THREE.Mesh(eyeGeo, eyeMat);
+      rEye.position.set(0.38, 1.28, 1.12);
+      group.add(lEye, rEye);
+
+      // Jagged white teeth
+      const toothGeo = new THREE.ConeGeometry(0.07, 0.22, 5);
+      for (let i = -2; i <= 2; i++) {
+        const t = new THREE.Mesh(toothGeo, toothMat);
+        t.position.set(i * 0.16, 0.94, 1.36 - Math.abs(i) * 0.06);
+        t.rotation.x = Math.PI;
+        group.add(t);
+      }
+
+      // Dorsal fin & swishing tail
+      const finGeo = new THREE.ConeGeometry(0.28, 0.65, 4);
+      const dorsal = new THREE.Mesh(finGeo, bodyMat);
+      dorsal.position.set(0, 1.85, -0.1);
+      dorsal.rotation.x = -0.35;
+      group.add(dorsal);
+
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 1.1, -1.25);
+      const tailMesh = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.95, 4), bodyMat);
+      tailMesh.rotation.x = -Math.PI / 2;
+      tailMesh.scale.set(0.35, 1, 1);
+      tailMesh.position.z = -0.38;
+      tailPivot.add(tailMesh);
+      group.add(tailPivot);
+
+      return { group, fishTail: tailPivot };
+    }
+
+    const tempScene = new THREE.Scene();
+    const tempMgr = new EnemyManager(tempScene);
+    const built = tempMgr.buildEnemyMesh(entityId as EnemyArchetype);
+    return {
+      group: built.group,
+      wings: built.wings,
+      animParts: built.animParts,
+    };
+  }
+}
+
+export interface EnemyPreviewModel {
+  group: THREE.Group;
+  wings?: [THREE.Mesh, THREE.Mesh];
+  animParts?: EnemyAnimParts;
+  fishTail?: THREE.Object3D;
+}
+
+/** 図鑑用：ゲーム内の歩行アニメーションをそのまま再生 */
+export function animateEnemyWalkPreview(
+  model: EnemyPreviewModel,
+  entityId: string,
+  elapsed: number,
+): void {
+  const strideFreq = 6.2;
+  const strideAmp = 0.52;
+  const swing = Math.sin(elapsed * strideFreq) * strideAmp;
+
+  const ap = model.animParts;
+  if (ap) {
+    if (ap.leftLeg) ap.leftLeg.rotation.x = swing;
+    if (ap.rightLeg) ap.rightLeg.rotation.x = -swing;
+    if (ap.leftArm) ap.leftArm.rotation.x = -0.35 - swing * 0.85;
+    if (ap.rightArm) ap.rightArm.rotation.x = -0.35 + swing * 0.85;
+    if (ap.head) {
+      ap.head.rotation.z = Math.sin(elapsed * 2.2) * 0.14;
+      ap.head.rotation.x = Math.sin(elapsed * 3.1) * 0.08;
+    }
+    if (ap.torso) {
+      const breath = 1 + Math.sin(elapsed * 3.2) * 0.04;
+      ap.torso.scale.set(breath, 1, breath);
+    }
+    if (ap.extraLimbs) {
+      ap.extraLimbs.forEach((limb, idx) => {
+        limb.rotation.z = Math.sin(elapsed * 4.8 + idx * 1.1) * 0.65;
+        limb.rotation.x = Math.cos(elapsed * 4.2 + idx * 1.3) * 0.65;
+      });
+    }
+    if (ap.aura) {
+      const pulse = 1 + Math.sin(elapsed * 4.5) * 0.12;
+      ap.aura.scale.setScalar(pulse);
+    }
+  }
+
+  if (entityId === 'deathmoth' && model.wings) {
+    const flap = Math.sin(elapsed * 16) * 0.62;
+    model.wings[0].rotation.y = flap;
+    model.wings[1].rotation.y = -flap;
+    model.group.position.y = Math.sin(elapsed * 4.2) * 0.14;
+  } else if (entityId === 'smiler' || entityId === 'shadow') {
+    model.group.position.y = Math.sin(elapsed * 3.0) * 0.12;
+  } else if (entityId === 'level7_fish' && model.fishTail) {
+    model.fishTail.rotation.y = Math.sin(elapsed * 6.5) * 0.45;
+    model.group.position.y = Math.sin(elapsed * 2.8) * 0.08;
+  } else {
+    model.group.position.y = Math.abs(Math.sin(elapsed * strideFreq)) * 0.09;
+  }
 }

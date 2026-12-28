@@ -4,204 +4,24 @@ import {
   LEVEL_CATALOG,
   type ItemCategory,
 } from '@backrooms/shared';
+import * as THREE from 'three';
+import {
+  EnemyManager,
+  animateEnemyWalkPreview,
+  type EnemyPreviewModel,
+} from '../entities/EnemyManager';
 import { getItemIconDataUrl } from '../inventory/ItemArt';
 
-const entityPortraitCache = new Map<string, string>();
-
-/**
- * 図鑑の敵（エンティティ）アイコンを絵文字ではなく、ゲーム内の実物3Dモデルに忠実なリアル肖像画として描画する
- */
-function getEntityPortraitDataUrl(entityId: string): string {
-  const cached = entityPortraitCache.get(entityId);
-  if (cached) return cached;
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
-  const ctx = c.getContext('2d')!;
-  // 敵アイコン自体の背景を真っ白にして、どのエンティティもくっきり見やすくする
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, size, size);
-
-  if (entityId === 'smiler') {
-    ctx.fillStyle = '#030306';
-    ctx.beginPath();
-    ctx.arc(64, 64, 46, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(46, 48, 8, 0, Math.PI * 2);
-    ctx.arc(82, 48, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(64, 64, 28, 0.2, Math.PI - 0.2);
-    ctx.stroke();
-    for (let i = -3; i <= 3; i++) {
-      ctx.beginPath();
-      ctx.moveTo(64 + i * 7, 74 + Math.abs(i) * 2);
-      ctx.lineTo(64 + i * 7 - 3, 86 + Math.abs(i));
-      ctx.lineTo(64 + i * 7 + 3, 86 + Math.abs(i));
-      ctx.fill();
-    }
-  } else if (entityId === 'bacteria') {
-    ctx.strokeStyle = '#09090b';
-    ctx.lineWidth = 6;
-    for (let i = 0; i < 6; i++) {
-      ctx.beginPath();
-      ctx.moveTo(64 + (i - 2.5) * 8, 120);
-      ctx.quadraticCurveTo(64 + (i - 2.5) * 16, 65, 64 + (i - 2.5) * 5, 22);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#111114';
-    ctx.beginPath();
-    ctx.arc(64, 34, 18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffe066';
-    ctx.beginPath();
-    ctx.arc(57, 32, 3.5, 0, Math.PI * 2);
-    ctx.arc(71, 32, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (entityId === 'skin_stealer') {
-    ctx.fillStyle = '#d6c7b2';
-    ctx.strokeStyle = '#57534e';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.ellipse(64, 58, 28, 36, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#090505';
-    ctx.beginPath();
-    ctx.arc(52, 48, 8, 0, Math.PI * 2);
-    ctx.arc(76, 48, 8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#fef08a';
-    ctx.beginPath();
-    ctx.arc(52, 48, 2.8, 0, Math.PI * 2);
-    ctx.arc(76, 48, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#450a0a';
-    ctx.fillRect(46, 68, 36, 16);
-  } else if (entityId === 'hound') {
-    ctx.fillStyle = '#9ca3af';
-    ctx.strokeStyle = '#374151';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.ellipse(64, 68, 34, 28, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#09090b';
-    ctx.beginPath();
-    ctx.moveTo(26, 56);
-    ctx.quadraticCurveTo(64, 8, 102, 56);
-    ctx.lineTo(94, 78);
-    ctx.lineTo(34, 78);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#ffe066';
-    ctx.beginPath();
-    ctx.arc(50, 58, 5.5, 0, Math.PI * 2);
-    ctx.arc(78, 58, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (entityId === 'partygoer') {
-    ctx.fillStyle = '#d9b83c';
-    ctx.strokeStyle = '#854d0e';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(64, 58, 34, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#dc2626';
-    ctx.beginPath();
-    ctx.arc(50, 48, 5, 0, Math.PI * 2);
-    ctx.arc(78, 48, 5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#dc2626';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.arc(64, 60, 18, 0.2, Math.PI - 0.2);
-    ctx.stroke();
-  } else if (entityId === 'deathmoth') {
-    ctx.fillStyle = '#9c7a4c';
-    ctx.strokeStyle = '#451a03';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(34, 62, 28, 36, -0.3, 0, Math.PI * 2);
-    ctx.ellipse(94, 62, 28, 36, 0.3, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#4a3b2c';
-    ctx.beginPath();
-    ctx.ellipse(64, 64, 14, 34, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffe066';
-    ctx.beginPath();
-    ctx.arc(58, 42, 4, 0, Math.PI * 2);
-    ctx.arc(70, 42, 4, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (entityId === 'clump') {
-    ctx.strokeStyle = '#7f3f3f';
-    ctx.lineWidth = 8;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      ctx.beginPath();
-      ctx.moveTo(64, 64);
-      ctx.lineTo(64 + Math.cos(a) * 52, 64 + Math.sin(a) * 52);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#6b2c2c';
-    ctx.beginPath();
-    ctx.arc(64, 64, 26, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffe066';
-    ctx.beginPath();
-    ctx.arc(55, 58, 4, 0, Math.PI * 2);
-    ctx.arc(73, 58, 4, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (entityId === 'level7_fish') {
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.ellipse(64, 66, 46, 30, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ef4444';
-    ctx.beginPath();
-    ctx.arc(46, 56, 6, 0, Math.PI * 2);
-    ctx.arc(82, 56, 6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#f8fafc';
-    for (let i = -3; i <= 3; i++) {
-      ctx.beginPath();
-      ctx.moveTo(64 + i * 9, 74);
-      ctx.lineTo(64 + i * 9 - 4, 86);
-      ctx.lineTo(64 + i * 9 + 4, 86);
-      ctx.fill();
-    }
-  } else {
-    // wretch / faceling / shadow
-    const col =
-      entityId === 'wretch' ? '#7a1c1c' : entityId === 'faceling' ? '#d8c8b8' : '#1e1b4b';
-    ctx.fillStyle = col;
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.arc(64, 52, 28, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillRect(42, 78, 44, 42);
-    ctx.strokeRect(42, 78, 44, 42);
-    if (entityId !== 'faceling') {
-      ctx.fillStyle = entityId === 'wretch' ? '#ff2a2a' : '#ffe066';
-      ctx.beginPath();
-      ctx.arc(54, 48, 4.5, 0, Math.PI * 2);
-      ctx.arc(74, 48, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  const url = c.toDataURL('image/png');
-  entityPortraitCache.set(entityId, url);
-  return url;
+interface Entity3DPreviewSlot {
+  entityId: string;
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  pivot: THREE.Group;
+  model: EnemyPreviewModel;
+  yaw: number;
+  pitch: number;
 }
 
 interface EntityLoreEntry {
@@ -359,6 +179,10 @@ export class EncyclopediaModal {
   private readonly tabBtns: NodeListOf<HTMLButtonElement>;
   private activeTab: EncyclopediaTab = 'entities';
   private itemFilter: 'all' | ItemCategory = 'all';
+  private sharedRenderer: THREE.WebGLRenderer | null = null;
+  private previewSlots: Entity3DPreviewSlot[] = [];
+  private previewRaf: number | null = null;
+  private previewStartMs = 0;
 
   constructor(onClose: () => void) {
     this.onClose = onClose;
@@ -421,6 +245,7 @@ export class EncyclopediaModal {
   }
 
   close(): void {
+    this.stop3DPreviews();
     this.root.classList.add('hidden');
     this.onClose();
   }
@@ -433,7 +258,137 @@ export class EncyclopediaModal {
     });
   }
 
+  private ensureSharedRenderer(): THREE.WebGLRenderer {
+    if (!this.sharedRenderer) {
+      const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(160, 160, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      this.sharedRenderer = renderer;
+    }
+    return this.sharedRenderer;
+  }
+
+  private stop3DPreviews(): void {
+    if (this.previewRaf !== null) {
+      cancelAnimationFrame(this.previewRaf);
+      this.previewRaf = null;
+    }
+    this.previewSlots = [];
+  }
+
+  private start3DPreviewLoop(): void {
+    if (this.previewRaf !== null) cancelAnimationFrame(this.previewRaf);
+    this.previewStartMs = performance.now();
+    const renderer = this.ensureSharedRenderer();
+
+    const tick = (now: number) => {
+      if (this.root.classList.contains('hidden') || this.activeTab !== 'entities') {
+        this.previewRaf = null;
+        return;
+      }
+      const elapsed = (now - this.previewStartMs) / 1000;
+      for (const slot of this.previewSlots) {
+        animateEnemyWalkPreview(slot.model, slot.entityId, elapsed);
+        slot.pivot.rotation.y = slot.yaw;
+        slot.pivot.rotation.x = slot.pitch;
+        renderer.render(slot.scene, slot.camera);
+        slot.ctx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
+        slot.ctx.drawImage(renderer.domElement, 0, 0, slot.canvas.width, slot.canvas.height);
+      }
+      this.previewRaf = requestAnimationFrame(tick);
+    };
+    this.previewRaf = requestAnimationFrame(tick);
+  }
+
+  private createEntity3DPreviewSlot(
+    entityId: string,
+    canvas: HTMLCanvasElement,
+  ): Entity3DPreviewSlot {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xffffff);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 1.35);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.15);
+    keyLight.position.set(2.5, 4.5, 4.0);
+    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.55);
+    rimLight.position.set(-2.5, 2.0, -3.0);
+    scene.add(ambient, keyLight, rimLight);
+
+    const pivot = new THREE.Group();
+    const model = EnemyManager.createPreviewModel(entityId);
+
+    // Center & auto-frame each 3D enemy model cleanly inside the 1:1 icon
+    const box = new THREE.Box3().setFromObject(model.group);
+    const center = new THREE.Vector3();
+    const size = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(size);
+    const maxDim = Math.max(size.x, size.y, size.z, 0.8);
+
+    const holder = new THREE.Group();
+    model.group.position.set(-center.x, -center.y, -center.z);
+    holder.add(model.group);
+    // Keep walk bounce relative to centered holder
+    const wrapper: EnemyPreviewModel = {
+      group: holder,
+      wings: model.wings,
+      animParts: model.animParts,
+      fishTail: model.fishTail,
+    };
+    pivot.add(holder);
+    scene.add(pivot);
+
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 40);
+    const dist = maxDim * 1.85;
+    camera.position.set(0, maxDim * 0.08, dist);
+    camera.lookAt(0, 0, 0);
+
+    const slot: Entity3DPreviewSlot = {
+      entityId,
+      canvas,
+      ctx: canvas.getContext('2d')!,
+      scene,
+      camera,
+      pivot,
+      model: wrapper,
+      yaw: entityId === 'level7_fish' ? 0.55 : 0.25,
+      pitch: 0.08,
+    };
+
+    // Swipe / drag on the enemy icon to rotate in 3D!
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    canvas.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      dragging = true;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      canvas.setPointerCapture(ev.pointerId);
+      canvas.classList.add('dragging');
+    });
+    canvas.addEventListener('pointermove', (ev) => {
+      if (!dragging) return;
+      const dx = ev.clientX - lastX;
+      const dy = ev.clientY - lastY;
+      lastX = ev.clientX;
+      lastY = ev.clientY;
+      slot.yaw += dx * 0.018;
+      slot.pitch = Math.max(-0.75, Math.min(0.75, slot.pitch + dy * 0.012));
+    });
+    const endDrag = () => {
+      dragging = false;
+      canvas.classList.remove('dragging');
+    };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+
+    return slot;
+  }
+
   private render(): void {
+    this.stop3DPreviews();
     if (this.activeTab === 'entities') {
       this.renderEntities();
     } else if (this.activeTab === 'items') {
@@ -446,6 +401,8 @@ export class EncyclopediaModal {
   private renderEntities(): void {
     this.bodyEl.innerHTML = `<div class="shop-grid" data-ent-grid></div>`;
     const grid = this.bodyEl.querySelector('[data-ent-grid]')!;
+    this.previewSlots = [];
+
     for (const e of ENTITY_ENTRIES) {
       const card = document.createElement('div');
       card.className = 'shop-card';
@@ -459,7 +416,10 @@ export class EncyclopediaModal {
               ? '#38bdf8'
               : '#4ade80';
       card.innerHTML = `
-        <img class="shop-item-img" src="${getEntityPortraitDataUrl(e.id)}" alt="${e.name}" style="border-radius:10px;border:1px solid ${dangerColor};" />
+        <div class="enc-3d-wrap">
+          <canvas class="enc-3d-canvas" width="160" height="160" style="border-color:${dangerColor};"></canvas>
+          <span class="enc-3d-hint">↻ スワイプで回転</span>
+        </div>
         <div class="shop-card-body">
           <div class="shop-item-name">
             ${e.name} <small style="opacity:0.75;">(${e.enName})</small>
@@ -471,7 +431,11 @@ export class EncyclopediaModal {
         </div>
       `;
       grid.appendChild(card);
+      const canvas = card.querySelector<HTMLCanvasElement>('.enc-3d-canvas')!;
+      this.previewSlots.push(this.createEntity3DPreviewSlot(e.id, canvas));
     }
+
+    this.start3DPreviewLoop();
   }
 
   private renderItems(): void {
