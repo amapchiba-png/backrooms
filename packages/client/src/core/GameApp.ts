@@ -419,15 +419,31 @@ export class GameApp {
     });
 
     this.network.onClose(() => {
-      this.mainMenu.setOnlineStatus(`🌐 ローカル同期 (${this.inventory.roomId})`);
+      this.mainMenu.setOnlineStatus(`🌐 再接続待機中... (${this.inventory.roomId})`);
     });
 
     this.network.onMessage((msg) => {
       if (msg.type === 'welcome') {
         this.myServerPlayerId = msg.playerId;
         this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
+        // Send our actual position immediately upon joining
+        this.network.send({
+          type: 'state',
+          position: {
+            x: this.player.position.x,
+            y: this.player.position.y,
+            z: this.player.position.z,
+          },
+          rotationY: this.player.yaw,
+        });
       } else if (msg.type === 'state_snapshot') {
         this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
+      } else if (msg.type === 'player_joined') {
+        if (msg.player.id !== this.myServerPlayerId) {
+          this.remotePlayers.syncFromServerSnapshot([msg.player], this.myServerPlayerId);
+        }
+      } else if (msg.type === 'player_left') {
+        this.remotePlayers.removePlayer(msg.playerId);
       } else if (msg.type === 'transceiver_msg') {
         this.transceiverModal.appendLog(
           `[通信/${msg.mode === 'group' ? `#${msg.target}` : msg.target}] ${msg.sender}: ${msg.text}`,
@@ -514,7 +530,7 @@ export class GameApp {
     if (idxInRoute >= 0) {
       this.loadCurrentRouteLevel(level1Stage);
     } else {
-      this.levels.load(levelId, 0, level1Stage);
+      this.levels.load(levelId, level1Stage, level1Stage);
       const def = this.levels.definition!;
       this.player.resetForLevel(this.levels.getSpawnPosition());
       this.remotePlayers.setContext(this.inventory.roomId, levelId);
@@ -543,7 +559,7 @@ export class GameApp {
     this.lastBlackoutState = false;
     this.shelterCalmTimer = 0;
     this.player.sprintingIntoWallTimer = 0;
-    this.levels.load(levelId, this.currentStepIndex + level1Stage, level1Stage);
+    this.levels.load(levelId, level1Stage, level1Stage);
     const def = this.levels.definition!;
 
     this.inventory.setBasketDropped(false);

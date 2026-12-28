@@ -6,6 +6,8 @@ interface RemoteAvatar {
   name: string;
   levelId: string;
   group: THREE.Group;
+  targetPos: THREE.Vector3;
+  targetYaw: number;
   lastSeen: number;
 }
 
@@ -56,8 +58,10 @@ export class RemotePlayerManager {
   }
 
   syncFromServerSnapshot(players: PlayerState[], myServerId: string | null): void {
+    const activeIds = new Set<string>();
     for (const p of players) {
       if (myServerId && p.id === myServerId) continue;
+      activeIds.add(p.id);
       this.upsertAvatar(
         p.id,
         p.name,
@@ -68,6 +72,20 @@ export class RemotePlayerManager {
         p.rotationY,
       );
     }
+    // Remove server avatars that actually left the room (keep BroadcastChannel local peers)
+    for (const [id, av] of this.avatars) {
+      if (!id.startsWith('p_') && !activeIds.has(id)) {
+        this.root.remove(av.group);
+        this.avatars.delete(id);
+      }
+    }
+  }
+
+  removePlayer(id: string): void {
+    const av = this.avatars.get(id);
+    if (!av) return;
+    this.root.remove(av.group);
+    this.avatars.delete(id);
   }
 
   update(
@@ -94,11 +112,20 @@ export class RemotePlayerManager {
     }
 
     const now = performance.now();
+    const lerpAlpha = Math.min(1, dt * 12);
     for (const [id, av] of this.avatars) {
-      if (now - av.lastSeen > 5000) {
+      if (now - av.lastSeen > 12000) {
         this.root.remove(av.group);
         this.avatars.delete(id);
+        continue;
       }
+      // Smoothly interpolate toward latest network position so moving players never stutter or vanish
+      if (av.group.position.distanceToSquared(av.targetPos) > 100) {
+        av.group.position.copy(av.targetPos);
+      } else {
+        av.group.position.lerp(av.targetPos, lerpAlpha);
+      }
+      av.group.rotation.y = av.targetYaw;
     }
 
     return this.avatars.size;
@@ -117,25 +144,50 @@ export class RemotePlayerManager {
     z: number,
     yaw: number,
   ): void {
+    const safeX = Number.isFinite(x) ? x : 4;
+    const safeY = Number.isFinite(y) ? Math.max(0, y - 1.6) : 0;
+    const safeZ = Number.isFinite(z) ? z : 4;
+    const safeYaw = Number.isFinite(yaw) ? yaw : 0;
+
     let av = this.avatars.get(id);
     if (!av) {
       const group = this.buildAvatarMesh(name);
+      group.position.set(safeX, safeY, safeZ);
+      group.rotation.y = safeYaw;
       this.root.add(group);
-      av = { id, name, levelId, group, lastSeen: performance.now() };
+      av = {
+        id,
+        name,
+        levelId,
+        group,
+        targetPos: new THREE.Vector3(safeX, safeY, safeZ),
+        targetYaw: safeYaw,
+        lastSeen: performance.now(),
+      };
       this.avatars.set(id, av);
     }
     av.levelId = levelId;
     av.lastSeen = performance.now();
     av.group.visible = levelId === this.currentLevelId;
-    av.group.position.set(x, Math.max(0, y - 1.6), z);
-    av.group.rotation.y = yaw;
+    av.targetPos.set(safeX, safeY, safeZ);
+    av.targetYaw = safeYaw;
   }
 
   private buildAvatarMesh(name: string): THREE.Group {
     const group = new THREE.Group();
 
-    const suitMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.6 });
-    const visorMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2 });
+    const suitMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0x854d0e,
+      emissiveIntensity: 0.48,
+      roughness: 0.55,
+    });
+    const visorMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.55,
+      roughness: 0.2,
+    });
 
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 1.35, 10), suitMat);
     body.position.y = 0.85;
@@ -149,26 +201,31 @@ export class RemotePlayerManager {
     visor.position.set(0, 1.76, -0.22);
     group.add(visor);
 
-    // Floating nameplate
+    // Floating nameplate (cross-browser safe without roundRect for older mobile WebViews)
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 64;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-    ctx.beginPath();
-    ctx.roundRect(8, 8, 240, 48, 12);
-    ctx.fill();
-    ctx.fillStyle = '#fef08a';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(name.slice(0, 14), 128, 34);
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fillRect(8, 8, 240, 48);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(8, 8, 240, 48);
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((name || 'Wanderer').slice(0, 14), 128, 34);
+    }
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
-    label.scale.set(1.5, 0.38, 1);
-    label.position.y = 2.35;
+    const label = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }),
+    );
+    label.scale.set(1.6, 0.4, 1);
+    label.position.y = 2.4;
     group.add(label);
 
     return group;

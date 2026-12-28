@@ -40,7 +40,7 @@ export class Room {
     const state: PlayerState = {
       id: playerId,
       name: playerName,
-      position: { x: 0, y: 0, z: 0 },
+      position: { x: 4, y: 1.6, z: 4 },
       rotationY: 0,
     };
 
