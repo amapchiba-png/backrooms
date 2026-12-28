@@ -130,7 +130,12 @@ export class EnemyManager {
         enemy.state = 'chase';
         enemy.targetWorld.set(playerPos.x, 0, playerPos.z);
         enemy.eyeMaterial.color.setHex(0xff2a2a);
-      } else if (enemy.state === 'chase' && dist > 15.5) {
+      } else if (
+        enemy.state === 'chase' &&
+        (opts?.playerInSafeRefuge ||
+          dist > 15.5 ||
+          levels.isPositionBlockedForEnemy(enemy.targetWorld.x, enemy.targetWorld.z))
+      ) {
         enemy.state = 'wander';
         enemy.eyeMaterial.color.setHex(enemy.archetype === 'smiler' ? 0xffffff : 0xffe066);
         this.pickNextWanderTarget(enemy, levels);
@@ -160,6 +165,11 @@ export class EnemyManager {
         enemy.position.x += (toTargetX / distToTarget) * step;
         enemy.position.z += (toTargetZ / distToTarget) * step;
         levels.resolveCollision(enemy.position, 0.42);
+        if (levels.pushEnemyOutOfSafeZones(enemy.position)) {
+          enemy.state = 'wander';
+          enemy.eyeMaterial.color.setHex(enemy.archetype === 'smiler' ? 0xffffff : 0xffe066);
+          this.pickNextWanderTarget(enemy, levels);
+        }
         enemy.mesh.rotation.y = Math.atan2(toTargetX, toTargetZ);
       }
 
@@ -276,7 +286,10 @@ export class EnemyManager {
     for (const [dx, dz] of dirs) {
       const nx = cur.gx + dx;
       const nz = cur.gz + dz;
-      if (levels.isWalkableGrid(nx, nz)) {
+      if (
+        levels.isWalkableGrid(nx, nz) &&
+        !levels.isPositionBlockedForEnemy(nx * CELL_SIZE, nz * CELL_SIZE)
+      ) {
         valid.push({ gx: nx, gz: nz });
       }
     }

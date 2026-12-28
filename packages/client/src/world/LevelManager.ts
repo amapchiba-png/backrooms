@@ -226,6 +226,53 @@ export class LevelManager {
     return false;
   }
 
+  /**
+   * 敵が侵入できない安全地帯（安全部屋・扉が閉じた避難部屋）の判定
+   */
+  isPositionBlockedForEnemy(x: number, z: number, margin = 2.45): boolean {
+    for (const spot of this.safeRefugePositions) {
+      const dx = x - spot.x;
+      const dz = z - spot.z;
+      if (dx * dx + dz * dz <= margin * margin) return true;
+    }
+    for (const s of this.shelterRooms) {
+      if (!s.closed) continue;
+      const dx = x - s.center.x;
+      const dz = z - s.center.z;
+      if (dx * dx + dz * dz <= margin * margin) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 敵が安全地帯・閉じた避難部屋に入ろうとしたら外へ押し戻す
+   */
+  pushEnemyOutOfSafeZones(pos: THREE.Vector3, margin = 2.55): boolean {
+    let pushed = false;
+    const zones: THREE.Vector3[] = [...this.safeRefugePositions];
+    for (const s of this.shelterRooms) {
+      if (s.closed) zones.push(s.center);
+    }
+
+    for (const spot of zones) {
+      const dx = pos.x - spot.x;
+      const dz = pos.z - spot.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < margin * margin) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.001) {
+          pos.x = spot.x + (dx / dist) * margin;
+          pos.z = spot.z + (dz / dist) * margin;
+        } else {
+          pos.x = spot.x + margin;
+        }
+        this.resolveCollision(pos, 0.42);
+        pushed = true;
+      }
+    }
+    return pushed;
+  }
+
   exportCurrentMapSnapshot(): {
     levelId: string;
     levelNumber: string;
@@ -1562,7 +1609,11 @@ export class LevelManager {
     const candidates: Array<{ gx: number; gz: number }> = [];
     for (let gz = 1; gz < this.gridSize - 1; gz++) {
       for (let gx = 1; gx < this.gridSize - 1; gx++) {
-        if (this.grid[gz][gx] === 0 && Math.hypot(gx - 1, gz - 1) >= minDistFromSpawn) {
+        if (
+          this.grid[gz][gx] === 0 &&
+          Math.hypot(gx - 1, gz - 1) >= minDistFromSpawn &&
+          !this.isPositionBlockedForEnemy(gx * CELL_SIZE, gz * CELL_SIZE, 3.2)
+        ) {
           candidates.push({ gx, gz });
         }
       }
