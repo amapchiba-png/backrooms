@@ -5,6 +5,7 @@ import { getItemIconDataUrl } from '../inventory/ItemArt';
 const SHOP_ITEM_IDS: ItemTypeId[] = [
   'almond_water',
   'juice_small',
+  'juice_medium',
   'juice',
   'energy_bar',
   'battery',
@@ -12,6 +13,7 @@ const SHOP_ITEM_IDS: ItemTypeId[] = [
   'plush_light',
   'light_case',
   'mini_container',
+  'mini_container_3',
   'axolotl_plush',
   'dog_plush',
   'cat_plush',
@@ -37,6 +39,7 @@ const HEADPHONES_PRICE = 5;
 const TRADE_IN_ITEMS: Array<{ typeId: ItemTypeId; coins: number }> = [
   { typeId: 'almond_water', coins: 2 },
   { typeId: 'juice', coins: 3 },
+  { typeId: 'juice_medium', coins: 2 },
   { typeId: 'juice_small', coins: 1 },
   { typeId: 'energy_bar', coins: 2 },
   { typeId: 'battery', coins: 1 },

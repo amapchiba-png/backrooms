@@ -5,7 +5,9 @@ export type ItemTypeId =
   | 'plush_light'
   | 'light_case'
   | 'mini_container'
+  | 'mini_container_3'
   | 'juice'
+  | 'juice_medium'
   | 'juice_small'
   | 'energy_bar'
   | 'small_bag'
@@ -60,6 +62,7 @@ export interface ItemDefinition {
     isPlushLight?: boolean;
     isLightCase?: boolean;
     isMiniContainer?: boolean;
+    isMiniContainer3?: boolean;
     isPencilCase?: boolean;
     unlockSmallBag?: boolean;
     unlockLargeBag?: boolean;
@@ -169,12 +172,12 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
   },
   mini_container: {
     id: 'mini_container',
-    name: '入れ物',
-    shortName: '入れ物',
+    name: '入れ物（4×x用）',
+    shortName: '入れ物4',
     width: 5,
     height: 10,
     category: 'helper',
-    description: 'x×4・4×x のアイテム（ジュース小・ライト・針・ペン・紙など）を合計50個まで入れられる！使用すると在庫付きアイコンから選んでそのまま使える（サイズ 5×10）。',
+    description: 'x×4・4×x のアイテム（ジュース中・ライト・針・ペン・紙など）を合計50個まで入れられる！使用すると在庫付きアイコンから選んでそのまま使える（サイズ 5×10）。',
     cranePrize: true,
     craneWeight: 8,
     accentColor: '#2dd4bf',
@@ -184,6 +187,23 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
       isMiniContainer: true,
     },
   },
+  mini_container_3: {
+    id: 'mini_container_3',
+    name: '入れ物（3×x用）',
+    shortName: '入れ物3',
+    width: 5,
+    height: 10,
+    category: 'helper',
+    description: 'x×3・3×x のアイテム（ジュース小・エネバー・無線機・紙・筆箱・手紙など）を合計50個まで入れられる！使用すると在庫付きアイコンから選んでそのまま使える（サイズ 5×10）。',
+    cranePrize: true,
+    craneWeight: 8,
+    accentColor: '#c084fc',
+    bgColor: '#2e1647',
+    shopPrice: 5,
+    effects: {
+      isMiniContainer3: true,
+    },
+  },
   juice: {
     id: 'juice',
     name: 'ジュース（大）',
@@ -191,7 +211,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     width: 5,
     height: 10,
     category: 'consumable',
-    description: '大容量ジュース（サイズ 5×10）。小の5倍の50秒間、移動速度を大幅に増やしスタミナが無限になる！',
+    description: '大容量ジュース（サイズ 5×10）。50秒間、移動速度を大幅に増やしスタミナが無限になる！',
     cranePrize: true,
     craneWeight: 12,
     accentColor: '#fb923c',
@@ -203,14 +223,33 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
       isJuice: true,
     },
   },
+  juice_medium: {
+    id: 'juice_medium',
+    name: 'ジュース（中）',
+    shortName: 'ジュース中',
+    width: 4,
+    height: 8,
+    category: 'consumable',
+    description: '中サイズジュース（サイズ 4×8）。20秒間、移動速度を増やしスタミナが無限になる！',
+    cranePrize: true,
+    craneWeight: 16,
+    accentColor: '#fb923c',
+    bgColor: '#4a2611',
+    shopPrice: 2,
+    effects: {
+      speedBoost: 0.4,
+      speedDuration: 20,
+      isJuice: true,
+    },
+  },
   juice_small: {
     id: 'juice_small',
     name: 'ジュース（小）',
     shortName: 'ジュース小',
-    width: 4,
-    height: 8,
+    width: 3,
+    height: 5,
     category: 'consumable',
-    description: '携帯サイズのミニジュース（サイズ 4×8）。20秒間、移動速度を増やしスタミナが無限になる！',
+    description: '携帯サイズのミニジュース（サイズ 3×5）。10秒間、移動速度を増やしスタミナが無限になる！',
     cranePrize: true,
     craneWeight: 20,
     accentColor: '#fdba74',
@@ -218,7 +257,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     shopPrice: 1,
     effects: {
       speedBoost: 0.35,
-      speedDuration: 20,
+      speedDuration: 10,
       isJuice: true,
     },
   },

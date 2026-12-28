@@ -321,7 +321,7 @@ export class GameApp {
     });
 
     this.miniContainerModal = new MiniContainerModal(this.inventory, {
-      onUseContainerItem: (typeId) => this.useItemFromMiniContainer(typeId),
+      onUseContainerItem: (typeId, kind) => this.useItemFromMiniContainer(typeId, kind),
       onClose: () => {
         if (this.mode === 'playing' && !this.bagModal.opened) {
           this.player.setActive(true);
@@ -1560,7 +1560,13 @@ export class GameApp {
 
     if (eff.isMiniContainer) {
       if (this.mode === 'playing') this.player.setActive(false);
-      this.miniContainerModal.open();
+      this.miniContainerModal.open('4');
+      return;
+    }
+
+    if (eff.isMiniContainer3) {
+      if (this.mode === 'playing') this.player.setActive(false);
+      this.miniContainerModal.open('3');
       return;
     }
 
@@ -1884,16 +1890,25 @@ export class GameApp {
     }
   }
 
-  private useItemFromMiniContainer(typeId: ItemTypeId): void {
+  private useItemFromMiniContainer(typeId: ItemTypeId, kind: '4' | '3'): void {
     const def = ITEM_DEFINITIONS[typeId];
-    if (!def || this.inventory.getMiniContainerCount(typeId) <= 0) return;
+    const stock =
+      kind === '3'
+        ? this.inventory.getMiniContainer3Count(typeId)
+        : this.inventory.getMiniContainerCount(typeId);
+    if (!def || stock <= 0) return;
+
+    const consumeOne = () =>
+      kind === '3'
+        ? this.inventory.consumeOneFromMiniContainer3(typeId)
+        : this.inventory.consumeOneFromMiniContainer(typeId);
 
     if (def.category === 'consumable' && def.effects) {
       if (this.levels.level7?.wearingHelmet) {
         this.hud.showToast('🤿 潜水用ヘルメット装着中は食べ物を食べられません！', 2800);
         return;
       }
-      if (!this.inventory.consumeOneFromMiniContainer(typeId)) return;
+      if (!consumeOne()) return;
       this.player.applyConsumable({
         sanity: def.effects.sanity,
         stamina: def.effects.stamina,
@@ -1912,7 +1927,7 @@ export class GameApp {
     }
 
     if (typeId === 'battery') {
-      if (!this.inventory.consumeOneFromMiniContainer('battery')) return;
+      if (!consumeOne()) return;
       this.inventory.rechargeFlashlight();
       this.audio.playUseItem();
       this.hud.showToast('🔋 入れ物から電池を使用！懐中電灯が満タン（1時間分）になりました！', 2800);
@@ -1930,7 +1945,7 @@ export class GameApp {
         this.hud.showToast('🔦 ライト未装着のぬいぐるみがありません！', 2600);
         return;
       }
-      if (!this.inventory.consumeOneFromMiniContainer('plush_light')) return;
+      if (!consumeOne()) return;
       targetPlush.hasLightAttached = true;
       this.inventory.save();
       this.audio.playPickup();
@@ -1942,7 +1957,7 @@ export class GameApp {
     }
 
     if (typeId === 'needle') {
-      if (!this.inventory.consumeOneFromMiniContainer('needle')) return;
+      if (!consumeOne()) return;
       this.inventory.sewingStoredNeedle += 1;
       this.inventory.save();
       this.audio.playPickup();
@@ -1955,7 +1970,7 @@ export class GameApp {
         this.hud.showToast('小さいカバンは最大3つまで解放済みです！');
         return;
       }
-      this.inventory.consumeOneFromMiniContainer('small_bag');
+      consumeOne();
       this.audio.playLevelClear();
       this.hud.showToast(
         `🎒 入れ物から小さいカバン ${this.inventory.smallBagCount}/3（15×15）を解放しました！`,
@@ -1975,9 +1990,21 @@ export class GameApp {
       return;
     }
 
+    if (typeId === 'pencil_case') {
+      this.miniContainerModal.close();
+      this.pencilCaseModal.open();
+      return;
+    }
+
     if (typeId === 'sewing_kit') {
       this.miniContainerModal.close();
       this.sewingModal.open();
+      return;
+    }
+
+    if (typeId === 'transceiver' || typeId === 'group_transceiver') {
+      this.miniContainerModal.close();
+      this.transceiverModal.open(typeId === 'group_transceiver' ? 'group' : 'direct');
       return;
     }
 

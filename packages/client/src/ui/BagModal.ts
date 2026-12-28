@@ -13,6 +13,7 @@ import {
   BASKET_MAX_PER_TYPE,
   BASKET_MAX_TYPES,
   BATTERY_CASE_CAPACITY,
+  isMiniContainer3Eligible,
   isMiniContainerEligible,
   LARGE_BAG_KINDS,
   LIGHT_CASE_CAPACITY,
@@ -578,7 +579,9 @@ export class BagModal {
             ? `${def.shortName} (${this.inventory.lightCaseCount}/${LIGHT_CASE_CAPACITY})`
             : item.typeId === 'mini_container'
               ? `${def.shortName} (${this.inventory.getMiniContainerTotal()}/${MINI_CONTAINER_CAPACITY})`
-              : item.typeId === 'pencil_case'
+              : item.typeId === 'mini_container_3'
+                ? `${def.shortName} (${this.inventory.getMiniContainer3Total()}/${MINI_CONTAINER_CAPACITY})`
+                : item.typeId === 'pencil_case'
                 ? `${def.shortName} (🖊️${this.inventory.pencilCasePens}/🧽${this.inventory.pencilCaseErasers})`
                 : item.hasLightAttached
                   ? `${def.shortName} 🔦`
@@ -950,6 +953,17 @@ export class BagModal {
     return null;
   }
 
+  private findMiniContainer3ElementAt(clientX: number, clientY: number): HTMLElement | null {
+    const cases = this.root.querySelectorAll<HTMLElement>('[data-type-id="mini_container_3"]');
+    for (const el of cases) {
+      const r = el.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return el;
+      }
+    }
+    return null;
+  }
+
   private findPlushTargetElementAt(clientX: number, clientY: number): HTMLElement | null {
     const candidates = this.root.querySelectorAll<HTMLElement>('[data-instance-id][data-type-id]');
     for (const el of candidates) {
@@ -985,6 +999,13 @@ export class BagModal {
       const targetCase = this.findBatteryCaseElementAt(clientX, clientY);
       if (targetCase) {
         targetCase.classList.add('battery-case-drop-target');
+        return;
+      }
+    }
+    if (isMiniContainer3Eligible(item.typeId)) {
+      const targetMini3 = this.findMiniContainer3ElementAt(clientX, clientY);
+      if (targetMini3) {
+        targetMini3.classList.add('battery-case-drop-target');
         return;
       }
     }
@@ -1098,6 +1119,9 @@ export class BagModal {
     const droppedMiniContainer = isMiniContainerEligible(item.typeId)
       ? this.findMiniContainerElementAt(e.clientX, e.clientY)
       : null;
+    const droppedMiniContainer3 = isMiniContainer3Eligible(item.typeId)
+      ? this.findMiniContainer3ElementAt(e.clientX, e.clientY)
+      : null;
     const droppedPlush =
       item.typeId === 'plush_light' && !droppedLightCase
         ? this.findPlushTargetElementAt(e.clientX, e.clientY)
@@ -1119,6 +1143,17 @@ export class BagModal {
     if (droppedLightCase) {
       if (!this.inventory.storeSingleLightInstanceInCase(item.instanceId)) {
         alert(`🔦 ライトケースがいっぱいです（最大${LIGHT_CASE_CAPACITY}個まで）！`);
+      } else if (this.selectedId === item.instanceId) {
+        this.selectedId = null;
+      }
+      this.render();
+      return;
+    }
+
+    // 3×x・x×3アイテムを入れ物3へドラッグ＆ドロップするとそのまま収納！
+    if (droppedMiniContainer3) {
+      if (!this.inventory.storeSingleInstanceInMiniContainer3(item.instanceId)) {
+        alert(`📦 入れ物（3×x用）がいっぱいです（合計最大${MINI_CONTAINER_CAPACITY}個まで）！`);
       } else if (this.selectedId === item.instanceId) {
         this.selectedId = null;
       }

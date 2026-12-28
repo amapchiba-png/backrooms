@@ -1483,6 +1483,83 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       }
       break;
     }
+
+    case 'mini_container_3': {
+      // Purple-accented 50-slot organizer box for 3x / x3 items
+      ctx.strokeStyle = '#581c87';
+      ctx.lineWidth = 2.2 * s;
+      const boxGrad = ctx.createLinearGradient(10 * s, 10 * s, 54 * s, 56 * s);
+      boxGrad.addColorStop(0, '#d8b4fe');
+      boxGrad.addColorStop(0.5, '#a855f7');
+      boxGrad.addColorStop(1, '#6b21a8');
+      ctx.fillStyle = boxGrad;
+      ctx.beginPath();
+      ctx.roundRect(10 * s, 10 * s, 44 * s, 46 * s, 6 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Top latch handle
+      ctx.fillStyle = '#f3e8ff';
+      ctx.beginPath();
+      ctx.roundRect(24 * s, 6 * s, 16 * s, 6 * s, 2.5 * s);
+      ctx.fill();
+      ctx.stroke();
+      const slots: Array<[number, number, string]> = [
+        [15, 16, '#fdba74'], // juice_small
+        [34, 16, '#f43f5e'], // energy_bar
+        [15, 36, '#4ade80'], // transceiver
+        [34, 36, '#60a5fa'], // pencil_case
+      ];
+      for (const [sx, sy, dotColor] of slots) {
+        ctx.fillStyle = 'rgba(250, 245, 255, 0.85)';
+        ctx.strokeStyle = '#6b21a8';
+        ctx.lineWidth = 1.5 * s;
+        ctx.beginPath();
+        ctx.roundRect(sx * s, sy * s, 15 * s, 15 * s, 3 * s);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = dotColor;
+        ctx.beginPath();
+        ctx.roundRect((sx + 4) * s, (sy + 3) * s, 7 * s, 9 * s, 2 * s);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'juice_medium': {
+      // Realistic medium-size orange juice bottle with straw & label
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 57 * s, 13 * s, 3 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Bottle cap
+      ctx.fillStyle = '#ea580c';
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 1.8 * s;
+      ctx.beginPath();
+      ctx.roundRect(25 * s, 8 * s, 14 * s, 6 * s, 2 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Medium cylindrical bottle body
+      const medGrad = ctx.createLinearGradient(17 * s, 14 * s, 47 * s, 56 * s);
+      medGrad.addColorStop(0, '#fed7aa');
+      medGrad.addColorStop(0.35, '#fb923c');
+      medGrad.addColorStop(0.8, '#ea580c');
+      medGrad.addColorStop(1, '#9a3412');
+      ctx.fillStyle = medGrad;
+      ctx.beginPath();
+      ctx.roundRect(18 * s, 16 * s, 28 * s, 39 * s, 7 * s);
+      ctx.fill();
+      ctx.stroke();
+      // Label band
+      ctx.fillStyle = '#fff7ed';
+      ctx.fillRect(19 * s, 29 * s, 26 * s, 15 * s);
+      ctx.fillStyle = '#ea580c';
+      ctx.font = `bold ${8 * s}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('M', 32 * s, 36.5 * s);
+      break;
+    }
   }
 
   return canvas;
