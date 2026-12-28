@@ -3,6 +3,7 @@ import {
   ITEM_DEFINITIONS,
   type DifficultyConfig,
   type DifficultyId,
+  type ItemTypeId,
   type LevelId,
 } from '@backrooms/shared';
 import * as THREE from 'three';
@@ -61,7 +62,9 @@ export class GameApp {
   private animationFrameId: number | null = null;
   private elapsed = 0;
   private netSyncAccum = 0;
+  private enemySyncAccum = 0;
   private myServerPlayerId: string | null = null;
+  private isEnemySyncHost = true;
 
   private mode: AppMode = 'menu';
   private activeDifficulty: DifficultyConfig = DIFFICULTIES.easy;
@@ -453,6 +456,7 @@ export class GameApp {
     this.network.onMessage((msg) => {
       if (msg.type === 'welcome') {
         this.myServerPlayerId = msg.playerId;
+        this.updateEnemyHostRole(msg.players);
         this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
         // Send our actual position & level immediately upon joining
         this.network.send({
@@ -466,6 +470,7 @@ export class GameApp {
           levelKey: this.getCurrentLevelKey(),
         });
       } else if (msg.type === 'state_snapshot') {
+        this.updateEnemyHostRole(msg.players);
         this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
       } else if (msg.type === 'player_joined') {
         if (msg.player.id !== this.myServerPlayerId) {
@@ -486,6 +491,28 @@ export class GameApp {
           msg.sampleRate,
           msg.pcm16Base64,
         );
+      } else if (msg.type === 'enemy_sync') {
+        if (this.mode === 'playing' && msg.levelKey === this.getCurrentLevelKey()) {
+          this.enemies.applySyncStates(msg.enemies);
+        }
+      } else if (msg.type === 'pickup_sync') {
+        if (this.mode === 'playing' && msg.levelKey === this.getCurrentLevelKey()) {
+          if (msg.action === 'remove' && msg.pickupId) {
+            this.levels.removePickup(msg.pickupId);
+          } else if (
+            msg.action === 'drop' &&
+            msg.typeId &&
+            typeof msg.x === 'number' &&
+            typeof msg.y === 'number' &&
+            typeof msg.z === 'number'
+          ) {
+            this.levels.dropItemInWorld(
+              msg.typeId as ItemTypeId,
+              new THREE.Vector3(msg.x, msg.y, msg.z),
+              msg.pickupId,
+            );
+          }
+        }
       }
     });
 
@@ -574,7 +601,11 @@ export class GameApp {
       this.remotePlayers.setContext(this.inventory.roomId, this.getCurrentLevelKey());
       this.pushNetworkStateNow();
       const enemyCount =
-        def.isGoal || def.isSafeLevel || levelId === 'level-7' || levelId === 'test-room'
+        def.isGoal ||
+        def.isSafeLevel ||
+        levelId === 'level-7' ||
+        levelId === 'level-2' ||
+        levelId === 'test-room'
           ? 0
           : def.enemyCount;
       this.enemies.spawnForLevel(this.levels, enemyCount, def.enemySpeed, def.enemyStyle);
@@ -607,9 +638,13 @@ export class GameApp {
     this.remotePlayers.setContext(this.inventory.roomId, this.getCurrentLevelKey());
     this.pushNetworkStateNow();
 
-    // Level 1 Stage 1（パスワードのところ）は敵がわかない！
+    // Level 1 Stage 1（パスワード）と Level 2（暗闇を抜けるまで）は初期敵 0！
     const enemyCount =
-      def.isGoal || def.isSafeLevel || levelId === 'level-7' || (levelId === 'level-1' && level1Stage === 1)
+      def.isGoal ||
+      def.isSafeLevel ||
+      levelId === 'level-7' ||
+      levelId === 'level-2' ||
+      (levelId === 'level-1' && level1Stage === 1)
         ? 0
         : levelId === 'level-1'
           ? level1Stage === 4
@@ -704,6 +739,19 @@ export class GameApp {
     if (snap && this.inventory.unlockedMaps[snap.levelId]) {
       this.inventory.unlockLevelMap(snap);
     }
+  }
+
+  private updateEnemyHostRole(players: Array<{ id: string; levelKey?: string }>): void {
+    if (!this.myServerPlayerId) {
+      this.isEnemySyncHost = true;
+      return;
+    }
+    const myKey = this.getCurrentLevelKey();
+    const sameLevelIds = players
+      .filter((p) => (p.levelKey ?? 'menu') === myKey)
+      .map((p) => p.id)
+      .sort();
+    this.isEnemySyncHost = sameLevelIds.length === 0 || sameLevelIds[0] === this.myServerPlayerId;
   }
 
   private getCurrentLevelKey(): string {
@@ -926,16 +974,58 @@ export class GameApp {
   private handleOpenCardboardBox(): void {
     const box = this.levels.getNearestUnopenedCardboardBox(this.player.position, 2.8);
     if (!box) return;
-    const itemId = this.levels.openCardboardBox(box);
+    const res = this.levels.openCardboardBox(box);
+    if (res.isRareWarp) {
+      if (this.levelTransitionLock) return;
+      this.levelTransitionLock = true;
+      this.audio.playLevelClear();
+      const targetStep = Math.min(this.activeDifficulty.route.length - 1, this.currentStepIndex + 5);
+      const nextLevelId = this.activeDifficulty.route[targetStep];
+      this.hud.playLevelTransition(
+        '✨ 幻の黄金段ボールを開けた！！時空が歪み、一気に5ステージ先へワープする…！',
+        nextLevelId.replace('level-', 'Level '),
+        () => {
+          this.currentStepIndex = targetStep;
+          this.loadCurrentRouteLevel(1);
+        },
+      );
+      window.setTimeout(() => {
+        this.levelTransitionLock = false;
+      }, 1900);
+      return;
+    }
+
+    const itemId = res.itemId!;
     const added = this.inventory.addItem(itemId);
     const name = ITEM_DEFINITIONS[itemId].name;
     this.audio.playPickup();
     if (added) {
       this.hud.showToast(`📦 段ボールから「${name}」を手に入れた！`, 2800);
     } else {
-      this.levels.dropItemInWorld(itemId, this.getForwardDropPosition(1.4));
+      const dropPos = this.getForwardDropPosition(1.4);
+      const pid = this.levels.dropItemInWorld(itemId, dropPos);
+      this.broadcastPickupSync('drop', pid, itemId, dropPos);
       this.hud.showToast(`📦 段ボールから「${name}」が出た！（カバン満杯のため足元へ配置）`, 3000);
     }
+  }
+
+  private broadcastPickupSync(
+    action: 'remove' | 'drop',
+    pickupId: string,
+    typeId?: ItemTypeId,
+    pos?: THREE.Vector3,
+  ): void {
+    if (!this.network.isConnected) return;
+    this.network.send({
+      type: 'pickup_sync',
+      levelKey: this.getCurrentLevelKey(),
+      action,
+      pickupId,
+      typeId,
+      x: pos?.x,
+      y: pos?.y,
+      z: pos?.z,
+    });
   }
 
   private getForwardDropPosition(distance = 1.65): THREE.Vector3 {
@@ -957,7 +1047,8 @@ export class GameApp {
       const dropPos = basePos.clone();
       dropPos.x += Math.cos(angle) * spread;
       dropPos.z += Math.sin(angle) * spread;
-      this.levels.dropItemInWorld(r.typeId, dropPos);
+      const pid = this.levels.dropItemInWorld(r.typeId, dropPos);
+      this.broadcastPickupSync('drop', pid, r.typeId, dropPos);
     });
     if (removed.length > 0) {
       this.audio.playUseItem();
@@ -1241,10 +1332,11 @@ export class GameApp {
       if (this.mode === 'playing') {
         const hit = this.enemies.slowNearestEnemy(this.player.position, 11, 15);
         if (hit) {
+          this.inventory.removeItem(item.instanceId);
           this.audio.playDanger();
           this.hud.showToast(
-            `🦁 ライオンが敵を攻撃！15秒間 敵の速度を下げた！（残り${Math.ceil(rem / 60)}分）`,
-            3000,
+            '🦁 ライオンが敵を攻撃して速度を下げた！（ライオンのぬいぐるみは消えました）',
+            3200,
           );
         } else {
           this.hud.showToast('🦁 近くに攻撃できる敵がいません（11m以内で使用）');
@@ -1269,8 +1361,9 @@ export class GameApp {
       if (this.mode === 'playing') {
         const eaten = this.enemies.devourNearestEnemy(this.player.position, 9);
         if (eaten) {
+          this.inventory.removeItem(item.instanceId);
           this.audio.playAxolotlRescue();
-          this.hud.showToast(`🐊 ワニが敵を丸ごと捕食した！！（残り${Math.ceil(rem / 60)}分）`, 3400);
+          this.hud.showToast('🐊 ワニが敵を丸ごと捕食した！！（ワニのぬいぐるみは消えました）', 3400);
         } else {
           this.hud.showToast('🐊 近くに捕食できる敵がいません（9m以内で使用）');
         }
@@ -1466,9 +1559,20 @@ export class GameApp {
     if (!def) return;
 
     const isLevel1Stage4 = def.id === 'level-1' && this.levels.level1Stage === 4;
-    const playerInRefuge =
-      (isLevel1Stage4 && this.levels.isPlayerInSafeRefuge(this.player.position)) ||
-      this.levels.isPlayerProtectedInClosedShelter(this.player.position);
+    // 安全地帯は扉が開いていれば敵が入ってこられる（扉を閉めた避難部屋のみ完全に防げる！）
+    const playerInRefuge = this.levels.isPlayerProtectedInClosedShelter(this.player.position);
+
+    // Level 2: 途中の真っ暗ゾーン（Z=30〜48）を抜けると、背後から敵が出現してずっと前へ迫ってくる！
+    if (
+      def.id === 'level-2' &&
+      !this.levels.level2DarkPassed &&
+      this.player.position.z >= 49
+    ) {
+      this.levels.level2DarkPassed = true;
+      this.enemies.spawnLevel2Pursuer(41, 4.35);
+      this.audio.playDanger();
+      this.hud.showToast('⚠ 真っ暗な通路を抜けた背後から敵が現れた！！前へ走り続けろ！！', 3800);
+    }
 
     // 避難部屋で扉を閉めて一定時間（3.5秒）待つと敵の襲い（追跡）が解除される！
     if (this.levels.isPlayerProtectedInClosedShelter(this.player.position)) {
@@ -1560,11 +1664,27 @@ export class GameApp {
       this.pushNetworkStateNow();
     }
 
+    this.enemySyncAccum += dt;
+    if (
+      this.enemySyncAccum >= 0.18 &&
+      this.network.isConnected &&
+      this.isEnemySyncHost &&
+      this.enemies.enemies.length > 0
+    ) {
+      this.enemySyncAccum = 0;
+      this.network.send({
+        type: 'enemy_sync',
+        levelKey: this.getCurrentLevelKey(),
+        enemies: this.enemies.exportSyncStates(),
+      });
+    }
+
     // Check pickups (items, coins, Level 1 key)
     const pickup = this.levels.checkPickup(this.player.position);
     if (pickup) {
       if (pickup.kind === 'coin') {
         this.levels.removePickup(pickup.id);
+        this.broadcastPickupSync('remove', pickup.id);
         this.inventory.addCraneCredits(1);
         this.audio.playPickup();
         this.hud.showToast(
@@ -1573,6 +1693,7 @@ export class GameApp {
         );
       } else if (pickup.kind === 'key') {
         this.levels.removePickup(pickup.id);
+        this.broadcastPickupSync('remove', pickup.id);
         this.levels.level1KeysHeld += 1;
         this.audio.playPickup();
         const total = this.levels.level1KeysHeld + this.levels.level1KeyholesInserted;
@@ -1582,6 +1703,7 @@ export class GameApp {
         );
       } else if (pickup.kind === 'map') {
         this.levels.removePickup(pickup.id);
+        this.broadcastPickupSync('remove', pickup.id);
         const snap = this.levels.exportCurrentMapSnapshot();
         if (snap) {
           this.inventory.unlockLevelMap(snap);
@@ -1595,6 +1717,7 @@ export class GameApp {
         const added = this.inventory.addItem(pickup.typeId);
         if (added) {
           this.levels.removePickup(pickup.id);
+          this.broadcastPickupSync('remove', pickup.id);
           this.audio.playPickup();
           this.hud.showToast(`✨ 「${ITEM_DEFINITIONS[pickup.typeId].name}」を拾った！`, 2200);
         } else {

@@ -4,6 +4,7 @@ import { getItemIconDataUrl } from '../inventory/ItemArt';
 
 const SHOP_ITEM_IDS: ItemTypeId[] = [
   'almond_water',
+  'juice_small',
   'juice',
   'energy_bar',
   'battery',

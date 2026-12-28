@@ -14,6 +14,15 @@ export interface PlayerState {
   levelKey?: string;
 }
 
+export interface SyncedEnemyState {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  state: 'wander' | 'chase';
+}
+
 export type ClientMessage =
   | { type: 'join'; roomId: string; playerName: string }
   | { type: 'state'; position: Vec3; rotationY: number; levelKey?: string }
@@ -26,6 +35,21 @@ export type ClientMessage =
       sender: string;
       sampleRate: number;
       pcm16Base64: string;
+    }
+  | {
+      type: 'enemy_sync';
+      levelKey: string;
+      enemies: SyncedEnemyState[];
+    }
+  | {
+      type: 'pickup_sync';
+      levelKey: string;
+      action: 'remove' | 'drop';
+      pickupId?: string;
+      typeId?: string;
+      x?: number;
+      y?: number;
+      z?: number;
     };
 
 export type ServerMessage =
@@ -48,5 +72,20 @@ export type ServerMessage =
       sender: string;
       sampleRate: number;
       pcm16Base64: string;
+    }
+  | {
+      type: 'enemy_sync';
+      levelKey: string;
+      enemies: SyncedEnemyState[];
+    }
+  | {
+      type: 'pickup_sync';
+      levelKey: string;
+      action: 'remove' | 'drop';
+      pickupId?: string;
+      typeId?: string;
+      x?: number;
+      y?: number;
+      z?: number;
     }
   | { type: 'error'; message: string };

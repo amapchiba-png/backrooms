@@ -3,6 +3,7 @@ export type ItemTypeId =
   | 'battery'
   | 'battery_case'
   | 'juice'
+  | 'juice_small'
   | 'energy_bar'
   | 'small_bag'
   | 'axolotl_plush'
@@ -122,20 +123,39 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
   },
   juice: {
     id: 'juice',
-    name: 'ジュース',
-    shortName: 'ジュース',
-    width: 7,
-    height: 15,
+    name: 'ジュース（大）',
+    shortName: 'ジュース大',
+    width: 5,
+    height: 10,
     category: 'consumable',
-    description: 'プレイヤーの移動速度を大幅に増やし、効果中はスタミナが無限になる！（サイズ 7×15）',
+    description: '大容量ジュース（サイズ 5×10）。小の5倍の50秒間、移動速度を大幅に増やしスタミナが無限になる！',
     cranePrize: true,
-    craneWeight: 16,
+    craneWeight: 12,
     accentColor: '#fb923c',
     bgColor: '#472512',
-    shopPrice: 2,
+    shopPrice: 4,
     effects: {
-      speedBoost: 0.42,
-      speedDuration: 25,
+      speedBoost: 0.45,
+      speedDuration: 50,
+      isJuice: true,
+    },
+  },
+  juice_small: {
+    id: 'juice_small',
+    name: 'ジュース（小）',
+    shortName: 'ジュース小',
+    width: 1,
+    height: 2,
+    category: 'consumable',
+    description: '携帯サイズのミニジュース（サイズ 1×2）。10秒間、移動速度を増やしスタミナが無限になる！',
+    cranePrize: true,
+    craneWeight: 20,
+    accentColor: '#fdba74',
+    bgColor: '#4a2a14',
+    shopPrice: 1,
+    effects: {
+      speedBoost: 0.35,
+      speedDuration: 10,
       isJuice: true,
     },
   },

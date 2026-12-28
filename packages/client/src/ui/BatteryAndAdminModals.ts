@@ -274,7 +274,8 @@ export class BatteryCaseModal {
 
 const ADMIN_ROLE_STORAGE_KEY = 'backrooms_admin_role_v1';
 const ADMIN_ACTIVATION_CODE = 'BACKROOMS-ADMIN-3999';
-const ADMIN_WARP_PASSWORD = '3999';
+// WEBを開く（ページ読み込み）たびに毎回ランダムに変わる管理者ワープパスワード！
+const SESSION_WARP_PASSWORD = String(Math.floor(100000 + Math.random() * 900000));
 
 export class AdminWarpModal {
   readonly root: HTMLDivElement;
@@ -351,7 +352,7 @@ export class AdminWarpModal {
           isAdmin
             ? `
           <div class="shop-balance-bar" style="margin-bottom:12px;border-color:#facc15;">
-            <span>👑 <strong>管理者権限：有効（永久継続中）</strong><br/><small>🔑 管理者ワープパスワード: <strong>${ADMIN_WARP_PASSWORD}</strong></small></span>
+            <span>👑 <strong>管理者権限：有効（永久継続中）</strong><br/><small>🔑 今回のワープパスワード（WEBを開くたび変更）: <strong>${SESSION_WARP_PASSWORD}</strong></small></span>
             <button type="button" class="btn btn-danger btn-small" data-quit-admin>🛑 管理者をやめる</button>
           </div>
         `
@@ -399,7 +400,7 @@ export class AdminWarpModal {
       const err = this.bodyEl.querySelector('[data-admin-err]') as HTMLDivElement;
       const submit = () => {
         const val = input.value.trim();
-        if (val === ADMIN_WARP_PASSWORD || val === 'admin3999') {
+        if (val === SESSION_WARP_PASSWORD) {
           this.unlocked = true;
           this.render();
         } else {

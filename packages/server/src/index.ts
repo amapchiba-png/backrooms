@@ -110,6 +110,39 @@ wss.on('connection', (socket) => {
         );
         break;
       }
+
+      case 'enemy_sync': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'enemy_sync',
+            levelKey: message.levelKey,
+            enemies: message.enemies,
+          },
+          playerId,
+        );
+        break;
+      }
+
+      case 'pickup_sync': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'pickup_sync',
+            levelKey: message.levelKey,
+            action: message.action,
+            pickupId: message.pickupId,
+            typeId: message.typeId,
+            x: message.x,
+            y: message.y,
+            z: message.z,
+          },
+          playerId,
+        );
+        break;
+      }
     }
   });
 

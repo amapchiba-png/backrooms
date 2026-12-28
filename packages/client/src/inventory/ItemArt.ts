@@ -252,6 +252,45 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       break;
     }
 
+    case 'juice_small': {
+      // Compact realistic mini juice pack (1x2) with bendy straw & orange label
+      ctx.save();
+      ctx.translate(4 * s, 9 * s);
+      ctx.scale(0.84, 0.8);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.2 * s;
+      ctx.beginPath();
+      ctx.moveTo(37 * s, 18 * s);
+      ctx.lineTo(41 * s, 8 * s);
+      ctx.lineTo(48 * s, 10 * s);
+      ctx.stroke();
+
+      const gradS = ctx.createLinearGradient(18 * s, 18 * s, 44 * s, 54 * s);
+      gradS.addColorStop(0, '#fed7aa');
+      gradS.addColorStop(0.4, '#fb923c');
+      gradS.addColorStop(1, '#ea580c');
+      ctx.fillStyle = gradS;
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.roundRect(18 * s, 18 * s, 26 * s, 36 * s, 4 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fff7ed';
+      ctx.fillRect(19.5 * s, 28 * s, 23 * s, 15 * s);
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(31 * s, 35.5 * s, 5.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath();
+      ctx.ellipse(34.5 * s, 29.5 * s, 3.2 * s, 1.8 * s, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      break;
+    }
+
     case 'juice': {
       // Realistic 3D-shaded orange juice carton with bendy straw, glossy fruit & foil crease
       ctx.save();

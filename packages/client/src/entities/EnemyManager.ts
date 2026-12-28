@@ -1,4 +1,4 @@
-import type { EnemyArchetype } from '@backrooms/shared';
+import type { EnemyArchetype, SyncedEnemyState } from '@backrooms/shared';
 import * as THREE from 'three';
 import { CELL_SIZE, type LevelManager } from '../world/LevelManager';
 
@@ -131,7 +131,12 @@ export class EnemyManager {
           new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z),
         );
 
-      if (canSee) {
+      if (levels.isLevel2Corridor) {
+        // Level 2 の追跡者は暗い場所を抜けた後、ずっと後ろから前（+Z）へ進み続ける！
+        enemy.state = 'chase';
+        enemy.targetWorld.set(playerPos.x, 0, Math.max(enemy.position.z + 6, playerPos.z));
+        enemy.eyeMaterial.color.setHex(0xff2a2a);
+      } else if (canSee) {
         enemy.state = 'chase';
         enemy.targetWorld.set(playerPos.x, enemy.position.y, playerPos.z);
         enemy.eyeMaterial.color.setHex(0xff2a2a);
@@ -215,6 +220,57 @@ export class EnemyManager {
     }
 
     return { caughtBy, nearestDist, isChasing };
+  }
+
+  /**
+   * Level 2：真っ暗ゾーン（Z=30〜48）を抜けた後、後ろからずっと前に迫ってくる敵を出現させる！
+   */
+  spawnLevel2Pursuer(spawnZ: number, speed = 4.4): void {
+    const { group, eyeMaterial, wings } = this.buildEnemyMesh('smiler');
+    const pos = new THREE.Vector3(0, 0, spawnZ);
+    group.position.copy(pos);
+    this.root.add(group);
+    eyeMaterial.color.setHex(0xff2a2a);
+
+    this.enemies.push({
+      id: `l2_pursuer_${this.enemies.length}`,
+      archetype: 'smiler',
+      mesh: group,
+      position: pos,
+      targetWorld: new THREE.Vector3(0, 0, 89),
+      lastGrid: { gx: 0, gz: Math.round(spawnZ / CELL_SIZE) },
+      speed,
+      state: 'chase',
+      phase: 0,
+      slowTimer: 0,
+      eyeMaterial,
+      wings,
+    });
+  }
+
+  exportSyncStates(): SyncedEnemyState[] {
+    return this.enemies.map((e) => ({
+      id: e.id,
+      x: e.position.x,
+      y: e.position.y,
+      z: e.position.z,
+      rotY: e.mesh.rotation.y,
+      state: e.state,
+    }));
+  }
+
+  applySyncStates(states: SyncedEnemyState[]): void {
+    for (const s of states) {
+      const target = this.enemies.find((e) => e.id === s.id);
+      if (!target) continue;
+      target.position.lerp(new THREE.Vector3(s.x, s.y, s.z), 0.55);
+      target.targetWorld.set(s.x, s.y, s.z);
+      target.mesh.rotation.y = s.rotY;
+      target.state = s.state;
+      target.eyeMaterial.color.setHex(
+        s.state === 'chase' ? 0xff2a2a : target.archetype === 'smiler' ? 0xffffff : 0xffe066,
+      );
+    }
   }
 
   repelEnemy(enemy: WanderingEnemy, levels: LevelManager): void {

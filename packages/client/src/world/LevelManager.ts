@@ -51,6 +51,7 @@ export interface CardboardLootBox {
   position: THREE.Vector3;
   mesh: THREE.Group;
   opened: boolean;
+  isRareWarpBox?: boolean;
 }
 
 interface SolidWallBox {
@@ -132,6 +133,7 @@ export class LevelManager {
   arrivedBird: ArrivedBirdMail | null = null;
   level7: Level7State | null = null;
   isLevel2Corridor = false;
+  level2DarkPassed = false;
   isLevel1MultiStoryParking = false;
   isLevel1Stage2Parking = false;
   private multiStoryFloorCount: 2 | 3 = 2;
@@ -241,21 +243,26 @@ export class LevelManager {
     return null;
   }
 
-  openCardboardBox(box: CardboardLootBox): ItemTypeId {
+  openCardboardBox(box: CardboardLootBox): { itemId?: ItemTypeId; isRareWarp: boolean } {
     box.opened = true;
     box.mesh.scale.set(1, 0.55, 1);
+    if (box.isRareWarpBox) {
+      return { isRareWarp: true };
+    }
     const pool: ItemTypeId[] = [
       'almond_water',
       'battery',
       'battery',
       'energy_bar',
+      'juice_small',
+      'juice_small',
       'juice',
       'eraser',
       'cloth',
       'needle',
       'small_bag',
     ];
-    return pool[Math.floor(Math.random() * pool.length)];
+    return { itemId: pool[Math.floor(Math.random() * pool.length)], isRareWarp: false };
   }
 
   private addLocalWallBox(
@@ -332,14 +339,9 @@ export class LevelManager {
   }
 
   /**
-   * 敵が侵入できない安全地帯（安全部屋・扉が閉じた避難部屋）の判定
+   * 敵が侵入できないエリア判定：扉が閉じた避難部屋のみブロック（開いている安全地帯は扉から敵が入ってこられる！）
    */
   isPositionBlockedForEnemy(x: number, z: number, margin = 3.75): boolean {
-    for (const spot of this.safeRefugePositions) {
-      const dx = x - spot.x;
-      const dz = z - spot.z;
-      if (dx * dx + dz * dz <= margin * margin) return true;
-    }
     for (const s of this.shelterRooms) {
       if (!s.closed) continue;
       const dx = x - s.center.x;
@@ -350,11 +352,11 @@ export class LevelManager {
   }
 
   /**
-   * 敵が安全地帯・閉じた避難部屋に入ろうとしたら外へ押し戻す
+   * 扉が閉じた避難部屋に敵が入ろうとした時だけ押し戻す（開いている扉からはそのまま進入可能）
    */
   pushEnemyOutOfSafeZones(pos: THREE.Vector3, margin = 3.85): boolean {
     let pushed = false;
-    const zones: THREE.Vector3[] = [...this.safeRefugePositions];
+    const zones: THREE.Vector3[] = [];
     for (const s of this.shelterRooms) {
       if (s.closed) zones.push(s.center);
     }
@@ -1700,6 +1702,8 @@ export class LevelManager {
       safeLight,
     );
     this.root.add(group);
+    // 安全地帯の壁にもペンで文字・画像を書けるようにする！
+    this.wallMeshes.push(backWall, leftWall, rightWall, sillL, sillR);
 
     if (options.includeSupplies) {
       const supplyItems: ItemTypeId[] = ['almond_water', 'battery', 'energy_bar'];
@@ -1895,6 +1899,8 @@ export class LevelManager {
       light,
     );
     this.root.add(group);
+    // 「ト」の字安全地帯の壁にもペンで書けるようにする！
+    this.wallMeshes.push(backL, backR, branchBack, branchL, branchR, endL, endR, frontMid);
 
     // 2つの扉からのみ出入りできるよう、全壁面に当たり判定を登録！
     this.addLocalWallBox(originX, originY, originZ, rotY, -3.0, -1.6, 2.8, 0.26);
@@ -1937,6 +1943,40 @@ export class LevelManager {
       });
     });
 
+    // めったに出ないレアな黄金段ボール（低確率15%で追加出現：使うと5ステージ先へワープ！）
+    if (Math.random() < 0.15) {
+      const rareMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xd97706,
+        emissiveIntensity: 0.72,
+        metalness: 0.55,
+        roughness: 0.28,
+      });
+      this.disposables.push(rareMat);
+      const rareGroup = new THREE.Group();
+      const rBody = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.74, 0.88), rareMat);
+      rBody.position.y = 0.37;
+      const rTape = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.2), tapeMat);
+      rTape.position.y = 0.75;
+      const rLight = new THREE.PointLight(0xfacc15, 2.2, 6);
+      rLight.position.y = 1.1;
+      rareGroup.add(rBody, rTape, rLight);
+
+      const wx = originX + 0 * c + -2.2 * s;
+      const wz = originZ - 0 * s + -2.2 * c;
+      rareGroup.position.set(wx, originY, wz);
+      rareGroup.rotation.y = rotY;
+      this.root.add(rareGroup);
+
+      this.cardboardBoxes.push({
+        id: `${idPrefix}_rare_warp`,
+        position: new THREE.Vector3(wx, originY + 1.0, wz),
+        mesh: rareGroup,
+        opened: false,
+        isRareWarpBox: true,
+      });
+    }
+
     return new THREE.Vector3(originX, originY + 1.6, originZ);
   }
 
@@ -1954,7 +1994,7 @@ export class LevelManager {
   /**
    * プレイヤーから地面へアイテムを落とす（2Dスプライトとして3D空間に出現）
    */
-  dropItemInWorld(typeId: ItemTypeId, dropPos: THREE.Vector3): void {
+  dropItemInWorld(typeId: ItemTypeId, dropPos: THREE.Vector3, explicitId?: string): string {
     const pos = dropPos.clone();
     this.resolveCollision(pos, 0.45);
     const tex = getItemSpriteTexture(typeId);
@@ -1962,20 +2002,23 @@ export class LevelManager {
     const sprite = new THREE.Sprite(mat);
     const { sx, sy } = this.getRealisticWorldScale(typeId);
     sprite.scale.set(sx, sy, 1);
-    const baseY = 0.55 + sy * 0.25;
+    const baseY = Math.max(0.55 + sy * 0.25, pos.y - 0.85);
     sprite.position.set(pos.x, baseY, pos.z);
     this.root.add(sprite);
 
+    const id =
+      explicitId ?? `dropped_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     this.pickups.push({
-      id: `dropped_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      id,
       kind: 'item',
       typeId,
       position: new THREE.Vector3(pos.x, baseY, pos.z),
       sprite,
       baseY,
       phase: Math.random() * 6,
-      cooldown: 1.6,
+      cooldown: explicitId ? 0.2 : 1.6,
     });
+    return id;
   }
 
   /**
@@ -2455,8 +2498,8 @@ export class LevelManager {
     def: LevelDefinition,
   ): void {
     const pool: ItemTypeId[] = def.isSafeLevel
-      ? ['almond_water', 'almond_water', 'juice', 'energy_bar', 'battery', 'eraser', 'pen', 'small_bag']
-      : ['almond_water', 'battery', 'juice', 'energy_bar', 'eraser', 'battery', 'small_bag'];
+      ? ['almond_water', 'almond_water', 'juice_small', 'juice', 'energy_bar', 'battery', 'eraser', 'pen', 'small_bag']
+      : ['almond_water', 'battery', 'juice_small', 'juice', 'energy_bar', 'eraser', 'battery', 'small_bag'];
 
     const filtered = openCells.filter(
       (c) => !(c.gx === 1 && c.gz === 1) && !(c.gx === exitCell.gx && c.gz === exitCell.gz),
@@ -3372,12 +3415,21 @@ export class LevelManager {
       this.root.add(pipe);
     }
 
+    // Level 2 途中の真っ暗ゾーン（Z=30〜48）は照明を完全消灯！抜けると後ろから敵が迫ってくる
     for (let z = 6; z < length - 4; z += 12) {
+      if (z >= 28 && z <= 48) continue;
       const isRed = z % 24 === 18;
       const pt = new THREE.PointLight(isRed ? 0xff4d4d : 0xffcc99, isRed ? 2.0 : 1.4, 15, 1.6);
       pt.position.set(0, height - 0.4, z);
       this.root.add(pt);
     }
+
+    // 真っ暗ゾーンの暗幕フレーム（Z=30〜48）
+    const darkZoneMat = new THREE.MeshBasicMaterial({ color: 0x010103, side: THREE.BackSide });
+    const darkZoneBox = new THREE.Mesh(new THREE.BoxGeometry(width - 0.15, height - 0.1, 18), darkZoneMat);
+    darkZoneBox.position.set(0, height / 2, 39);
+    this.root.add(darkZoneBox);
+    this.disposables.push(darkZoneMat);
 
     this.spawnPos.set(0, 1.6, 1.5);
     this.exitPos.set(0, 1.5, 88.5);
@@ -3849,6 +3901,7 @@ export class LevelManager {
     this.clearArrivedBird();
     this.level7 = null;
     this.isLevel2Corridor = false;
+    this.level2DarkPassed = false;
     this.isLevel1MultiStoryParking = false;
     this.isLevel1Stage2Parking = false;
     this.multiStoryFloorCount = 2;
