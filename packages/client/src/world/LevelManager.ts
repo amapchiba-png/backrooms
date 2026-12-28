@@ -2338,6 +2338,22 @@ export class LevelManager {
     p.sprite.material.dispose();
   }
 
+  /**
+   * ぬいぐるみのテクスチャ設定（普通／リアル／旧）切替時に、3D空間の全ぬいぐるみスプライトを即時更新する
+   */
+  refreshPlushSprites(): void {
+    for (const p of this.pickups) {
+      if (p.kind === 'item' && p.typeId && ITEM_DEFINITIONS[p.typeId]?.category === 'plush') {
+        p.sprite.material.map = getItemSpriteTexture(p.typeId);
+        p.sprite.material.needsUpdate = true;
+      }
+    }
+    if (this.arrivedBird) {
+      this.arrivedBird.sprite.material.map = getItemSpriteTexture('bird_plush');
+      this.arrivedBird.sprite.material.needsUpdate = true;
+    }
+  }
+
   isNearExit(playerPos: THREE.Vector3, radius = 1.95): boolean {
     const r = this.noclipWallCell ? Math.min(radius, 1.45) : radius;
     const dx = playerPos.x - this.exitPos.x;

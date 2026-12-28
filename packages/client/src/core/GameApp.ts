@@ -48,6 +48,41 @@ import { Time } from './Time';
 
 type AppMode = 'menu' | 'playing' | 'ended';
 
+const RESUME_AFTER_UPDATE_KEY = 'backrooms_resume_after_update_v1';
+
+/**
+ * 各レベルのマップ構造バージョン（特定のレベルのマップを更新した時にそのレベルだけ番号を上げると、
+ * そのレベルにいるプレイヤーのみ入ってきたときの状態に戻る！）
+ */
+const LEVEL_MAP_VERSIONS: Record<string, number> = {
+  'level-0': 2,
+  'level-1:1': 2,
+  'level-1:2': 3,
+  'level-1:3': 2,
+  'level-1:4': 3,
+  'level-2': 2,
+  'level-7': 2,
+  'level-11': 2,
+};
+
+function getLevelMapVersion(levelId: string, level1Stage: number): number {
+  const key = levelId === 'level-1' ? `level-1:${level1Stage}` : levelId;
+  return LEVEL_MAP_VERSIONS[key] ?? 1;
+}
+
+interface ResumeAfterUpdateState {
+  difficultyId: DifficultyId;
+  stepIndex: number;
+  levelId: LevelId;
+  level1Stage: 1 | 2 | 3 | 4;
+  isTestRoomMode: boolean;
+  playerPos: { x: number; y: number; z: number };
+  playerYaw: number;
+  sanity: number;
+  stamina: number;
+  mapVersion: number;
+}
+
 export class GameApp {
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
@@ -127,6 +162,8 @@ export class GameApp {
     this.remotePlayers = new RemotePlayerManager(this.scene);
     this.inventory = new InventoryManager();
     this.settings = new SettingsManager();
+    // 起動直後から保存済みのぬいぐるみテクスチャ（普通／リアル／旧）を全UI・全ぬいぐるみに適用する
+    setPlushTextureMode(this.settings.current.plushTextureMode);
     this.playlist = new MusicPlaylist();
     this.player = new PlayerController(this.camera, this.scene, this.renderer.domElement);
     this.audio = new AmbientAudio();
@@ -162,6 +199,7 @@ export class GameApp {
       onOpenShop: () => this.openShop(),
       onOpenCrane: () => this.openCrane(),
       onOpenMaps: () => this.openMaps(),
+      onCheckUpdate: () => void this.handleInGameUpdateCheck(),
       onOpenSettings: () => this.openSettings(),
       onExitToMenu: () => this.exitToMenuMidRun(),
       onToggleFlashlight: () => this.handleToggleFlashlight(),
@@ -477,6 +515,7 @@ export class GameApp {
 
     this.levels.load('level-0', 1);
     this.remotePlayers.setContext(this.inventory.roomId, 'menu');
+    this.tryResumeAfterInGameUpdate();
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
@@ -791,6 +830,7 @@ export class GameApp {
     this.enemies.clear();
     this.levels.load('level-0', 1);
     this.remotePlayers.setContext(this.inventory.roomId, 'menu');
+    this.tryResumeAfterInGameUpdate();
     this.pushNetworkStateNow();
     this.mainMenu.show();
   }
@@ -902,9 +942,118 @@ export class GameApp {
     this.enemies.setAppearanceMode(s.enemyAppearance);
     setPlushTextureMode(s.plushTextureMode);
     this.hud.renderQuickHandBar();
+    this.levels.refreshPlushSprites();
     if (this.bagModal.opened) this.bagModal.render();
     this.playlist.setAudioMix(s.masterVolume, s.headphoneRatio);
     this.audio.setVolume(s.masterVolume * s.sfxVolume * this.playlist.getGameAudioFactor());
+  }
+
+  /**
+   * プレイ画面からの更新チェック＆リロード：
+   * ・更新時は現在の進行状況とマップバージョンを保存して再読み込みする
+   * ・再読み込み後、今いるレベルのマップ自体が更新されていた場合のみ「入ってきたときの状態」に戻す
+   * ・それ以外の更新ではそのままの座標・ステータスで再開する
+   */
+  private async handleInGameUpdateCheck(): Promise<void> {
+    this.hud.showToast('🔄 更新を確認しています...', 1800);
+    const saveResumeState = () => {
+      try {
+        const lvlId = this.levels.levelId ?? 'level-0';
+        const state: ResumeAfterUpdateState = {
+          difficultyId: this.activeDifficulty.id,
+          stepIndex: this.currentStepIndex,
+          levelId: lvlId,
+          level1Stage: this.levels.level1Stage,
+          isTestRoomMode: this.isTestRoomMode,
+          playerPos: {
+            x: this.player.position.x,
+            y: this.player.position.y,
+            z: this.player.position.z,
+          },
+          playerYaw: this.player.yaw,
+          sanity: this.player.sanity,
+          stamina: this.player.stamina,
+          mapVersion: getLevelMapVersion(lvlId, this.levels.level1Stage),
+        };
+        sessionStorage.setItem(RESUME_AFTER_UPDATE_KEY, JSON.stringify(state));
+        this.inventory.save();
+      } catch {
+        // Ignore storage error
+      }
+    };
+
+    try {
+      const currentScript =
+        document.querySelector<HTMLScriptElement>('script[type="module"][src]')?.getAttribute('src') ??
+        '';
+      const res = await fetch(`./index.html?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error('fetch failed');
+      const html = await res.text();
+      const match = html.match(/src="([^"]+\.js)"/);
+      const latestScript = match?.[1] ?? '';
+
+      if (currentScript && latestScript && currentScript !== latestScript) {
+        this.hud.showToast('✨ 新しい更新を検出！最新版をロードします...', 1600);
+        saveResumeState();
+        window.setTimeout(() => window.location.reload(), 300);
+      } else {
+        this.hud.showToast('✅ 現在最新版です！', 2200);
+      }
+    } catch {
+      saveResumeState();
+      window.location.reload();
+    }
+  }
+
+  private tryResumeAfterInGameUpdate(): void {
+    let raw: string | null = null;
+    try {
+      raw = sessionStorage.getItem(RESUME_AFTER_UPDATE_KEY);
+      if (raw) sessionStorage.removeItem(RESUME_AFTER_UPDATE_KEY);
+    } catch {
+      return;
+    }
+    if (!raw) return;
+
+    try {
+      const saved = JSON.parse(raw) as ResumeAfterUpdateState;
+      this.activeDifficulty = DIFFICULTIES[saved.difficultyId] ?? DIFFICULTIES.easy;
+      this.currentStepIndex = Math.max(
+        0,
+        Math.min(this.activeDifficulty.route.length - 1, saved.stepIndex ?? 0),
+      );
+      this.isTestRoomMode = Boolean(saved.isTestRoomMode);
+      this.mode = 'playing';
+      this.mainMenu.hide();
+      this.hud.show();
+
+      if (this.isTestRoomMode) {
+        this.startTestRoom();
+        return;
+      }
+
+      const stage = saved.level1Stage ?? 1;
+      this.loadCurrentRouteLevel(stage);
+
+      const currentMapVersion = getLevelMapVersion(saved.levelId, stage);
+      if (currentMapVersion !== saved.mapVersion) {
+        // このレベルのマップが更新されたため、入ってきたときの状態（スポーン地点・初期状態）に戻す！
+        this.hud.showToast(
+          '🔄 更新完了！このレベルのマップが更新されたため、入ってきたときの状態に戻しました。',
+          4200,
+        );
+      } else {
+        // マップ未変更の更新なので、そのままの座標・向き・ステータスで再開！
+        this.player.position.set(saved.playerPos.x, saved.playerPos.y, saved.playerPos.z);
+        this.player.yaw = saved.playerYaw;
+        this.player.sanity = saved.sanity;
+        this.player.stamina = saved.stamina;
+        this.hud.showToast('🔄 最新版へ更新完了！そのままの場所で再開します。', 3200);
+      }
+      this.player.setActive(true);
+    } catch {
+      // Fallback to menu
+    }
   }
 
   private openSettings(): void {
