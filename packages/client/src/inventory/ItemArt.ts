@@ -1579,10 +1579,10 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
 export function getItemIconDataUrl(itemType: ItemTypeId): string {
   if (HIGH_RES_PLUSH_IMAGES.has(itemType)) {
     if (currentPlushTextureMode === 'normal') {
-      return `./plushies/${itemType}.png?v=3`;
+      return `./plushies/${itemType}.png?v=4`;
     }
     if (currentPlushTextureMode === 'realistic') {
-      return `./plushies/realistic/${itemType}.png?v=3`;
+      return `./plushies/realistic/${itemType}.png?v=4`;
     }
   }
   const cacheKey = `${itemType}_${currentPlushTextureMode}`;
@@ -1602,8 +1602,8 @@ export function getItemSpriteTexture(itemType: ItemTypeId): THREE.Texture {
     if (HIGH_RES_PLUSH_IMAGES.has(itemType) && currentPlushTextureMode !== 'legacy') {
       const path =
         currentPlushTextureMode === 'realistic'
-          ? `./plushies/realistic/${itemType}.png?v=3`
-          : `./plushies/${itemType}.png?v=3`;
+          ? `./plushies/realistic/${itemType}.png?v=4`
+          : `./plushies/${itemType}.png?v=4`;
       cached = imageLoader.load(path);
       cached.colorSpace = THREE.SRGBColorSpace;
     } else {

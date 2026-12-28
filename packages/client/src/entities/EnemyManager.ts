@@ -10,9 +10,13 @@ export interface WanderingEnemy {
   targetWorld: THREE.Vector3;
   lastGrid: { gx: number; gz: number };
   speed: number;
-  state: 'wander' | 'chase';
+  state: 'wander' | 'chase' | 'flee';
   phase: number;
   slowTimer: number;
+  /** ハウンド専用：光を当てた回数（3回で怯えて逃げる！） */
+  lightHitCount: number;
+  lightHitCooldown: number;
+  fleeTimer: number;
   eyeMaterial: THREE.MeshBasicMaterial;
   wings?: [THREE.Mesh, THREE.Mesh];
 }
@@ -107,6 +111,9 @@ export class EnemyManager {
         state: 'wander',
         phase: idx * 1.7,
         slowTimer: 0,
+        lightHitCount: 0,
+        lightHitCooldown: 0,
+        fleeTimer: 0,
         eyeMaterial,
         wings,
       };
@@ -120,11 +127,26 @@ export class EnemyManager {
     elapsed: number,
     playerPos: THREE.Vector3,
     levels: LevelManager,
-    opts?: { blackoutOnlySmiler?: boolean; blackoutActive?: boolean; playerInSafeRefuge?: boolean },
-  ): { caughtBy: WanderingEnemy | null; nearestDist: number; isChasing: boolean } {
+    opts?: {
+      blackoutOnlySmiler?: boolean;
+      blackoutActive?: boolean;
+      playerInSafeRefuge?: boolean;
+      flashlightOn?: boolean;
+      playerYaw?: number;
+    },
+  ): {
+    caughtBy: WanderingEnemy | null;
+    nearestDist: number;
+    isChasing: boolean;
+    houndLightEvent?: { hits: number; fled: boolean };
+  } {
     let caughtBy: WanderingEnemy | null = null;
     let nearestDist = Infinity;
     let isChasing = false;
+    let houndLightEvent: { hits: number; fled: boolean } | undefined;
+
+    const lookX = opts?.playerYaw !== undefined ? -Math.sin(opts.playerYaw) : 0;
+    const lookZ = opts?.playerYaw !== undefined ? -Math.cos(opts.playerYaw) : -1;
 
     for (const enemy of this.enemies) {
       // Level 1 停電駐車場のスマイラー：停電していない時は見えなくなり攻撃もできない！
@@ -143,7 +165,63 @@ export class EnemyManager {
       const dist = Math.hypot(dx, dz);
       if (dy < 2.2 && dist < nearestDist) nearestDist = dist;
 
+      // ハウンドの習性：苦手な光（懐中電灯）を3回当てると怯えて逃げていく！
+      if (enemy.archetype === 'hound') {
+        if (enemy.lightHitCooldown > 0) {
+          enemy.lightHitCooldown = Math.max(0, enemy.lightHitCooldown - dt);
+        }
+        if (enemy.fleeTimer > 0) {
+          enemy.fleeTimer = Math.max(0, enemy.fleeTimer - dt);
+          enemy.state = 'flee';
+          enemy.eyeMaterial.color.setHex(0x7dd3fc);
+          // プレイヤーから反対方向へ全力で逃げる
+          const awayX = enemy.position.x - playerPos.x;
+          const awayZ = enemy.position.z - playerPos.z;
+          const awayLen = Math.hypot(awayX, awayZ) || 1;
+          enemy.targetWorld.set(
+            enemy.position.x + (awayX / awayLen) * 8,
+            enemy.position.y,
+            enemy.position.z + (awayZ / awayLen) * 8,
+          );
+          if (enemy.fleeTimer <= 0) {
+            enemy.state = 'wander';
+            enemy.eyeMaterial.color.setHex(0xffe066);
+            this.pickNextWanderTarget(enemy, levels);
+          }
+        } else if (
+          opts?.flashlightOn &&
+          enemy.lightHitCooldown <= 0 &&
+          dist < 12.0 &&
+          dy < 2.2 &&
+          levels.hasLineOfSight(
+            new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z),
+            new THREE.Vector3(enemy.position.x, enemy.position.y + 1.2, enemy.position.z),
+          )
+        ) {
+          // 懐中電灯がハウンドの方を向いているか（前方コーン内）判定
+          const toEnemyX = (enemy.position.x - playerPos.x) / (dist || 1);
+          const toEnemyZ = (enemy.position.z - playerPos.z) / (dist || 1);
+          const dot = lookX * toEnemyX + lookZ * toEnemyZ;
+          if (dot > 0.72) {
+            enemy.lightHitCount += 1;
+            enemy.lightHitCooldown = 0.85;
+            if (enemy.lightHitCount >= 3) {
+              enemy.lightHitCount = 0;
+              enemy.fleeTimer = 14;
+              enemy.state = 'flee';
+              enemy.eyeMaterial.color.setHex(0x7dd3fc);
+              houndLightEvent = { hits: 3, fled: true };
+            } else {
+              // 光を浴びて少し怯む（一時減速）
+              enemy.slowTimer = Math.max(enemy.slowTimer, 1.2);
+              houndLightEvent = { hits: enemy.lightHitCount, fled: false };
+            }
+          }
+        }
+      }
+
       const canSee =
+        enemy.state !== 'flee' &&
         !opts?.playerInSafeRefuge &&
         dy < 2.2 &&
         dist < 12.5 &&
@@ -152,7 +230,9 @@ export class EnemyManager {
           new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z),
         );
 
-      if (levels.isLevel2Corridor) {
+      if (enemy.state === 'flee') {
+        // 逃走中は追跡しない
+      } else if (levels.isLevel2Corridor) {
         // Level 2 の追跡者は暗い場所を抜けた後、ずっと後ろから前（+Z）へ進み続ける！
         enemy.state = 'chase';
         enemy.targetWorld.set(playerPos.x, 0, Math.max(enemy.position.z + 6, playerPos.z));
@@ -182,7 +262,9 @@ export class EnemyManager {
 
       const slowFactor = enemy.slowTimer > 0 ? 0.35 : 1.0;
       const moveSpeed =
-        (enemy.state === 'chase' ? enemy.speed * 1.18 : enemy.speed * 0.72) * slowFactor;
+        enemy.state === 'flee'
+          ? enemy.speed * 1.45
+          : (enemy.state === 'chase' ? enemy.speed * 1.18 : enemy.speed * 0.72) * slowFactor;
       const toTargetX = enemy.targetWorld.x - enemy.position.x;
       const toTargetZ = enemy.targetWorld.z - enemy.position.z;
       const distToTarget = Math.hypot(toTargetX, toTargetZ);
@@ -235,12 +317,12 @@ export class EnemyManager {
         );
       }
 
-      if (dist < 1.15 && dy < 2.0 && !opts?.playerInSafeRefuge) {
+      if (dist < 1.15 && dy < 2.0 && !opts?.playerInSafeRefuge && enemy.state !== 'flee') {
         caughtBy = enemy;
       }
     }
 
-    return { caughtBy, nearestDist, isChasing };
+    return { caughtBy, nearestDist, isChasing, houndLightEvent };
   }
 
   /**
@@ -264,6 +346,9 @@ export class EnemyManager {
       state: 'chase',
       phase: 0,
       slowTimer: 0,
+      lightHitCount: 0,
+      lightHitCooldown: 0,
+      fleeTimer: 0,
       eyeMaterial,
       wings,
     });
@@ -276,7 +361,7 @@ export class EnemyManager {
       y: e.position.y,
       z: e.position.z,
       rotY: e.mesh.rotation.y,
-      state: e.state,
+      state: e.state === 'chase' ? 'chase' : 'wander',
     }));
   }
 

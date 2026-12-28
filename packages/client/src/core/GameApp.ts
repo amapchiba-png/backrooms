@@ -2322,7 +2322,7 @@ export class GameApp {
       }
     }
 
-    const { caughtBy, nearestDist, isChasing } = this.enemies.update(
+    const { caughtBy, nearestDist, isChasing, houndLightEvent } = this.enemies.update(
       dt,
       this.elapsed,
       this.player.position,
@@ -2331,8 +2331,26 @@ export class GameApp {
         blackoutOnlySmiler: isLevel1Stage4,
         blackoutActive: this.levels.level1Blackout,
         playerInSafeRefuge: playerInRefuge,
+        flashlightOn: this.player.flashlightOn,
+        playerYaw: this.player.yaw,
       },
     );
+
+    if (houndLightEvent) {
+      if (houndLightEvent.fled) {
+        this.audio.playLevelClear();
+        this.hud.showToast(
+          '🔦✨ ハウンドに苦手な光を3回当てた！ハウンドは怯えて逃げていった！',
+          3600,
+        );
+      } else {
+        this.audio.playFlashlightClick();
+        this.hud.showToast(
+          `🔦 ハウンドに光を当てた！（${houndLightEvent.hits} / 3回 — あと${3 - houndLightEvent.hits}回で逃げる！）`,
+          2200,
+        );
+      }
+    }
 
     // Level 0: 壁に向かって走っていくとノークリップして壁の裏の隠し空間へ抜け、目の前のゴールへ進める！
     if (
