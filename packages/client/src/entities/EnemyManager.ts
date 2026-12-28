@@ -214,6 +214,19 @@ export class EnemyManager {
   }
 
   /**
+   * 避難部屋に扉を閉めて一定時間待機したとき、すべての敵の襲い（追跡）を解除する
+   */
+  disengageAllEnemies(levels: LevelManager): void {
+    for (const enemy of this.enemies) {
+      if (enemy.state === 'chase') {
+        enemy.state = 'wander';
+        enemy.eyeMaterial.color.setHex(enemy.archetype === 'smiler' ? 0xffffff : 0xffe066);
+        this.pickNextWanderTarget(enemy, levels);
+      }
+    }
+  }
+
+  /**
    * ライオンのぬいぐるみ：近くの敵を攻撃して速度を下げる
    */
   slowNearestEnemy(playerPos: THREE.Vector3, maxRange = 11, duration = 15): boolean {

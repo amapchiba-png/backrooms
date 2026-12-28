@@ -63,7 +63,7 @@ export class GameApp {
   private levelTransitionLock = false;
   private lastIsChased = false;
   private lastBlackoutState = false;
-  private currentLevel1Stage: 1 | 2 | 3 = 1;
+  private shelterCalmTimer = 0;
 
   private readonly mainMenu: MainMenu;
   private readonly hud: GameHud;
@@ -155,6 +155,10 @@ export class GameApp {
       onInspectWorldBasket: () => this.openWorldBasket(),
       onInspectArrivedBird: () => this.openArrivedBirdMessage(),
       onOpenKeypad: () => this.openLevel1Keypad(),
+      onPressElevatorBtn: () => this.handlePressElevatorButton(),
+      onToggleShelterDoor: () => this.handleToggleShelterDoor(),
+      onInsertKeyhole: () => this.handleInsertKeyhole(),
+      onTryRandomDoor: () => this.handleTryRandomDoor(),
       onToggleBoat: () => this.handleToggleBoat(),
       onToggleDiveHelmet: () => this.handleToggleDiveHelmet(),
       onDiveUnderwater: () => this.handleDiveUnderwater(),
@@ -437,10 +441,11 @@ export class GameApp {
     );
   }
 
-  private loadCurrentRouteLevel(level1Stage: 1 | 2 | 3 = 1): void {
+  private loadCurrentRouteLevel(level1Stage: 1 | 2 | 3 | 4 = 1): void {
     const levelId = this.activeDifficulty.route[this.currentStepIndex];
-    this.currentLevel1Stage = level1Stage;
     this.lastBlackoutState = false;
+    this.shelterCalmTimer = 0;
+    this.player.sprintingIntoWallTimer = 0;
     this.levels.load(levelId, this.currentStepIndex + level1Stage, level1Stage);
     const def = this.levels.definition!;
 
@@ -452,14 +457,14 @@ export class GameApp {
       def.isGoal || def.isSafeLevel || levelId === 'level-7'
         ? 0
         : levelId === 'level-1'
-          ? level1Stage === 3
+          ? level1Stage === 4
             ? 2
             : 1 + this.activeDifficulty.enemyCountBonus
           : def.enemyCount + this.activeDifficulty.enemyCountBonus;
     const enemySpeed = def.enemySpeed * this.activeDifficulty.enemySpeedMultiplier;
     const enemyStyle =
       levelId === 'level-1'
-        ? level1Stage === 3
+        ? level1Stage === 4
           ? 'smiler'
           : 'skin_stealer'
         : def.enemyStyle;
@@ -474,9 +479,23 @@ export class GameApp {
       showDiveBtn: false,
       submerged: false,
     });
+    this.hud.setLevel1Prompts({
+      showElevatorBtn: false,
+      showShelterDoorBtn: false,
+      shelterClosed: false,
+      showKeyholeBtn: false,
+      keyholesInserted: 0,
+      keysOwned: 0,
+      showRandomDoorBtn: false,
+    });
     this.playlist.startLevelMusic(levelId);
 
-    if (levelId === 'level-7') {
+    if (levelId === 'level-0') {
+      this.hud.showToast(
+        '🌀 Level 0: 出口を探すか、ダッシュで壁に走り込むとノークリップして Level 1 へ抜けられます！',
+        4500,
+      );
+    } else if (levelId === 'level-7') {
       this.hud.showToast(
         '🌊 Level 7: 桟橋のボートか泳ぎで進もう！途中の家に潜水用ヘルメットあり（濃霧の海で泳ぐと魚に丸呑み！）',
         5000,
@@ -486,17 +505,22 @@ export class GameApp {
     } else if (levelId === 'level-1') {
       if (level1Stage === 1) {
         this.hud.showToast(
-          '🔑 Level 1 [1/3 倉庫]: パスワード入力か鍵を拾って暗闇の立体駐車場へ！（スキンスティーラー徘徊）',
-          4600,
+          '🎨 Level 1 [1/4 パスワード]: 色紙と番号の紙を探して色パスワードを入力→エレベーターへ！',
+          4800,
         );
       } else if (level1Stage === 2) {
         this.hud.showToast(
-          '🚗 Level 1 [2/3 暗闇の立体駐車場]: どこかの部屋のエレベーターを探そう！（スキンスティーラー徘徊）',
+          '🔑 Level 1 [2/4 鍵集め]: 4つの鍵を集めて扉の4鍵穴に差そう！避難部屋の扉を閉めると敵を締出せる！',
+          5000,
+        );
+      } else if (level1Stage === 3) {
+        this.hud.showToast(
+          '🚗 Level 1 [3/4 暗闇の立体駐車場]: どこかの部屋のエレベーターを探してボタンを押そう！',
           4600,
         );
       } else {
         this.hud.showToast(
-          '⚡ Level 1 [3/3 停電する駐車場]: 停電中だけスマイラーが出現！壁の明るい避難場所を活用してLevel 2の扉を探せ！',
+          '⚡ Level 1 [4/4 停電する駐車場]: 明るい物資安全部屋を活用し、4つの扉から当たりを開けて Level 2 へ！',
           5000,
         );
       }
@@ -605,13 +629,114 @@ export class GameApp {
   }
 
   private openLevel1Keypad(): void {
-    if (this.mode !== 'playing' || !this.levels.exitLocked) return;
+    if (this.mode !== 'playing' || !this.levels.exitLocked || this.levels.level1Stage !== 1) return;
     this.player.setActive(false);
-    this.keypadModal.open(this.levels.elevatorCode, () => {
+    this.keypadModal.open(
+      this.levels.colorPassword,
+      this.levels.getFoundColorCluesText(),
+      () => {
+        this.levels.unlockExit();
+        this.audio.playLevelClear();
+        this.hud.showToast('🔓 色パスワード認証成功！エレベーターに乗ってボタンを押そう！', 3400);
+      },
+    );
+  }
+
+  /**
+   * エレベーターに乗ってボタンを押す → 扉が閉まって 3 秒後に次のステージへ！
+   */
+  private handlePressElevatorButton(): void {
+    if (this.levelTransitionLock) return;
+    if (this.levels.levelId !== 'level-1') return;
+    if (this.levels.level1Stage !== 1 && this.levels.level1Stage !== 3) return;
+    if (this.levels.exitLocked) return;
+
+    this.levelTransitionLock = true;
+    this.audio.playUseItem();
+    this.hud.showToast('🛗 エレベーターの扉が閉まった…（3秒後に次のステージへ到着）', 3000);
+
+    const nextStage = (this.levels.level1Stage + 1) as 2 | 4;
+    const narrative =
+      nextStage === 2
+        ? '🛗 エレベーターが動き出し、4つの鍵が眠る部屋エリアへ到着した…'
+        : '🛗 エレベーターが軋みながら止まり、停電する駐車場へ出た…';
+    const title =
+      nextStage === 2 ? 'Level 1 [2/4] — 鍵集め＆避難部屋' : 'Level 1 [4/4] — 停電する駐車場';
+
+    window.setTimeout(() => {
+      this.hud.playLevelTransition(narrative, title, () => {
+        this.loadCurrentRouteLevel(nextStage);
+      });
+      window.setTimeout(() => {
+        this.levelTransitionLock = false;
+      }, 1900);
+    }, 3000);
+  }
+
+  private handleToggleShelterDoor(): void {
+    const shelter = this.levels.getNearestShelter(this.player.position, 3.2);
+    if (!shelter) return;
+    shelter.closed = !shelter.closed;
+    shelter.doorMesh.visible = shelter.closed;
+    this.audio.playFlashlightClick();
+    this.hud.showToast(
+      shelter.closed
+        ? '🚪 避難部屋の扉を閉めた！敵は入ってこられない（しばらく待つと襲いが解除されます）'
+        : '🚪 避難部屋の扉を開けた',
+      2800,
+    );
+  }
+
+  private handleInsertKeyhole(): void {
+    if (this.levels.levelId !== 'level-1' || this.levels.level1Stage !== 2) return;
+    if (this.levels.level1KeysHeld <= 0) {
+      this.hud.showToast('🔑 鍵を持っていません！部屋のどこかに落ちている4つの鍵を探そう！', 2400);
+      return;
+    }
+    while (this.levels.level1KeysHeld > 0 && this.levels.level1KeyholesInserted < 4) {
+      this.levels.level1KeysHeld -= 1;
+      this.levels.level1KeyholesInserted += 1;
+    }
+    this.audio.playPickup();
+    if (this.levels.level1KeyholesInserted >= 4) {
       this.levels.unlockExit();
       this.audio.playLevelClear();
-      this.hud.showToast('🔓 パスコード認証成功！エレベーターが開いた！', 3200);
-    });
+      this.hud.showToast('🔓 4つの鍵穴すべてに差した！扉が開き、暗闇の立体駐車場へ進める！', 3400);
+    } else {
+      this.hud.showToast(
+        `🔑 鍵穴に差した！（${this.levels.level1KeyholesInserted}/4）残り ${4 - this.levels.level1KeyholesInserted} 個の鍵を探そう`,
+        2600,
+      );
+    }
+  }
+
+  private handleTryRandomDoor(): void {
+    if (this.levelTransitionLock) return;
+    const door = this.levels.getNearestUntriedRandomDoor(this.player.position, 2.6);
+    if (!door) return;
+
+    door.tried = true;
+    if (door.isRealExit) {
+      this.levelTransitionLock = true;
+      this.audio.playLevelClear();
+      const nextStep = this.currentStepIndex + 1;
+      const nextLevelId = this.activeDifficulty.route[nextStep];
+      const narrative = this.getTransitionNarrative('level-1', nextLevelId);
+      const nextLabel = nextLevelId.replace('level-', 'Level ');
+      this.hud.playLevelTransition(narrative, nextLabel, () => {
+        this.currentStepIndex = nextStep;
+        this.loadCurrentRouteLevel(1);
+      });
+      window.setTimeout(() => {
+        this.levelTransitionLock = false;
+      }, 1900);
+    } else {
+      const mat = door.doorMesh.material as THREE.MeshStandardMaterial;
+      mat.color.setHex(0x475569);
+      mat.emissive.setHex(0x1e293b);
+      this.audio.playFlashlightClick();
+      this.hud.showToast('🚪 この扉はハズレ（行き止まり）だった…別の扉を探そう！', 2600);
+    }
   }
 
   private getForwardDropPosition(distance = 1.65): THREE.Vector3 {
@@ -1123,17 +1248,43 @@ export class GameApp {
     const def = this.levels.definition;
     if (!def) return;
 
-    const isLevel1Stage3 = def.id === 'level-1' && this.levels.level1Stage === 3;
-    const playerInRefuge = isLevel1Stage3 && this.levels.isPlayerInSafeRefuge(this.player.position);
+    const isLevel1Stage4 = def.id === 'level-1' && this.levels.level1Stage === 4;
+    const playerInRefuge =
+      (isLevel1Stage4 && this.levels.isPlayerInSafeRefuge(this.player.position)) ||
+      this.levels.isPlayerProtectedInClosedShelter(this.player.position);
 
-    if (isLevel1Stage3 && this.levels.level1Blackout !== this.lastBlackoutState) {
+    // 避難部屋で扉を閉めて一定時間（3.5秒）待つと敵の襲い（追跡）が解除される！
+    if (this.levels.isPlayerProtectedInClosedShelter(this.player.position)) {
+      this.shelterCalmTimer += dt;
+      if (this.shelterCalmTimer >= 3.5) {
+        this.shelterCalmTimer = 0;
+        this.enemies.disengageAllEnemies(this.levels);
+        this.hud.showToast('😌 敵の気配が遠ざかり、襲いが解除された！', 2600);
+      }
+    } else {
+      this.shelterCalmTimer = 0;
+    }
+
+    if (isLevel1Stage4 && this.levels.level1Blackout !== this.lastBlackoutState) {
       this.lastBlackoutState = this.levels.level1Blackout;
       this.hud.showToast(
         this.levels.level1Blackout
-          ? '⚡ 停電発生！スマイラーが出現した！壁の明るい避難場所へ逃げろ！'
-          : '💡 照明復旧！スマイラーが消えた！今のうちに Level 2 の扉を探そう！',
+          ? '⚡ 停電発生！スマイラーが出現した！壁の明るい安全部屋へ逃げろ！'
+          : '💡 照明復旧！スマイラーが消えた！今のうちに当たりの扉を探そう！',
         3200,
       );
+    }
+
+    // Level 1 Stage 1: 色紙＋番号の紙に近づくと手がかりを自動メモ！
+    if (def.id === 'level-1' && this.levels.level1Stage === 1) {
+      const colorJp: Record<string, string> = { red: '赤', blue: '青', yellow: '黄', green: '緑' };
+      for (const clue of this.levels.colorClues) {
+        if (!clue.discovered && Math.hypot(this.player.position.x - clue.position.x, this.player.position.z - clue.position.z) < 2.2) {
+          clue.discovered = true;
+          this.audio.playPickup();
+          this.hud.showToast(`📄 手がかり発見！【 ${clue.order}番目 ＝ ${colorJp[clue.color]} 】`, 3200);
+        }
+      }
     }
 
     const { caughtBy, nearestDist, isChasing } = this.enemies.update(
@@ -1142,11 +1293,36 @@ export class GameApp {
       this.player.position,
       this.levels,
       {
-        blackoutOnlySmiler: isLevel1Stage3,
+        blackoutOnlySmiler: isLevel1Stage4,
         blackoutActive: this.levels.level1Blackout,
         playerInSafeRefuge: playerInRefuge,
       },
     );
+
+    // Level 0: 壁に向かって走っていくとノークリップして次のレベル（Level 1）へ抜ける！
+    if (
+      def.id === 'level-0' &&
+      !this.levelTransitionLock &&
+      this.player.sprintingIntoWallTimer >= 0.45
+    ) {
+      this.levelTransitionLock = true;
+      this.player.sprintingIntoWallTimer = 0;
+      this.audio.playLevelClear();
+      const nextStep = this.currentStepIndex + 1;
+      const nextLevelId = this.activeDifficulty.route[nextStep] ?? 'level-1';
+      this.hud.playLevelTransition(
+        '🌀 壁へ走り込み、現実の境界をノークリップした…！',
+        nextLevelId.replace('level-', 'Level '),
+        () => {
+          this.currentStepIndex = nextStep;
+          this.loadCurrentRouteLevel(1);
+        },
+      );
+      window.setTimeout(() => {
+        this.levelTransitionLock = false;
+      }, 1900);
+      return;
+    }
 
     const sanityDrain =
       def.sanityDrainPerSec < 0
@@ -1194,10 +1370,13 @@ export class GameApp {
         );
       } else if (pickup.kind === 'key') {
         this.levels.removePickup(pickup.id);
-        this.levels.hasLevelKey = true;
-        this.levels.unlockExit();
-        this.audio.playLevelClear();
-        this.hud.showToast('🔑 エレベーターの鍵を拾った！Level 1 の出口が開錠された！', 3400);
+        this.levels.level1KeysHeld += 1;
+        this.audio.playPickup();
+        const total = this.levels.level1KeysHeld + this.levels.level1KeyholesInserted;
+        this.hud.showToast(
+          `🔑 鍵を拾った！（合計 ${total}/4個）出口の4つの鍵穴に差し込もう！`,
+          3000,
+        );
       } else if (pickup.kind === 'map') {
         this.levels.removePickup(pickup.id);
         const snap = this.levels.exportCurrentMapSnapshot();
@@ -1339,10 +1518,26 @@ export class GameApp {
     const nearBasket = this.levels.isNearWorldBasket(this.player.position);
     const nearArrivedBird = this.levels.isNearArrivedBird(this.player.position);
     const nearExit = this.levels.isNearExit(this.player.position);
+    const nearShelter = this.levels.getNearestShelter(this.player.position, 3.2);
+    const nearRandomDoor = this.levels.getNearestUntriedRandomDoor(this.player.position, 2.6);
+
+    const isL1 = def.id === 'level-1';
+    const isL1ElevatorStage = isL1 && (this.levels.level1Stage === 1 || this.levels.level1Stage === 3);
+
     this.hud.setWorldInteractPrompts({
       nearBasket,
-      nearLockedElevator: nearExit && this.levels.exitLocked,
+      nearLockedElevator: nearExit && this.levels.exitLocked && isL1 && this.levels.level1Stage === 1,
       nearArrivedBird,
+    });
+
+    this.hud.setLevel1Prompts({
+      showElevatorBtn: nearExit && !this.levels.exitLocked && isL1ElevatorStage,
+      showShelterDoorBtn: Boolean(nearShelter),
+      shelterClosed: Boolean(nearShelter?.closed),
+      showKeyholeBtn: nearExit && this.levels.exitLocked && isL1 && this.levels.level1Stage === 2,
+      keyholesInserted: this.levels.level1KeyholesInserted,
+      keysOwned: this.levels.level1KeysHeld,
+      showRandomDoorBtn: Boolean(nearRandomDoor),
     });
 
     if (!this.levelTransitionLock && nearExit) {
@@ -1350,8 +1545,12 @@ export class GameApp {
         this.exitToMenuMidRun();
         return;
       }
-      if (this.levels.exitLocked) {
-        // Locked Level 1 elevator — prompt keypad
+      // Level 1 Stage 1 & 3 require pressing the Elevator Button (3s close -> next stage)
+      // Level 1 Stage 4 uses the 4 random doors instead
+      if (isL1ElevatorStage || (isL1 && this.levels.level1Stage === 4)) {
+        // Handled by elevator button / random door button
+      } else if (this.levels.exitLocked) {
+        // Locked
       } else {
         this.levelTransitionLock = true;
         this.audio.playLevelClear();
@@ -1361,18 +1560,15 @@ export class GameApp {
           return;
         }
 
-        // Level 1 は 3 段階（倉庫 → 暗闇の立体駐車場 → 停電する駐車場 → Level 2）
-        if (def.id === 'level-1' && this.currentLevel1Stage < 3) {
-          const nextStage = (this.currentLevel1Stage + 1) as 1 | 2 | 3;
-          const narrative =
-            nextStage === 2
-              ? '🚪 倉庫の扉を抜け、暗い立体駐車場へ降りていく…'
-              : '🛗 エレベーターが軋みながら止まり、停電する駐車場へ出た…';
-          const title =
-            nextStage === 2 ? 'Level 1 — 暗闇の立体駐車場' : 'Level 1 — 停電する駐車場';
-          this.hud.playLevelTransition(narrative, title, () => {
-            this.loadCurrentRouteLevel(nextStage);
-          });
+        // Level 1 Stage 2 (4-keyhole door unlocked) -> Stage 3 (暗闇の立体駐車場)
+        if (isL1 && this.levels.level1Stage === 2) {
+          this.hud.playLevelTransition(
+            '🚪 4つの鍵で重い扉を開け、暗闇の立体駐車場へ入った…',
+            'Level 1 [3/4] — 暗闇の立体駐車場',
+            () => {
+              this.loadCurrentRouteLevel(3);
+            },
+          );
           window.setTimeout(() => {
             this.levelTransitionLock = false;
           }, 1900);

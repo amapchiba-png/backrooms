@@ -22,6 +22,10 @@ export interface GameHudCallbacks {
   onInspectWorldBasket: () => void;
   onInspectArrivedBird: () => void;
   onOpenKeypad: () => void;
+  onPressElevatorBtn: () => void;
+  onToggleShelterDoor: () => void;
+  onInsertKeyhole: () => void;
+  onTryRandomDoor: () => void;
   onToggleBoat: () => void;
   onToggleDiveHelmet: () => void;
   onDiveUnderwater: () => void;
@@ -63,6 +67,10 @@ export class GameHud {
   private readonly worldBasketBtn: HTMLButtonElement;
   private readonly arrivedBirdBtn: HTMLButtonElement;
   private readonly keypadBtn: HTMLButtonElement;
+  private readonly elevatorBtn: HTMLButtonElement;
+  private readonly shelterDoorBtn: HTMLButtonElement;
+  private readonly keyholeBtn: HTMLButtonElement;
+  private readonly randomDoorBtn: HTMLButtonElement;
   private readonly boatBtn: HTMLButtonElement;
   private readonly helmetBtn: HTMLButtonElement;
   private readonly diveBtn: HTMLButtonElement;
@@ -162,7 +170,11 @@ export class GameHud {
       <div class="hud-interact-stack">
         <button class="btn btn-accent hidden" data-action="inspect-basket">🧺 アイテムのかごの中身を見る</button>
         <button class="btn btn-primary hidden" data-action="inspect-bird">🐦 鳥のぬいぐるみの手紙を読む</button>
-        <button class="btn btn-primary hidden" data-action="open-keypad">🔢 キーパッドを入力</button>
+        <button class="btn btn-primary hidden" data-action="open-keypad">🎨 色パスワードを入力</button>
+        <button class="btn btn-primary hidden" data-action="press-elevator">🛗 エレベーターのボタンを押す（3秒で移動）</button>
+        <button class="btn btn-accent hidden" data-action="toggle-shelter-door">🚪 避難部屋の扉を閉める</button>
+        <button class="btn btn-primary hidden" data-action="insert-keyhole">🔑 鍵穴に鍵を差す</button>
+        <button class="btn btn-primary hidden" data-action="try-random-door">🚪 この扉を開ける</button>
         <button class="btn btn-primary hidden" data-action="toggle-boat">🚣 ボートに乗る</button>
         <button class="btn btn-accent hidden" data-action="toggle-helmet">🤿 潜水用ヘルメットを着ける</button>
         <button class="btn btn-primary hidden" data-action="dive-underwater">⬇ 海に潜る（水中洞窟へ）</button>
@@ -238,6 +250,10 @@ export class GameHud {
     this.worldBasketBtn = this.root.querySelector('[data-action="inspect-basket"]')!;
     this.arrivedBirdBtn = this.root.querySelector('[data-action="inspect-bird"]')!;
     this.keypadBtn = this.root.querySelector('[data-action="open-keypad"]')!;
+    this.elevatorBtn = this.root.querySelector('[data-action="press-elevator"]')!;
+    this.shelterDoorBtn = this.root.querySelector('[data-action="toggle-shelter-door"]')!;
+    this.keyholeBtn = this.root.querySelector('[data-action="insert-keyhole"]')!;
+    this.randomDoorBtn = this.root.querySelector('[data-action="try-random-door"]')!;
     this.boatBtn = this.root.querySelector('[data-action="toggle-boat"]')!;
     this.helmetBtn = this.root.querySelector('[data-action="toggle-helmet"]')!;
     this.diveBtn = this.root.querySelector('[data-action="dive-underwater"]')!;
@@ -276,6 +292,18 @@ export class GameHud {
     });
     this.keypadBtn.addEventListener('click', () => {
       this.callbacks.onOpenKeypad();
+    });
+    this.elevatorBtn.addEventListener('click', () => {
+      this.callbacks.onPressElevatorBtn();
+    });
+    this.shelterDoorBtn.addEventListener('click', () => {
+      this.callbacks.onToggleShelterDoor();
+    });
+    this.keyholeBtn.addEventListener('click', () => {
+      this.callbacks.onInsertKeyhole();
+    });
+    this.randomDoorBtn.addEventListener('click', () => {
+      this.callbacks.onTryRandomDoor();
     });
     this.boatBtn.addEventListener('click', () => {
       this.callbacks.onToggleBoat();
@@ -372,6 +400,25 @@ export class GameHud {
     this.divingOverlayEl.classList.toggle('hidden', !opts.wearingHelmet);
     this.underwaterOverlayEl.classList.toggle('hidden', !opts.submerged);
     this.boatBowEl.classList.toggle('hidden', !opts.inBoat);
+  }
+
+  setLevel1Prompts(opts: {
+    showElevatorBtn: boolean;
+    showShelterDoorBtn: boolean;
+    shelterClosed: boolean;
+    showKeyholeBtn: boolean;
+    keyholesInserted: number;
+    keysOwned: number;
+    showRandomDoorBtn: boolean;
+  }): void {
+    this.elevatorBtn.classList.toggle('hidden', !opts.showElevatorBtn);
+    this.shelterDoorBtn.classList.toggle('hidden', !opts.showShelterDoorBtn);
+    this.shelterDoorBtn.textContent = opts.shelterClosed
+      ? '🚪 避難部屋の扉を開ける'
+      : '🚪 避難部屋の扉を閉める（敵を締出す）';
+    this.keyholeBtn.classList.toggle('hidden', !opts.showKeyholeBtn);
+    this.keyholeBtn.textContent = `🔑 鍵穴に鍵を差す (${opts.keyholesInserted}/4 ｜ 所持鍵:${opts.keysOwned})`;
+    this.randomDoorBtn.classList.toggle('hidden', !opts.showRandomDoorBtn);
   }
 
   setWorldInteractPrompts(opts: {

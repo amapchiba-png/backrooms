@@ -2093,3 +2093,21 @@ canvas {
   letter-spacing: 0.08em;
   color: #fef08a;
 }
+
+/* Color Password Keypad */
+.color-keypad-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.color-key-btn {
+  padding: 16px 10px;
+  font-size: 16px;
+}
+
+.color-keypad-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}

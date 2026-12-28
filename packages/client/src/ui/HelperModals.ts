@@ -271,12 +271,21 @@ export class WallPenModal {
   }
 }
 
+export type ColorCodeId = 'red' | 'blue' | 'yellow' | 'green';
+
+const COLOR_LABELS: Record<ColorCodeId, { label: string; emoji: string; hex: string }> = {
+  red: { label: '赤', emoji: '🟥', hex: '#ef4444' },
+  blue: { label: '青', emoji: '🟦', hex: '#3b82f6' },
+  yellow: { label: '黄', emoji: '🟨', hex: '#eab308' },
+  green: { label: '緑', emoji: '🟩', hex: '#22c55e' },
+};
+
 export class KeypadModal {
   readonly root: HTMLDivElement;
   private readonly displayEl: HTMLDivElement;
   private readonly hintEl: HTMLDivElement;
-  private entered = '';
-  private expectedCode = '3999';
+  private entered: ColorCodeId[] = [];
+  private expectedColors: ColorCodeId[] = ['red', 'blue', 'yellow', 'green'];
   private onUnlock: (() => void) | null = null;
   private readonly onCloseCb: () => void;
 
@@ -287,15 +296,20 @@ export class KeypadModal {
     this.root.innerHTML = `
       <div class="modal-card keypad-modal-card">
         <div class="modal-header">
-          <h2>🔢 Level 1 エレベーター・キーパッド</h2>
+          <h2>🎨 Level 1 色パスワード入力</h2>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
         </div>
-        <div class="keypad-hint" data-hint>壁に書かれた4桁コードを入力するか、倉庫の鍵を見つけてください</div>
-        <div class="keypad-display" data-display>----</div>
-        <div class="keypad-grid">
-          ${['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'OK']
-            .map((k) => `<button type="button" class="btn btn-secondary keypad-key" data-key="${k}">${k}</button>`)
-            .join('')}
+        <div class="keypad-hint" data-hint>落ちている「色紙」と「番号の紙」を確認し、①→②→③→④の順番に色を押してください</div>
+        <div class="keypad-display" data-display>⬜ ⬜ ⬜ ⬜</div>
+        <div class="color-keypad-grid">
+          <button type="button" class="btn color-key-btn" style="background:#dc2626;border-color:#fca5a5" data-color="red">🟥 赤</button>
+          <button type="button" class="btn color-key-btn" style="background:#2563eb;border-color:#93c5fd" data-color="blue">🟦 青</button>
+          <button type="button" class="btn color-key-btn" style="background:#ca8a04;border-color:#fde047" data-color="yellow">🟨 黄</button>
+          <button type="button" class="btn color-key-btn" style="background:#16a34a;border-color:#86efac" data-color="green">🟩 緑</button>
+        </div>
+        <div class="color-keypad-actions">
+          <button type="button" class="btn btn-secondary" data-action="clear">クリア</button>
+          <button type="button" class="btn btn-primary" data-action="ok">決定</button>
         </div>
       </div>
     `;
@@ -304,20 +318,31 @@ export class KeypadModal {
     this.hintEl = this.root.querySelector('[data-hint]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
-    this.root.querySelectorAll('[data-key]').forEach((btn) => {
+    this.root.querySelector('[data-action="clear"]')?.addEventListener('click', () => {
+      this.entered = [];
+      this.updateDisplay();
+    });
+    this.root.querySelector('[data-action="ok"]')?.addEventListener('click', () => this.submit());
+
+    this.root.querySelectorAll('[data-color]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const key = (btn as HTMLElement).dataset.key ?? '';
-        this.handleKey(key);
+        const col = (btn as HTMLElement).dataset.color as ColorCodeId;
+        if (this.entered.length < 4) {
+          this.entered.push(col);
+          this.updateDisplay();
+        }
       });
     });
   }
 
-  open(expectedCode: string, onUnlock: () => void): void {
-    this.expectedCode = expectedCode;
+  open(expectedColors: ColorCodeId[], foundCluesText: string, onUnlock: () => void): void {
+    this.expectedColors = expectedColors;
     this.onUnlock = onUnlock;
-    this.entered = '';
+    this.entered = [];
     this.updateDisplay();
-    this.hintEl.textContent = 'スタート付近の壁に書かれた4桁コードを入力してください（鍵を拾っても自動解錠されます）';
+    this.hintEl.textContent = foundCluesText
+      ? `メモ済みの手がかり: ${foundCluesText}`
+      : '落ちている「色紙」と「番号の紙」を確認し、①→②→③→④の順番に色を押してください';
     this.root.classList.remove('hidden');
   }
 
@@ -326,32 +351,26 @@ export class KeypadModal {
     this.onCloseCb();
   }
 
-  private handleKey(key: string): void {
-    if (key === 'C') {
-      this.entered = '';
-      this.updateDisplay();
-      return;
-    }
-    if (key === 'OK') {
-      if (this.entered === this.expectedCode) {
-        const cb = this.onUnlock;
-        this.close();
-        cb?.();
-      } else {
-        this.hintEl.textContent = '❌ パスコードが違います！スタート付近の壁の数字を確認してください。';
-        this.entered = '';
-        this.updateDisplay();
-      }
-      return;
-    }
-    if (this.entered.length < 4) {
-      this.entered += key;
+  private submit(): void {
+    const match =
+      this.entered.length === 4 &&
+      this.entered.every((c, i) => c === this.expectedColors[i]);
+    if (match) {
+      const cb = this.onUnlock;
+      this.close();
+      cb?.();
+    } else {
+      this.hintEl.textContent = '❌ 色の順番が違います！落ちている色紙と番号の紙を確認してください。';
+      this.entered = [];
       this.updateDisplay();
     }
   }
 
   private updateDisplay(): void {
-    this.displayEl.textContent = this.entered.padEnd(4, '-');
+    const slots = [0, 1, 2, 3].map((i) =>
+      this.entered[i] ? COLOR_LABELS[this.entered[i]].emoji : '⬜',
+    );
+    this.displayEl.textContent = slots.join(' ');
   }
 }
 

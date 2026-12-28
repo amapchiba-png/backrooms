@@ -18,6 +18,7 @@ export class PlayerController {
   sprinting = false;
   chasedInfiniteStamina = false;
   staminaExhausted = false;
+  sprintingIntoWallTimer = 0;
 
   private readonly keys = new Set<string>();
   private touchMoveX = 0;
@@ -304,9 +305,22 @@ export class PlayerController {
       const rightX = Math.cos(this.yaw);
       const rightZ = -Math.sin(this.yaw);
 
-      this.position.x += (forwardX * inputForward + rightX * inputRight) * speed * dt;
-      this.position.z += (forwardZ * inputForward + rightZ * inputRight) * speed * dt;
+      const moveX = (forwardX * inputForward + rightX * inputRight) * speed * dt;
+      const moveZ = (forwardZ * inputForward + rightZ * inputRight) * speed * dt;
+      const beforeX = this.position.x + moveX;
+      const beforeZ = this.position.z + moveZ;
+      this.position.x = beforeX;
+      this.position.z = beforeZ;
       levels.resolveCollision(this.position, 0.48);
+
+      const blockedDist = Math.hypot(this.position.x - beforeX, this.position.z - beforeZ);
+      if (this.sprinting && blockedDist > 0.015) {
+        this.sprintingIntoWallTimer += dt;
+      } else {
+        this.sprintingIntoWallTimer = Math.max(0, this.sprintingIntoWallTimer - dt * 2);
+      }
+    } else {
+      this.sprintingIntoWallTimer = 0;
     }
 
     this.syncCamera();
