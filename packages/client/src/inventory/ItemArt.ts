@@ -1,4 +1,4 @@
-import { ITEM_DEFINITIONS, type ItemTypeId } from '@backrooms/shared';
+import { type ItemTypeId } from '@backrooms/shared';
 import * as THREE from 'three';
 import type { PlushTextureMode } from '../core/SettingsManager';
 
@@ -30,9 +30,6 @@ const HIGH_RES_PLUSH_IMAGES = new Set<ItemTypeId>([
 
 const HIGH_RES_ITEM_IMAGES: Partial<Record<ItemTypeId, string>> = {
   almond_water: 'almond_water.png',
-  juice: 'juice.png',
-  juice_medium: 'juice_medium.png',
-  juice_small: 'juice_small.png',
   energy_bar: 'energy_bar.png',
   battery: 'battery.png',
   battery_case: 'battery_case.png',
@@ -53,17 +50,9 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  const def = ITEM_DEFINITIONS[itemType];
 
   ctx.clearRect(0, 0, size, size);
   const s = size / 64; // base coordinate space: 64x64
-
-  // Subtle glow backing for 2D crispness
-  const grad = ctx.createRadialGradient(32 * s, 32 * s, 4 * s, 32 * s, 32 * s, 28 * s);
-  grad.addColorStop(0, `${def.accentColor}44`);
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
 
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -298,34 +287,104 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
     }
 
     case 'light_case': {
-      // Rugged sky-blue & white LED light storage case (holds 40 lights)
+      // Photorealistic 3D open tactical hard-shell organizer case with silver mini LED lights
       ctx.save();
-      const lcGrad = ctx.createLinearGradient(11 * s, 10 * s, 53 * s, 54 * s);
-      lcGrad.addColorStop(0, '#1e3a8a');
-      lcGrad.addColorStop(0.5, '#0f172a');
-      lcGrad.addColorStop(1, '#082f49');
-      ctx.fillStyle = lcGrad;
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.4 * s;
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.beginPath();
-      ctx.roundRect(11 * s, 10 * s, 42 * s, 44 * s, 6 * s);
+      ctx.ellipse(32 * s, 56 * s, 24 * s, 4.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const lidGrad = ctx.createLinearGradient(12 * s, 6 * s, 52 * s, 26 * s);
+      lidGrad.addColorStop(0, '#334155');
+      lidGrad.addColorStop(0.5, '#1e293b');
+      lidGrad.addColorStop(1, '#0f172a');
+      ctx.fillStyle = lidGrad;
+      ctx.strokeStyle = '#020617';
+      ctx.lineWidth = 1.4 * s;
+      ctx.beginPath();
+      ctx.moveTo(13 * s, 24 * s);
+      ctx.lineTo(17 * s, 8 * s);
+      ctx.quadraticCurveTo(32 * s, 6 * s, 47 * s, 8 * s);
+      ctx.lineTo(51 * s, 24 * s);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      for (let row = 0; row < 4; row++) {
-        for (let col = 0; col < 3; col++) {
-          const lx = (16.5 + col * 11.2) * s;
-          const ly = (14.5 + row * 8.6) * s;
-          ctx.fillStyle = '#334155';
-          ctx.fillRect(lx, ly, 6.2 * s, 5.4 * s);
-          ctx.fillStyle = '#fef08a';
-          ctx.fillRect(lx + 5.8 * s, ly + 0.6 * s, 2.4 * s, 4.2 * s);
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(16 * s, 22 * s);
+      ctx.lineTo(19 * s, 10.5 * s);
+      ctx.lineTo(45 * s, 10.5 * s);
+      ctx.lineTo(48 * s, 22 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(148,163,184,0.12)';
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 6; c++) {
+          ctx.beginPath();
+          ctx.arc((20 + c * 4.8) * s, (12.8 + r * 3.4) * s, 1.4 * s, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
-      ctx.fillStyle = '#38bdf8';
+
+      const bodyGrad = ctx.createLinearGradient(8 * s, 24 * s, 56 * s, 55 * s);
+      bodyGrad.addColorStop(0, '#475569');
+      bodyGrad.addColorStop(0.45, '#1e293b');
+      bodyGrad.addColorStop(1, '#0f172a');
+      ctx.fillStyle = bodyGrad;
       ctx.beginPath();
-      ctx.roundRect(24 * s, 50 * s, 16 * s, 4.5 * s, 1.5 * s);
+      ctx.roundRect(8 * s, 24 * s, 48 * s, 30 * s, 5 * s);
       ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#090d16';
+      ctx.beginPath();
+      ctx.roundRect(11.5 * s, 27 * s, 41 * s, 22.5 * s, 3 * s);
+      ctx.fill();
+
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 3; col++) {
+          const lx = (14 + col * 12.6) * s;
+          const ly = (29.5 + row * 9.5) * s;
+          ctx.fillStyle = '#020617';
+          ctx.beginPath();
+          ctx.roundRect(lx - 0.8 * s, ly - 0.8 * s, 11.4 * s, 7.6 * s, 2 * s);
+          ctx.fill();
+          const tubeGrad = ctx.createLinearGradient(lx, ly, lx, ly + 6 * s);
+          tubeGrad.addColorStop(0, '#e2e8f0');
+          tubeGrad.addColorStop(0.35, '#94a3b8');
+          tubeGrad.addColorStop(0.75, '#475569');
+          tubeGrad.addColorStop(1, '#1e293b');
+          ctx.fillStyle = tubeGrad;
+          ctx.beginPath();
+          ctx.roundRect(lx, ly, 7.8 * s, 6 * s, 1.5 * s);
+          ctx.fill();
+          const headGrad = ctx.createRadialGradient(
+            lx + 9.2 * s,
+            ly + 3 * s,
+            0.4 * s,
+            lx + 9.2 * s,
+            ly + 3 * s,
+            3 * s,
+          );
+          headGrad.addColorStop(0, '#ffffff');
+          headGrad.addColorStop(0.5, '#fef08a');
+          headGrad.addColorStop(1, '#38bdf8');
+          ctx.fillStyle = headGrad;
+          ctx.beginPath();
+          ctx.roundRect(lx + 7.4 * s, ly + 0.5 * s, 2.6 * s, 5 * s, 1 * s);
+          ctx.fill();
+        }
+      }
+
+      ctx.fillStyle = '#64748b';
+      ctx.strokeStyle = '#020617';
+      ctx.lineWidth = 1 * s;
+      ctx.beginPath();
+      ctx.roundRect(17 * s, 51 * s, 7 * s, 3.8 * s, 1 * s);
+      ctx.roundRect(40 * s, 51 * s, 7 * s, 3.8 * s, 1 * s);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
       break;
     }
@@ -366,117 +425,256 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
     }
 
     case 'juice_small': {
-      // Compact realistic mini juice pack (1x2) with bendy straw & orange label
+      // Photorealistic 3D Japanese 200ml Apple Juice paper carton (紙パック) with bent white straw
       ctx.save();
-      ctx.translate(4 * s, 9 * s);
-      ctx.scale(0.84, 0.8);
-      ctx.strokeStyle = '#ffffff';
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 56.5 * s, 16 * s, 3.4 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#cbd5e1';
       ctx.lineWidth = 3.2 * s;
       ctx.beginPath();
-      ctx.moveTo(37 * s, 18 * s);
-      ctx.lineTo(41 * s, 8 * s);
-      ctx.lineTo(48 * s, 10 * s);
+      ctx.moveTo(35.5 * s, 18.5 * s);
+      ctx.lineTo(39 * s, 8.5 * s);
+      ctx.lineTo(48.5 * s, 10.5 * s);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.1 * s;
+      ctx.stroke();
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.8 * s;
+      ctx.beginPath();
+      ctx.moveTo(38.2 * s, 10.3 * s);
+      ctx.lineTo(40.8 * s, 11.2 * s);
+      ctx.moveTo(38.8 * s, 8.8 * s);
+      ctx.lineTo(41.4 * s, 9.7 * s);
       ctx.stroke();
 
-      const gradS = ctx.createLinearGradient(18 * s, 18 * s, 44 * s, 54 * s);
-      gradS.addColorStop(0, '#fed7aa');
-      gradS.addColorStop(0.4, '#fb923c');
-      gradS.addColorStop(1, '#ea580c');
-      ctx.fillStyle = gradS;
-      ctx.strokeStyle = '#7c2d12';
-      ctx.lineWidth = 2 * s;
+      const topGrad = ctx.createLinearGradient(16 * s, 16 * s, 46 * s, 22 * s);
+      topGrad.addColorStop(0, '#fef2f2');
+      topGrad.addColorStop(1, '#fecaca');
+      ctx.fillStyle = topGrad;
+      ctx.strokeStyle = '#7f1d1d';
+      ctx.lineWidth = 1.2 * s;
       ctx.beginPath();
-      ctx.roundRect(18 * s, 18 * s, 26 * s, 36 * s, 4 * s);
+      ctx.moveTo(16 * s, 20.5 * s);
+      ctx.lineTo(22.5 * s, 16 * s);
+      ctx.lineTo(46.5 * s, 16 * s);
+      ctx.lineTo(40 * s, 20.5 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#94a3b8';
+      ctx.beginPath();
+      ctx.ellipse(35.5 * s, 18.5 * s, 2.2 * s, 1.1 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const frontGrad = ctx.createLinearGradient(16 * s, 20.5 * s, 40 * s, 55 * s);
+      frontGrad.addColorStop(0, '#fff7ed');
+      frontGrad.addColorStop(0.28, '#fef2f2');
+      frontGrad.addColorStop(0.62, '#dc2626');
+      frontGrad.addColorStop(1, '#991b1b');
+      ctx.fillStyle = frontGrad;
+      ctx.beginPath();
+      ctx.moveTo(16 * s, 20.5 * s);
+      ctx.lineTo(40 * s, 20.5 * s);
+      ctx.lineTo(40 * s, 55 * s);
+      ctx.lineTo(16 * s, 55 * s);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#fff7ed';
-      ctx.fillRect(19.5 * s, 28 * s, 23 * s, 15 * s);
-      ctx.fillStyle = '#f97316';
+      const sideGrad = ctx.createLinearGradient(40 * s, 20 * s, 47 * s, 55 * s);
+      sideGrad.addColorStop(0, '#b91c1c');
+      sideGrad.addColorStop(1, '#7f1d1d');
+      ctx.fillStyle = sideGrad;
       ctx.beginPath();
-      ctx.arc(31 * s, 35.5 * s, 5.5 * s, 0, Math.PI * 2);
+      ctx.moveTo(40 * s, 20.5 * s);
+      ctx.lineTo(46.5 * s, 16 * s);
+      ctx.lineTo(46.5 * s, 50.5 * s);
+      ctx.lineTo(40 * s, 55 * s);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.beginPath();
+      ctx.moveTo(40.2 * s, 20.6 * s);
+      ctx.lineTo(46.3 * s, 16.3 * s);
+      ctx.lineTo(46.3 * s, 23 * s);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillRect(16.6 * s, 21.1 * s, 22.8 * s, 5.2 * s);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${4.1 * s}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('APPLE 100%', 28 * s, 23.8 * s);
+
+      const appleGrad = ctx.createRadialGradient(25.5 * s, 35 * s, 1.2 * s, 28 * s, 38.5 * s, 8.5 * s);
+      appleGrad.addColorStop(0, '#fca5a5');
+      appleGrad.addColorStop(0.32, '#ef4444');
+      appleGrad.addColorStop(0.8, '#b91c1c');
+      appleGrad.addColorStop(1, '#7f1d1d');
+      ctx.fillStyle = appleGrad;
+      ctx.beginPath();
+      ctx.arc(25.8 * s, 38.5 * s, 5.4 * s, 0, Math.PI * 2);
+      ctx.arc(30.2 * s, 38.5 * s, 5.4 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.58)';
+      ctx.beginPath();
+      ctx.ellipse(24.2 * s, 35.8 * s, 1.5 * s, 2.5 * s, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.4 * s;
+      ctx.beginPath();
+      ctx.moveTo(28 * s, 33.8 * s);
+      ctx.lineTo(28.5 * s, 30.2 * s);
+      ctx.stroke();
       ctx.fillStyle = '#16a34a';
       ctx.beginPath();
-      ctx.ellipse(34.5 * s, 29.5 * s, 3.2 * s, 1.8 * s, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(31.5 * s, 31.4 * s, 3.2 * s, 1.6 * s, -0.45, 0, Math.PI * 2);
       ctx.fill();
+
+      ctx.fillStyle = '#fef2f2';
+      ctx.font = `bold ${3.8 * s}px sans-serif`;
+      ctx.fillText('200ml', 28 * s, 51.2 * s);
       ctx.restore();
       break;
     }
 
     case 'juice': {
-      // Realistic 3D-shaded orange juice carton with bendy straw, glossy fruit & foil crease
+      // Photorealistic 3D Japanese 1000ml (1L) Orange Juice gable-top paper carton (紙パック)
       ctx.save();
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.beginPath();
-      ctx.ellipse(32 * s, 57.5 * s, 15 * s, 3 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(32 * s, 58 * s, 18 * s, 3.6 * s, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Striped bendy straw
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3.2 * s;
+      ctx.fillStyle = '#fff7ed';
+      ctx.strokeStyle = '#9a3412';
+      ctx.lineWidth = 1.2 * s;
       ctx.beginPath();
-      ctx.moveTo(39 * s, 16 * s);
-      ctx.lineTo(43 * s, 7 * s);
-      ctx.lineTo(51 * s, 9.5 * s);
-      ctx.stroke();
-      ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 1.4 * s;
-      ctx.setLineDash([2.5 * s, 2.5 * s]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Carton front face (3D gradient)
-      const frontGrad = ctx.createLinearGradient(16 * s, 16 * s, 44 * s, 56 * s);
-      frontGrad.addColorStop(0, '#fdba74');
-      frontGrad.addColorStop(0.35, '#fb923c');
-      frontGrad.addColorStop(1, '#ea580c');
-      ctx.fillStyle = frontGrad;
-      ctx.strokeStyle = '#7c2d12';
-      ctx.lineWidth = 1.8 * s;
-      ctx.beginPath();
-      ctx.roundRect(16 * s, 16 * s, 26 * s, 40 * s, 3 * s);
-      ctx.fill();
-      ctx.stroke();
-
-      // Carton right 3D side panel (darker shaded)
-      ctx.fillStyle = '#c2410c';
-      ctx.beginPath();
-      ctx.moveTo(42 * s, 16.5 * s);
-      ctx.lineTo(48.5 * s, 19.5 * s);
-      ctx.lineTo(48.5 * s, 53.5 * s);
-      ctx.lineTo(42 * s, 55.5 * s);
+      ctx.moveTo(18 * s, 10 * s);
+      ctx.lineTo(24.5 * s, 6.5 * s);
+      ctx.lineTo(44.5 * s, 6.5 * s);
+      ctx.lineTo(38 * s, 10 * s);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Top folded gable highlight
-      ctx.fillStyle = '#fed7aa';
-      ctx.fillRect(17 * s, 16.8 * s, 24 * s, 4.2 * s);
+      const roofGrad = ctx.createLinearGradient(14 * s, 10 * s, 40 * s, 19 * s);
+      roofGrad.addColorStop(0, '#ffedd5');
+      roofGrad.addColorStop(1, '#fdba74');
+      ctx.fillStyle = roofGrad;
+      ctx.beginPath();
+      ctx.moveTo(14 * s, 19 * s);
+      ctx.lineTo(18 * s, 10 * s);
+      ctx.lineTo(38 * s, 10 * s);
+      ctx.lineTo(41 * s, 19 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
 
-      // Cream label band
-      ctx.fillStyle = '#fff7ed';
-      ctx.fillRect(17 * s, 26 * s, 24 * s, 20 * s);
+      ctx.fillStyle = '#f8fafc';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1 * s;
+      ctx.beginPath();
+      ctx.ellipse(32.5 * s, 14.3 * s, 3.6 * s, 2.2 * s, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.ellipse(32.5 * s, 13.5 * s, 3.2 * s, 1.7 * s, -0.15, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Glossy 3D orange fruit illustration
-      const orgGrad = ctx.createRadialGradient(26.5 * s, 33.5 * s, 1.5 * s, 29 * s, 36 * s, 8.5 * s);
+      ctx.fillStyle = '#ea580c';
+      ctx.strokeStyle = '#9a3412';
+      ctx.lineWidth = 1.2 * s;
+      ctx.beginPath();
+      ctx.moveTo(41 * s, 19 * s);
+      ctx.lineTo(38 * s, 10 * s);
+      ctx.lineTo(44.5 * s, 6.5 * s);
+      ctx.lineTo(49 * s, 15.5 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const bodyGrad = ctx.createLinearGradient(14 * s, 19 * s, 41 * s, 57 * s);
+      bodyGrad.addColorStop(0, '#fff7ed');
+      bodyGrad.addColorStop(0.25, '#fed7aa');
+      bodyGrad.addColorStop(0.65, '#f97316');
+      bodyGrad.addColorStop(1, '#c2410c');
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(14 * s, 19 * s);
+      ctx.lineTo(41 * s, 19 * s);
+      ctx.lineTo(41 * s, 57 * s);
+      ctx.lineTo(14 * s, 57 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const sideGrad = ctx.createLinearGradient(41 * s, 19 * s, 49 * s, 57 * s);
+      sideGrad.addColorStop(0, '#ea580c');
+      sideGrad.addColorStop(1, '#9a3412');
+      ctx.fillStyle = sideGrad;
+      ctx.beginPath();
+      ctx.moveTo(41 * s, 19 * s);
+      ctx.lineTo(49 * s, 15.5 * s);
+      ctx.lineTo(49 * s, 53.5 * s);
+      ctx.lineTo(41 * s, 57 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ea580c';
+      ctx.fillRect(14.6 * s, 19.8 * s, 25.8 * s, 6 * s);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${4.1 * s}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('ORANGE 100%', 27.5 * s, 22.9 * s);
+
+      const orgGrad = ctx.createRadialGradient(23 * s, 35.5 * s, 1.2 * s, 25.5 * s, 38 * s, 8.5 * s);
       orgGrad.addColorStop(0, '#fef08a');
-      orgGrad.addColorStop(0.4, '#fb923c');
+      orgGrad.addColorStop(0.35, '#fb923c');
       orgGrad.addColorStop(1, '#c2410c');
       ctx.fillStyle = orgGrad;
       ctx.beginPath();
-      ctx.arc(29 * s, 36.5 * s, 7.2 * s, 0, Math.PI * 2);
+      ctx.arc(25.5 * s, 38.5 * s, 7.2 * s, 0, Math.PI * 2);
       ctx.fill();
-      // Fresh green leaf
       ctx.fillStyle = '#16a34a';
       ctx.beginPath();
-      ctx.ellipse(33 * s, 28.8 * s, 4 * s, 2.1 * s, -0.5, 0, Math.PI * 2);
+      ctx.ellipse(29.5 * s, 31.2 * s, 3.8 * s, 1.9 * s, -0.5, 0, Math.PI * 2);
       ctx.fill();
-      // Specular dot on orange
-      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillStyle = '#fff7ed';
       ctx.beginPath();
-      ctx.arc(26.2 * s, 33.8 * s, 1.6 * s, 0, Math.PI * 2);
+      ctx.arc(32.5 * s, 43 * s, 5.5 * s, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = '#fb923c';
+      ctx.beginPath();
+      ctx.arc(32.5 * s, 43 * s, 4.5 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff7ed';
+      ctx.lineWidth = 0.8 * s;
+      for (let a = 0; a < 6; a++) {
+        const rad = (a * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(32.5 * s, 43 * s);
+        ctx.lineTo((32.5 + Math.cos(rad) * 4.5) * s, (43 + Math.sin(rad) * 4.5) * s);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.beginPath();
+      ctx.arc(22.8 * s, 35.6 * s, 1.6 * s, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fff7ed';
+      ctx.font = `bold ${3.9 * s}px sans-serif`;
+      ctx.fillText('1000ml', 27.5 * s, 53.2 * s);
       ctx.restore();
       break;
     }
@@ -1058,29 +1256,80 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
     }
 
     case 'letter': {
-      // Cream envelope sealed with a pink heart!
-      ctx.fillStyle = '#fef3c7';
-      ctx.strokeStyle = '#92400e';
-      ctx.lineWidth = 2.4 * s;
+      // Photorealistic cream kraft paper envelope with 3D burgundy wax seal
+      ctx.save();
+      ctx.translate(32 * s, 32 * s);
+      ctx.rotate(-0.08);
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
       ctx.beginPath();
-      ctx.roundRect(10 * s, 16 * s, 44 * s, 32 * s, 5 * s);
+      ctx.roundRect(-22 * s, -12 * s, 46 * s, 31 * s, 3 * s);
+      ctx.fill();
+
+      const envGrad = ctx.createLinearGradient(-23 * s, -16 * s, 23 * s, 16 * s);
+      envGrad.addColorStop(0, '#fffbeb');
+      envGrad.addColorStop(0.5, '#fef3c7');
+      envGrad.addColorStop(1, '#e7d5a8');
+      ctx.fillStyle = envGrad;
+      ctx.strokeStyle = '#a89060';
+      ctx.lineWidth = 1.2 * s;
+      ctx.beginPath();
+      ctx.roundRect(-23 * s, -15 * s, 46 * s, 30 * s, 2.5 * s);
       ctx.fill();
       ctx.stroke();
-      // Envelope flap
+
+      ctx.strokeStyle = 'rgba(146,115,65,0.45)';
+      ctx.lineWidth = 1 * s;
       ctx.beginPath();
-      ctx.moveTo(11 * s, 18 * s);
-      ctx.lineTo(32 * s, 34 * s);
-      ctx.lineTo(53 * s, 18 * s);
+      ctx.moveTo(-22.5 * s, 14.5 * s);
+      ctx.lineTo(-3 * s, -1 * s);
+      ctx.moveTo(22.5 * s, 14.5 * s);
+      ctx.lineTo(3 * s, -1 * s);
       ctx.stroke();
-      // Heart seal
-      ctx.fillStyle = '#f43f5e';
+
+      ctx.fillStyle = 'rgba(120,85,35,0.16)';
       ctx.beginPath();
-      ctx.arc(30 * s, 33 * s, 3.2 * s, 0, Math.PI * 2);
-      ctx.arc(34 * s, 33 * s, 3.2 * s, 0, Math.PI * 2);
-      ctx.moveTo(27 * s, 34.5 * s);
-      ctx.lineTo(32 * s, 40 * s);
-      ctx.lineTo(37 * s, 34.5 * s);
+      ctx.moveTo(-22.5 * s, -14.2 * s);
+      ctx.lineTo(0, 4.8 * s);
+      ctx.lineTo(22.5 * s, -14.2 * s);
+      ctx.closePath();
       ctx.fill();
+
+      const flapGrad = ctx.createLinearGradient(0, -15 * s, 0, 3 * s);
+      flapGrad.addColorStop(0, '#fffdf5');
+      flapGrad.addColorStop(1, '#f3e2b3');
+      ctx.fillStyle = flapGrad;
+      ctx.strokeStyle = '#b59c6b';
+      ctx.lineWidth = 1.1 * s;
+      ctx.beginPath();
+      ctx.moveTo(-22.8 * s, -14.8 * s);
+      ctx.lineTo(0, 3 * s);
+      ctx.lineTo(22.8 * s, -14.8 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.beginPath();
+      ctx.arc(0.8 * s, 3.2 * s, 6.2 * s, 0, Math.PI * 2);
+      ctx.fill();
+      const waxGrad = ctx.createRadialGradient(-1.8 * s, 0.2 * s, 1 * s, 0, 2.5 * s, 6.4 * s);
+      waxGrad.addColorStop(0, '#f87171');
+      waxGrad.addColorStop(0.45, '#dc2626');
+      waxGrad.addColorStop(1, '#7f1d1d');
+      ctx.fillStyle = waxGrad;
+      ctx.beginPath();
+      ctx.arc(0, 2.5 * s, 5.8 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(127,29,29,0.55)';
+      ctx.lineWidth = 1.1 * s;
+      ctx.beginPath();
+      ctx.arc(0, 2.5 * s, 3.9 * s, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(-2 * s, 0.5 * s, 1.5 * s, 0.9 * s, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
       break;
     }
 
@@ -1120,26 +1369,87 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
     }
 
     case 'sewing_kit': {
-      // Cute pink sewing box with spool & pincushion
-      ctx.fillStyle = '#db2777';
-      ctx.strokeStyle = '#500724';
-      ctx.lineWidth = 2.4 * s;
+      // Photorealistic 3D open portable sewing kit with colorful thread spools, steel scissors & pincushion
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
       ctx.beginPath();
-      ctx.roundRect(10 * s, 18 * s, 44 * s, 34 * s, 7 * s);
+      ctx.ellipse(32 * s, 55.5 * s, 23 * s, 4 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const lidGrad = ctx.createLinearGradient(12 * s, 8 * s, 52 * s, 24 * s);
+      lidGrad.addColorStop(0, '#f1f5f9');
+      lidGrad.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = lidGrad;
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.2 * s;
+      ctx.beginPath();
+      ctx.roundRect(12 * s, 9 * s, 40 * s, 16 * s, 4 * s);
       ctx.fill();
       ctx.stroke();
-      // Lid handle
+
+      const trayGrad = ctx.createLinearGradient(9 * s, 22 * s, 55 * s, 54 * s);
+      trayGrad.addColorStop(0, '#f8fafc');
+      trayGrad.addColorStop(0.5, '#e2e8f0');
+      trayGrad.addColorStop(1, '#94a3b8');
+      ctx.fillStyle = trayGrad;
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.4 * s;
       ctx.beginPath();
-      ctx.arc(32 * s, 18 * s, 8 * s, Math.PI, 0);
-      ctx.stroke();
-      // White heart emblem + spool
-      ctx.fillStyle = '#fce7f3';
-      ctx.beginPath();
-      ctx.arc(24 * s, 35 * s, 7 * s, 0, Math.PI * 2);
+      ctx.roundRect(9 * s, 22 * s, 46 * s, 31 * s, 5 * s);
       ctx.fill();
-      ctx.fillStyle = '#fde047';
-      ctx.fillRect(36 * s, 27 * s, 10 * s, 16 * s);
-      ctx.strokeRect(36 * s, 27 * s, 10 * s, 16 * s);
+      ctx.stroke();
+
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(12 * s, 25 * s, 40 * s, 25 * s, 3 * s);
+      ctx.fill();
+
+      const spoolColors = ['#ef4444', '#facc15', '#38bdf8', '#ec4899'];
+      spoolColors.forEach((col, i) => {
+        const sx = (14.5 + i * 6.3) * s;
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(sx, 27 * s, 4.8 * s, 1.8 * s);
+        ctx.fillRect(sx, 40.5 * s, 4.8 * s, 1.8 * s);
+        const sg = ctx.createLinearGradient(sx, 28.8 * s, sx + 4.8 * s, 28.8 * s);
+        sg.addColorStop(0, col);
+        sg.addColorStop(0.45, '#ffffff');
+        sg.addColorStop(0.65, col);
+        sg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = sg;
+        ctx.fillRect(sx + 0.4 * s, 28.8 * s, 4 * s, 11.7 * s);
+      });
+
+      const pinGrad = ctx.createRadialGradient(44 * s, 32 * s, 1 * s, 45 * s, 34 * s, 6 * s);
+      pinGrad.addColorStop(0, '#fb7185');
+      pinGrad.addColorStop(0.6, '#dc2626');
+      pinGrad.addColorStop(1, '#7f1d1d');
+      ctx.fillStyle = pinGrad;
+      ctx.beginPath();
+      ctx.arc(45 * s, 34 * s, 5.2 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(42 * s, 29.5 * s, 1.2 * s, 0, Math.PI * 2);
+      ctx.arc(47.5 * s, 29.8 * s, 1.2 * s, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1.8 * s;
+      ctx.beginPath();
+      ctx.moveTo(15 * s, 46.5 * s);
+      ctx.lineTo(38 * s, 44.5 * s);
+      ctx.moveTo(15 * s, 45 * s);
+      ctx.lineTo(38 * s, 47.5 * s);
+      ctx.stroke();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.6 * s;
+      ctx.beginPath();
+      ctx.arc(41.5 * s, 44.2 * s, 2.3 * s, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(41.5 * s, 47.8 * s, 2.3 * s, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
       break;
     }
 
@@ -1219,65 +1529,160 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
     }
 
     case 'eraser': {
-      // Classic two-tone plastic eraser in sleeve
+      // Photorealistic 3D isometric Japanese white PVC eraser in blue-white-black paper sleeve
       ctx.save();
-      ctx.translate(32 * s, 32 * s);
-      ctx.rotate(-0.22);
-      // White rubber part
-      ctx.fillStyle = '#f8fafc';
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2.5 * s;
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
       ctx.beginPath();
-      ctx.roundRect(-20 * s, -14 * s, 40 * s, 28 * s, 4 * s);
+      ctx.ellipse(33 * s, 48 * s, 22 * s, 6.5 * s, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 0.9 * s;
+      ctx.beginPath();
+      ctx.moveTo(10 * s, 30 * s);
+      ctx.lineTo(22 * s, 24 * s);
+      ctx.lineTo(31 * s, 30 * s);
+      ctx.lineTo(19 * s, 36 * s);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Blue paper sleeve
+
+      const rubGrad = ctx.createLinearGradient(10 * s, 30 * s, 19 * s, 46 * s);
+      rubGrad.addColorStop(0, '#f1f5f9');
+      rubGrad.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = rubGrad;
+      ctx.beginPath();
+      ctx.moveTo(10 * s, 30 * s);
+      ctx.lineTo(19 * s, 36 * s);
+      ctx.lineTo(19 * s, 45.5 * s);
+      ctx.lineTo(10 * s, 39.5 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.moveTo(19 * s, 36 * s);
+      ctx.lineTo(26 * s, 32.5 * s);
+      ctx.lineTo(26 * s, 42 * s);
+      ctx.lineTo(19 * s, 45.5 * s);
+      ctx.closePath();
+      ctx.fill();
+
       ctx.fillStyle = '#2563eb';
-      ctx.fillRect(-6 * s, -14 * s, 26 * s, 28 * s);
-      ctx.strokeRect(-6 * s, -14 * s, 26 * s, 28 * s);
-      // White & black stripes on sleeve
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillRect(-6 * s, -3 * s, 26 * s, 6 * s);
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.lineWidth = 1 * s;
+      ctx.beginPath();
+      ctx.moveTo(21 * s, 24.5 * s);
+      ctx.lineTo(44 * s, 13.5 * s);
+      ctx.lineTo(54 * s, 20 * s);
+      ctx.lineTo(31 * s, 31 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(25 * s, 27.1 * s);
+      ctx.lineTo(48 * s, 16.1 * s);
+      ctx.lineTo(51 * s, 18.1 * s);
+      ctx.lineTo(28 * s, 29.1 * s);
+      ctx.closePath();
+      ctx.fill();
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-6 * s, 5 * s, 26 * s, 5 * s);
+      ctx.beginPath();
+      ctx.moveTo(28 * s, 29.1 * s);
+      ctx.lineTo(51 * s, 18.1 * s);
+      ctx.lineTo(54 * s, 20 * s);
+      ctx.lineTo(31 * s, 31 * s);
+      ctx.closePath();
+      ctx.fill();
+
+      const sleeveSide = ctx.createLinearGradient(31 * s, 31 * s, 54 * s, 30 * s);
+      sleeveSide.addColorStop(0, '#1e293b');
+      sleeveSide.addColorStop(1, '#020617');
+      ctx.fillStyle = sleeveSide;
+      ctx.beginPath();
+      ctx.moveTo(31 * s, 31 * s);
+      ctx.lineTo(54 * s, 20 * s);
+      ctx.lineTo(54 * s, 30 * s);
+      ctx.lineTo(31 * s, 41 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 1.2 * s;
+      ctx.beginPath();
+      ctx.moveTo(21.5 * s, 24.8 * s);
+      ctx.lineTo(44 * s, 14 * s);
+      ctx.stroke();
       ctx.restore();
       break;
     }
 
     case 'paper': {
-      // Crisp white sheet of paper with folded corner & lines
-      ctx.fillStyle = '#f8fafc';
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.5 * s;
+      // Photorealistic fanned stack of crisp white blank memo/A4 paper sheets with soft shadows
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
       ctx.beginPath();
-      ctx.moveTo(14 * s, 8 * s);
-      ctx.lineTo(40 * s, 8 * s);
-      ctx.lineTo(50 * s, 18 * s);
-      ctx.lineTo(50 * s, 56 * s);
-      ctx.lineTo(14 * s, 56 * s);
-      ctx.closePath();
+      ctx.roundRect(14 * s, 12 * s, 38 * s, 45 * s, 2 * s);
       ctx.fill();
-      ctx.stroke();
 
-      // Folded corner
+      ctx.save();
+      ctx.translate(32 * s, 33 * s);
+      ctx.rotate(-0.08);
       ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.9 * s;
+      ctx.fillRect(-18 * s, -22 * s, 36 * s, 44 * s);
+      ctx.strokeRect(-18 * s, -22 * s, 36 * s, 44 * s);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(32 * s, 32 * s);
+      ctx.rotate(0.04);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 0.9 * s;
+      ctx.fillRect(-18 * s, -22 * s, 36 * s, 44 * s);
+      ctx.strokeRect(-18 * s, -22 * s, 36 * s, 44 * s);
+      ctx.restore();
+
+      const pageGrad = ctx.createLinearGradient(14 * s, 10 * s, 50 * s, 54 * s);
+      pageGrad.addColorStop(0, '#ffffff');
+      pageGrad.addColorStop(0.7, '#f8fafc');
+      pageGrad.addColorStop(1, '#e2e8f0');
+      ctx.fillStyle = pageGrad;
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1 * s;
       ctx.beginPath();
-      ctx.moveTo(40 * s, 8 * s);
-      ctx.lineTo(40 * s, 18 * s);
+      ctx.moveTo(14 * s, 10 * s);
+      ctx.lineTo(42 * s, 10 * s);
       ctx.lineTo(50 * s, 18 * s);
+      ctx.lineTo(50 * s, 54 * s);
+      ctx.lineTo(14 * s, 54 * s);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Lines
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 2 * s;
-      for (let y = 26; y <= 46; y += 7) {
-        ctx.beginPath();
-        ctx.moveTo(20 * s, y * s);
-        ctx.lineTo(44 * s, y * s);
-        ctx.stroke();
-      }
+      ctx.fillStyle = 'rgba(15,23,42,0.12)';
+      ctx.beginPath();
+      ctx.moveTo(40 * s, 10 * s);
+      ctx.lineTo(40 * s, 20 * s);
+      ctx.lineTo(50 * s, 20 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#f1f5f9';
+      ctx.beginPath();
+      ctx.moveTo(42 * s, 10 * s);
+      ctx.lineTo(42 * s, 18 * s);
+      ctx.lineTo(50 * s, 18 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
       break;
     }
 
@@ -1414,61 +1819,68 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
     }
 
     case 'pencil_case': {
-      // Zipped cloth pencil pouch with peeking pen & eraser
-      ctx.strokeStyle = '#1e3a8a';
-      ctx.lineWidth = 2.2 * s;
-      // Peeking pen tip on top-left
-      ctx.fillStyle = '#e2e8f0';
+      // Photorealistic 3D navy-blue woven canvas zippered pencil pouch with metal zipper pull
+      ctx.save();
+      ctx.translate(32 * s, 34 * s);
+      ctx.rotate(-0.12);
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.beginPath();
-      ctx.roundRect(14 * s, 9 * s, 6 * s, 16 * s, 2 * s);
+      ctx.ellipse(0, 15 * s, 24 * s, 5 * s, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#3b82f6';
-      ctx.fillRect(14.5 * s, 12 * s, 5 * s, 4 * s);
-      // Peeking eraser on top-right
-      ctx.fillStyle = '#f8fafc';
-      ctx.beginPath();
-      ctx.roundRect(38 * s, 11 * s, 11 * s, 13 * s, 2 * s);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#2563eb';
-      ctx.fillRect(38.5 * s, 17 * s, 10 * s, 6 * s);
-      // Main zipped pouch body
-      const pouchGrad = ctx.createLinearGradient(8 * s, 22 * s, 56 * s, 54 * s);
-      pouchGrad.addColorStop(0, '#60a5fa');
-      pouchGrad.addColorStop(0.5, '#2563eb');
-      pouchGrad.addColorStop(1, '#1e3a8a');
+
+      const pouchGrad = ctx.createLinearGradient(0, -14 * s, 0, 15 * s);
+      pouchGrad.addColorStop(0, '#3b5998');
+      pouchGrad.addColorStop(0.35, '#1e3a8a');
+      pouchGrad.addColorStop(0.8, '#172554');
+      pouchGrad.addColorStop(1, '#0f172a');
       ctx.fillStyle = pouchGrad;
-      ctx.beginPath();
-      ctx.roundRect(8 * s, 22 * s, 48 * s, 31 * s, 8 * s);
-      ctx.fill();
-      ctx.stroke();
-      // Zipper track & gold pull tab
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 2.2 * s;
-      ctx.setLineDash([2.5 * s, 2 * s]);
-      ctx.beginPath();
-      ctx.moveTo(11 * s, 28 * s);
-      ctx.lineTo(53 * s, 28 * s);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#facc15';
-      ctx.strokeStyle = '#854d0e';
+      ctx.strokeStyle = '#09122c';
       ctx.lineWidth = 1.4 * s;
       ctx.beginPath();
-      ctx.roundRect(47 * s, 25 * s, 8 * s, 6 * s, 2 * s);
+      ctx.roundRect(-24 * s, -12 * s, 48 * s, 26 * s, 9 * s);
       ctx.fill();
       ctx.stroke();
-      // Front label badge
-      ctx.fillStyle = '#eff6ff';
+
+      ctx.strokeStyle = 'rgba(147,197,253,0.22)';
+      ctx.lineWidth = 1 * s;
+      ctx.setLineDash([2 * s, 2 * s]);
       ctx.beginPath();
-      ctx.roundRect(22 * s, 35 * s, 20 * s, 10 * s, 3 * s);
+      ctx.roundRect(-21.5 * s, -9.5 * s, 43 * s, 21 * s, 7 * s);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(-20 * s, -11.5 * s, 40 * s, 3.6 * s);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.8 * s;
+      ctx.setLineDash([1.5 * s, 1.5 * s]);
+      ctx.beginPath();
+      ctx.moveTo(-19 * s, -9.7 * s);
+      ctx.lineTo(19 * s, -9.7 * s);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1 * s;
+      ctx.beginPath();
+      ctx.roundRect(14 * s, -11.5 * s, 5 * s, 4 * s, 1 * s);
       ctx.fill();
-      ctx.fillStyle = '#1d4ed8';
-      ctx.font = `bold ${7 * s}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('PEN', 32 * s, 40 * s);
+      ctx.stroke();
+      ctx.fillStyle = '#b45309';
+      ctx.beginPath();
+      ctx.roundRect(17.5 * s, -10.5 * s, 8.5 * s, 3.4 * s, 1.5 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#92400e';
+      ctx.strokeStyle = '#451a03';
+      ctx.lineWidth = 0.8 * s;
+      ctx.beginPath();
+      ctx.roundRect(8 * s, 3 * s, 10 * s, 6 * s, 1.2 * s);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
       break;
     }
 
@@ -1557,38 +1969,129 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
     }
 
     case 'juice_medium': {
-      // Realistic medium-size orange juice bottle with straw & label
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      // Photorealistic 3D Japanese 500ml Shine Muscat Grape Juice gable-top paper carton (紙パック)
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
       ctx.beginPath();
-      ctx.ellipse(32 * s, 57 * s, 13 * s, 3 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(32 * s, 57 * s, 17 * s, 3.5 * s, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Bottle cap
-      ctx.fillStyle = '#ea580c';
-      ctx.strokeStyle = '#7c2d12';
-      ctx.lineWidth = 1.8 * s;
+
+      ctx.fillStyle = '#f0fdf4';
+      ctx.strokeStyle = '#166534';
+      ctx.lineWidth = 1.2 * s;
       ctx.beginPath();
-      ctx.roundRect(25 * s, 8 * s, 14 * s, 6 * s, 2 * s);
-      ctx.fill();
-      ctx.stroke();
-      // Medium cylindrical bottle body
-      const medGrad = ctx.createLinearGradient(17 * s, 14 * s, 47 * s, 56 * s);
-      medGrad.addColorStop(0, '#fed7aa');
-      medGrad.addColorStop(0.35, '#fb923c');
-      medGrad.addColorStop(0.8, '#ea580c');
-      medGrad.addColorStop(1, '#9a3412');
-      ctx.fillStyle = medGrad;
-      ctx.beginPath();
-      ctx.roundRect(18 * s, 16 * s, 28 * s, 39 * s, 7 * s);
+      ctx.moveTo(19 * s, 13 * s);
+      ctx.lineTo(25 * s, 9.5 * s);
+      ctx.lineTo(44 * s, 9.5 * s);
+      ctx.lineTo(38 * s, 13 * s);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Label band
-      ctx.fillStyle = '#fff7ed';
-      ctx.fillRect(19 * s, 29 * s, 26 * s, 15 * s);
-      ctx.fillStyle = '#ea580c';
-      ctx.font = `bold ${8 * s}px sans-serif`;
+
+      const roofGrad = ctx.createLinearGradient(15 * s, 13 * s, 41 * s, 21.5 * s);
+      roofGrad.addColorStop(0, '#ecfdf5');
+      roofGrad.addColorStop(1, '#bbf7d0');
+      ctx.fillStyle = roofGrad;
+      ctx.beginPath();
+      ctx.moveTo(15 * s, 21.5 * s);
+      ctx.lineTo(19 * s, 13 * s);
+      ctx.lineTo(38 * s, 13 * s);
+      ctx.lineTo(41 * s, 21.5 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath();
+      ctx.moveTo(41 * s, 21.5 * s);
+      ctx.lineTo(38 * s, 13 * s);
+      ctx.lineTo(44 * s, 9.5 * s);
+      ctx.lineTo(48 * s, 18 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const bodyGrad = ctx.createLinearGradient(15 * s, 21.5 * s, 41 * s, 56 * s);
+      bodyGrad.addColorStop(0, '#f0fdf4');
+      bodyGrad.addColorStop(0.32, '#dcfce7');
+      bodyGrad.addColorStop(0.7, '#4ade80');
+      bodyGrad.addColorStop(1, '#15803d');
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(15 * s, 21.5 * s);
+      ctx.lineTo(41 * s, 21.5 * s);
+      ctx.lineTo(41 * s, 56 * s);
+      ctx.lineTo(15 * s, 56 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      const sideGrad = ctx.createLinearGradient(41 * s, 21.5 * s, 48 * s, 56 * s);
+      sideGrad.addColorStop(0, '#16a34a');
+      sideGrad.addColorStop(1, '#14532d');
+      ctx.fillStyle = sideGrad;
+      ctx.beginPath();
+      ctx.moveTo(41 * s, 21.5 * s);
+      ctx.lineTo(48 * s, 18 * s);
+      ctx.lineTo(48 * s, 52.5 * s);
+      ctx.lineTo(41 * s, 56 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(15.6 * s, 22.2 * s, 24.8 * s, 5.4 * s);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `bold ${3.9 * s}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('M', 32 * s, 36.5 * s);
+      ctx.fillText('MUSCAT', 28 * s, 25 * s);
+
+      const grapes: Array<[number, number]> = [
+        [24.5, 34.5],
+        [28, 34.5],
+        [31.5, 34.5],
+        [26, 38],
+        [29.8, 38],
+        [28, 41.6],
+      ];
+      ctx.strokeStyle = '#713f12';
+      ctx.lineWidth = 1.2 * s;
+      ctx.beginPath();
+      ctx.moveTo(28 * s, 32.5 * s);
+      ctx.lineTo(28 * s, 29.8 * s);
+      ctx.stroke();
+      ctx.fillStyle = '#16a34a';
+      ctx.beginPath();
+      ctx.ellipse(31.2 * s, 31 * s, 3.2 * s, 1.5 * s, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const [gx, gy] of grapes) {
+        const gGrad = ctx.createRadialGradient(
+          (gx - 0.8) * s,
+          (gy - 0.8) * s,
+          0.5 * s,
+          gx * s,
+          gy * s,
+          3.2 * s,
+        );
+        gGrad.addColorStop(0, '#ecfccb');
+        gGrad.addColorStop(0.45, '#84cc16');
+        gGrad.addColorStop(1, '#3f6212');
+        ctx.fillStyle = gGrad;
+        ctx.beginPath();
+        ctx.arc(gx * s, gy * s, 2.7 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.72)';
+        ctx.beginPath();
+        ctx.arc((gx - 0.8) * s, (gy - 0.9) * s, 0.7 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = '#f0fdf4';
+      ctx.font = `bold ${3.8 * s}px sans-serif`;
+      ctx.fillText('500ml', 28 * s, 52 * s);
+      ctx.restore();
       break;
     }
   }
@@ -1612,7 +2115,7 @@ export function getItemIconDataUrl(itemType: ItemTypeId): string {
   const cacheKey = `${itemType}_${currentPlushTextureMode}`;
   let cached = dataUrlCache.get(cacheKey);
   if (!cached) {
-    const canvas = drawItemToCanvas(itemType, 256);
+    const canvas = drawItemToCanvas(itemType, 384);
     cached = canvas.toDataURL('image/png');
     dataUrlCache.set(cacheKey, cached);
   }
@@ -1634,7 +2137,7 @@ export function getItemSpriteTexture(itemType: ItemTypeId): THREE.Texture {
       cached = imageLoader.load(`./items/${HIGH_RES_ITEM_IMAGES[itemType]}?v=2`);
       cached.colorSpace = THREE.SRGBColorSpace;
     } else {
-      const canvas = drawItemToCanvas(itemType, 256);
+      const canvas = drawItemToCanvas(itemType, 384);
       cached = new THREE.CanvasTexture(canvas);
       cached.colorSpace = THREE.SRGBColorSpace;
       cached.needsUpdate = true;
