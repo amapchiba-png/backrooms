@@ -1,6 +1,41 @@
 export interface TransceiverCallbacks {
+  getPlayerName: () => string;
   onSend: (mode: 'direct' | 'group', target: string, text: string) => void;
+  onSendVoiceChunk: (
+    mode: 'direct' | 'group',
+    target: string,
+    sampleRate: number,
+    pcm16Base64: string,
+  ) => void;
+  onIncomingVoice?: (sender: string, target: string) => void;
   onClose: () => void;
+}
+
+const VOICE_TARGET_SAMPLE_RATE = 12000;
+const VOICE_CHUNK_SAMPLES = 2400; // 200ms at 12kHz
+
+function pcm16ToBase64(samples: Int16Array): string {
+  const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToFloat32(b64: string): Float32Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const int16 = new Int16Array(bytes.buffer);
+  const float32 = new Float32Array(int16.length);
+  for (let i = 0; i < int16.length; i++) {
+    float32[i] = int16[i] / 32768;
+  }
+  return float32;
 }
 
 export class TransceiverModal {
@@ -14,11 +49,24 @@ export class TransceiverModal {
   private readonly messageInput: HTMLInputElement;
   private readonly logEl: HTMLDivElement;
   private readonly voiceBtn: HTMLButtonElement;
+  private readonly muteBtn: HTMLButtonElement;
   private readonly voiceStatusEl: HTMLSpanElement;
+  private readonly micMeterFillEl: HTMLDivElement;
   private readonly channel: BroadcastChannel | null;
+
   private voiceStream: MediaStream | null = null;
-  private mediaRecorder: MediaRecorder | null = null;
+  private captureCtx: AudioContext | null = null;
+  private captureProcessor: ScriptProcessorNode | null = null;
+  private captureSource: MediaStreamAudioSourceNode | null = null;
+  private playbackCtx: AudioContext | null = null;
+  private nextPlayTime = 0;
+  private pcmBuffer: number[] = [];
+
   private voiceActive = false;
+  private micMuted = false;
+  private activeVoiceTarget = '全体';
+  private activeVoiceMode: 'direct' | 'group' = 'group';
+  private lastIncomingToastAt = 0;
 
   constructor(callbacks: TransceiverCallbacks) {
     this.callbacks = callbacks;
@@ -28,18 +76,22 @@ export class TransceiverModal {
       <div class="modal-card helper-modal-card">
         <div class="modal-header">
           <h2 data-title>📻 トランシーバー</h2>
-          <button class="btn btn-secondary" data-action="close">閉じる</button>
+          <button class="btn btn-secondary" data-action="close">閉じる（通話継続）</button>
         </div>
         <div class="helper-form">
           <label data-target-label>連絡したい相手の名前</label>
-          <input type="text" data-target-input placeholder="例: Wanderer / M.E.G.隊員" maxlength="32" />
-          <label>メッセージ（任意）</label>
+          <input type="text" data-target-input placeholder="例: Wanderer / 空欄なら全員" maxlength="32" />
+          <label>テキストメッセージ（任意）</label>
           <input type="text" data-msg-input placeholder="例: Level 0にいます、応答せよ！" maxlength="120" />
           <div class="transceiver-btn-row">
-            <button class="btn btn-primary" data-action="send">📡 連絡する</button>
-            <button class="btn btn-accent" data-action="voice">🎙️ ボイスチャット開始</button>
+            <button class="btn btn-primary" data-action="send">📡 メッセージ送信</button>
+            <button class="btn btn-accent" data-action="voice">🎙️ ボイス通話開始</button>
           </div>
-          <span class="voice-status" data-voice-status>🎙️ ボイスチャット: 待機中</span>
+          <div class="voice-controls-row">
+            <button type="button" class="btn btn-small btn-secondary hidden" data-action="mute">🎙️ マイクON</button>
+            <div class="mic-meter"><div class="mic-meter-fill" data-mic-meter></div></div>
+          </div>
+          <span class="voice-status" data-voice-status>🎙️ ボイスチャット: 待機中（通話開始後は閉じても歩きながら通話できます）</span>
         </div>
         <div class="comms-log" data-log></div>
       </div>
@@ -51,12 +103,20 @@ export class TransceiverModal {
     this.messageInput = this.root.querySelector('[data-msg-input]')!;
     this.logEl = this.root.querySelector('[data-log]')!;
     this.voiceBtn = this.root.querySelector('[data-action="voice"]')!;
+    this.muteBtn = this.root.querySelector('[data-action="mute"]')!;
     this.voiceStatusEl = this.root.querySelector('[data-voice-status]')!;
+    this.micMeterFillEl = this.root.querySelector('[data-mic-meter]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
     this.root.querySelector('[data-action="send"]')?.addEventListener('click', () => this.submit());
     this.voiceBtn.addEventListener('click', () => {
       void this.toggleVoiceChat();
+    });
+    this.muteBtn.addEventListener('click', () => {
+      this.micMuted = !this.micMuted;
+      this.muteBtn.textContent = this.micMuted ? '🔇 ミュート中' : '🎙️ マイクON';
+      this.muteBtn.classList.toggle('btn-danger', this.micMuted);
+      this.muteBtn.classList.toggle('btn-secondary', !this.micMuted);
     });
 
     this.channel =
@@ -65,20 +125,21 @@ export class TransceiverModal {
       this.channel.onmessage = (event) => {
         const data = event.data as {
           kind?: 'voice' | 'text';
-          mode: string;
+          mode: 'direct' | 'group';
           target: string;
           sender: string;
           text?: string;
-          audioData?: ArrayBuffer;
-          mimeType?: string;
+          sampleRate?: number;
+          pcm16Base64?: string;
         };
-        if (data?.kind === 'voice' && data.audioData) {
-          const blob = new Blob([data.audioData], { type: data.mimeType || 'audio/webm' });
-          const url = URL.createObjectURL(blob);
-          const audio = new Audio(url);
-          audio.onended = () => URL.revokeObjectURL(url);
-          void audio.play().catch(() => URL.revokeObjectURL(url));
-          this.appendLog(`🔊 [ボイス受信 / ${data.target}] ${data.sender} が通話中...`, 'incoming');
+        if (data?.kind === 'voice' && data.pcm16Base64 && data.sampleRate) {
+          this.receiveVoiceChunk(
+            data.mode,
+            data.target,
+            data.sender,
+            data.sampleRate,
+            data.pcm16Base64,
+          );
         } else if (data && data.text) {
           this.appendLog(
             `[受信/${data.mode === 'group' ? `グループ:${data.target}` : `宛先:${data.target}`}] ${data.sender}: ${data.text}`,
@@ -89,85 +150,263 @@ export class TransceiverModal {
     }
   }
 
+  get isVoiceActive(): boolean {
+    return this.voiceActive;
+  }
+
+  private ensurePlaybackCtx(): AudioContext | null {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!this.playbackCtx) {
+      this.playbackCtx = new AudioCtx();
+    }
+    if (this.playbackCtx.state === 'suspended') {
+      void this.playbackCtx.resume().catch(() => {});
+    }
+    return this.playbackCtx;
+  }
+
+  private playRadioBeep(freq = 1150): void {
+    const ctx = this.ensurePlaybackCtx();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.06, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.085);
+  }
+
+  /**
+   * サーバーまたは別タブから届いたリアルタイム音声チャンクをトランシーバー音質で再生する
+   */
+  receiveVoiceChunk(
+    mode: 'direct' | 'group',
+    target: string,
+    sender: string,
+    sampleRate: number,
+    pcm16Base64: string,
+  ): void {
+    const myName = this.callbacks.getPlayerName().trim().toLowerCase();
+    const cleanTarget = target.trim().toLowerCase();
+    const isBroadcast = !cleanTarget || cleanTarget === '全体' || cleanTarget === 'all';
+
+    if (mode === 'direct' && !isBroadcast) {
+      const callingSender =
+        this.voiceActive && this.activeVoiceTarget.trim().toLowerCase() === sender.trim().toLowerCase();
+      if (cleanTarget !== myName && !callingSender) {
+        return;
+      }
+    } else if (mode === 'group' && !isBroadcast) {
+      const myGroup = this.targetInput.value.trim().toLowerCase() || this.activeVoiceTarget.trim().toLowerCase();
+      if (myGroup && myGroup !== '全体' && myGroup !== cleanTarget) {
+        return;
+      }
+    }
+
+    const ctx = this.ensurePlaybackCtx();
+    if (!ctx) return;
+
+    try {
+      const float32 = base64ToFloat32(pcm16Base64);
+      if (float32.length === 0) return;
+
+      const audioBuf = ctx.createBuffer(1, float32.length, sampleRate);
+      audioBuf.getChannelData(0).set(float32);
+
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+
+      // トランシーバーらしいクリアな無線帯域フィルタ（350Hz〜3400Hz）
+      const bandpass = ctx.createBiquadFilter();
+      bandpass.type = 'bandpass';
+      bandpass.frequency.value = 1450;
+      bandpass.Q.value = 0.7;
+
+      const gain = ctx.createGain();
+      gain.gain.value = 1.35;
+
+      src.connect(bandpass);
+      bandpass.connect(gain);
+      gain.connect(ctx.destination);
+
+      const now = ctx.currentTime;
+      if (this.nextPlayTime < now) {
+        this.nextPlayTime = now + 0.04;
+      }
+      src.start(this.nextPlayTime);
+      this.nextPlayTime += audioBuf.duration;
+
+      const nowMs = Date.now();
+      if (nowMs - this.lastIncomingToastAt > 3500) {
+        this.lastIncomingToastAt = nowMs;
+        this.playRadioBeep(1320);
+        this.appendLog(`🔊 [通話受信 / ${target || '全体'}] ${sender} が話しています`, 'incoming');
+        this.callbacks.onIncomingVoice?.(sender, target || '全体');
+      }
+    } catch {
+      // Ignore malformed chunk
+    }
+  }
+
   private async toggleVoiceChat(): Promise<void> {
     if (this.voiceActive) {
       this.stopVoiceChat();
       return;
     }
-    const target = this.targetInput.value.trim() || '全体チャンネル';
+    const target = this.targetInput.value.trim() || '全体';
     if (!navigator.mediaDevices?.getUserMedia) {
-      this.voiceStatusEl.textContent = '⚠ このブラウザはマイク通話に対応していません';
+      this.voiceStatusEl.textContent = '⚠ このブラウザはマイク通話に対応していません（HTTPS環境が必要です）';
       return;
     }
+
     try {
-      this.voiceStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.ensurePlaybackCtx();
+      this.voiceStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const capCtx = new AudioCtx();
+      if (capCtx.state === 'suspended') {
+        await capCtx.resume();
+      }
+      this.captureCtx = capCtx;
+
+      const source = capCtx.createMediaStreamSource(this.voiceStream);
+      const processor = capCtx.createScriptProcessor(4096, 1, 1);
+      // Silent sink so ScriptProcessorNode runs in all browsers without local echo
+      const silentGain = capCtx.createGain();
+      silentGain.gain.value = 0;
+
+      this.captureSource = source;
+      this.captureProcessor = processor;
+      this.pcmBuffer = [];
+      this.activeVoiceTarget = target;
+      this.activeVoiceMode = this.mode;
+      this.micMuted = false;
       this.voiceActive = true;
-      this.voiceBtn.textContent = '🔇 ボイスチャット終了';
+
+      const ratio = capCtx.sampleRate / VOICE_TARGET_SAMPLE_RATE;
+
+      processor.onaudioprocess = (ev) => {
+        if (!this.voiceActive) return;
+        const input = ev.inputBuffer.getChannelData(0);
+
+        // Compute RMS volume for live meter & noise gate
+        let sumSq = 0;
+        for (let i = 0; i < input.length; i++) {
+          sumSq += input[i] * input[i];
+        }
+        const rms = Math.sqrt(sumSq / input.length);
+        const meterPct = this.micMuted ? 0 : Math.min(100, Math.round(rms * 420));
+        this.micMeterFillEl.style.width = `${meterPct}%`;
+
+        if (this.micMuted || rms < 0.008) {
+          return;
+        }
+
+        // Downsample cleanly to 12kHz Int16 PCM
+        const outLen = Math.floor(input.length / ratio);
+        for (let i = 0; i < outLen; i++) {
+          const sample = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)]));
+          this.pcmBuffer.push(sample < 0 ? Math.round(sample * 32768) : Math.round(sample * 32767));
+        }
+
+        while (this.pcmBuffer.length >= VOICE_CHUNK_SAMPLES) {
+          const slice = this.pcmBuffer.splice(0, VOICE_CHUNK_SAMPLES);
+          const int16 = new Int16Array(slice);
+          const b64 = pcm16ToBase64(int16);
+          this.callbacks.onSendVoiceChunk(
+            this.activeVoiceMode,
+            this.activeVoiceTarget,
+            VOICE_TARGET_SAMPLE_RATE,
+            b64,
+          );
+          this.channel?.postMessage({
+            kind: 'voice',
+            mode: this.activeVoiceMode,
+            target: this.activeVoiceTarget,
+            sender: this.callbacks.getPlayerName(),
+            sampleRate: VOICE_TARGET_SAMPLE_RATE,
+            pcm16Base64: b64,
+          });
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(capCtx.destination);
+
+      this.playRadioBeep(980);
+      this.voiceBtn.textContent = '📞 ボイス通話終了';
       this.voiceBtn.classList.remove('btn-accent');
       this.voiceBtn.classList.add('btn-danger');
-      this.voiceStatusEl.textContent = `🎙️ ボイス通話中（宛先: ${target}）— マイク音声を送信中`;
-      this.appendLog(`🎙️ [ボイス開始 → ${target}] マイク接続完了`, 'sent');
-
-      if (typeof MediaRecorder !== 'undefined') {
-        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
-        const recorder = mimeType
-          ? new MediaRecorder(this.voiceStream, { mimeType })
-          : new MediaRecorder(this.voiceStream);
-        this.mediaRecorder = recorder;
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0 && this.channel && this.voiceActive) {
-            void ev.data.arrayBuffer().then((buf) => {
-              this.channel?.postMessage({
-                kind: 'voice',
-                mode: this.mode,
-                target,
-                sender: 'あなた',
-                audioData: buf,
-                mimeType: ev.data.type,
-              });
-            });
-          }
-        };
-        recorder.start(1600);
-      }
+      this.muteBtn.classList.remove('hidden');
+      this.muteBtn.textContent = '🎙️ マイクON';
+      this.muteBtn.classList.remove('btn-danger');
+      this.muteBtn.classList.add('btn-secondary');
+      this.voiceStatusEl.textContent = `🎙️ オンライン通話中（${target}）— 閉じても歩きながら通話できます！`;
+      this.appendLog(`🎙️ [オンライン通話開始 → ${target}] リアルタイム音声送信中`, 'sent');
     } catch {
       this.voiceStatusEl.textContent = '⚠ マイクの許可が必要です（ブラウザ設定を確認してください）';
     }
   }
 
-  private stopVoiceChat(): void {
+  stopVoiceChat(): void {
     this.voiceActive = false;
-    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
-      this.mediaRecorder.stop();
+    this.micMuted = false;
+    this.pcmBuffer = [];
+    this.micMeterFillEl.style.width = '0%';
+    if (this.captureProcessor) {
+      this.captureProcessor.disconnect();
+      this.captureProcessor = null;
     }
-    this.mediaRecorder = null;
+    if (this.captureSource) {
+      this.captureSource.disconnect();
+      this.captureSource = null;
+    }
+    if (this.captureCtx) {
+      void this.captureCtx.close().catch(() => {});
+      this.captureCtx = null;
+    }
     if (this.voiceStream) {
       this.voiceStream.getTracks().forEach((t) => t.stop());
       this.voiceStream = null;
     }
-    this.voiceBtn.textContent = '🎙️ ボイスチャット開始';
+    this.voiceBtn.textContent = '🎙️ ボイス通話開始';
     this.voiceBtn.classList.remove('btn-danger');
     this.voiceBtn.classList.add('btn-accent');
-    this.voiceStatusEl.textContent = '🎙️ ボイスチャット: 待機中';
+    this.muteBtn.classList.add('hidden');
+    this.voiceStatusEl.textContent = '🎙️ ボイスチャット: 待機中（通話開始後は閉じても歩きながら通話できます）';
   }
 
   open(mode: 'direct' | 'group'): void {
     this.mode = mode;
+    this.ensurePlaybackCtx();
     if (mode === 'direct') {
-      this.titleEl.textContent = '📻 トランシーバー（個人連絡）';
-      this.targetLabelEl.textContent = '連絡したい相手の名前';
-      this.targetInput.placeholder = '例: タロウ / M.E.G.探索者';
+      this.titleEl.textContent = '📻 トランシーバー（個人連絡・通話）';
+      this.targetLabelEl.textContent = '連絡したい相手の名前（空欄で全員）';
+      this.targetInput.placeholder = '例: タロウ / 空欄なら全員に届く';
     } else {
-      this.titleEl.textContent = '📡 トランシーバー（グループ連絡）';
-      this.targetLabelEl.textContent = '連絡したいグループ名';
-      this.targetInput.placeholder = '例: 脱出チームA / Level3999攻略班';
+      this.titleEl.textContent = '📡 トランシーバー（グループ連絡・通話）';
+      this.targetLabelEl.textContent = '連絡したいグループ名（空欄で全体）';
+      this.targetInput.placeholder = '例: 脱出チームA / 空欄なら全体';
     }
     this.root.classList.remove('hidden');
     this.targetInput.focus();
   }
 
   close(): void {
-    this.stopVoiceChat();
+    // ボイス通話は閉じても継続し、探索しながら話せるようにする！
     this.root.classList.add('hidden');
     this.callbacks.onClose();
   }

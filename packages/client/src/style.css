@@ -1838,6 +1838,28 @@ canvas {
   font-weight: 700;
 }
 
+.voice-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mic-meter {
+  flex: 1;
+  height: 10px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.mic-meter-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #22c55e, #facc15, #ef4444);
+  transition: width 0.08s linear;
+}
+
 .bird-mail-card {
   background: #fef3c7;
   color: #451a03;

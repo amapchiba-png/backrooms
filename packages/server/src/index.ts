@@ -93,6 +93,23 @@ wss.on('connection', (socket) => {
         );
         break;
       }
+
+      case 'voice_chunk': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'voice_chunk',
+            mode: message.mode,
+            target: message.target,
+            sender: message.sender,
+            sampleRate: message.sampleRate,
+            pcm16Base64: message.pcm16Base64,
+          },
+          playerId,
+        );
+        break;
+      }
     }
   });
 

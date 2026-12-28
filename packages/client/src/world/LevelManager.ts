@@ -409,7 +409,8 @@ export class LevelManager {
       this.root.add(sun);
     }
 
-    this.gridSize = levelId === 'test-room' ? 7 : 30;
+    this.gridSize =
+      levelId === 'test-room' ? 7 : levelId === 'level-1' && level1Stage === 1 ? 10 : 30;
     this.grid =
       levelId === 'test-room'
         ? this.generateTestRoomGrid(this.gridSize)

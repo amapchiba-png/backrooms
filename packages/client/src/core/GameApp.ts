@@ -303,6 +303,7 @@ export class GameApp {
     });
 
     this.transceiverModal = new TransceiverModal({
+      getPlayerName: () => this.inventory.playerName,
       onSend: (mode, target, text) => {
         this.network.send({
           type: 'transceiver',
@@ -311,6 +312,21 @@ export class GameApp {
           sender: this.inventory.playerName,
           text,
         });
+      },
+      onSendVoiceChunk: (mode, target, sampleRate, pcm16Base64) => {
+        this.network.send({
+          type: 'voice_chunk',
+          mode,
+          target,
+          sender: this.inventory.playerName,
+          sampleRate,
+          pcm16Base64,
+        });
+      },
+      onIncomingVoice: (sender, target) => {
+        if (this.mode === 'playing') {
+          this.hud.showToast(`📻 [通話受信 / ${target}] ${sender} が話しています`, 2400);
+        }
       },
       onClose: () => {
         if (this.mode === 'playing') {
@@ -449,6 +465,14 @@ export class GameApp {
         this.transceiverModal.appendLog(
           `[通信/${msg.mode === 'group' ? `#${msg.target}` : msg.target}] ${msg.sender}: ${msg.text}`,
           'incoming',
+        );
+      } else if (msg.type === 'voice_chunk') {
+        this.transceiverModal.receiveVoiceChunk(
+          msg.mode,
+          msg.target,
+          msg.sender,
+          msg.sampleRate,
+          msg.pcm16Base64,
         );
       }
     });

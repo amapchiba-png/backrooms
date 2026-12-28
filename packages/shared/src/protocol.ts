@@ -18,7 +18,15 @@ export type ClientMessage =
   | { type: 'join'; roomId: string; playerName: string }
   | { type: 'state'; position: Vec3; rotationY: number; levelKey?: string }
   | { type: 'ping'; timestamp: number }
-  | { type: 'transceiver'; mode: 'direct' | 'group'; target: string; sender: string; text: string };
+  | { type: 'transceiver'; mode: 'direct' | 'group'; target: string; sender: string; text: string }
+  | {
+      type: 'voice_chunk';
+      mode: 'direct' | 'group';
+      target: string;
+      sender: string;
+      sampleRate: number;
+      pcm16Base64: string;
+    };
 
 export type ServerMessage =
   | {
@@ -33,4 +41,12 @@ export type ServerMessage =
   | { type: 'state_snapshot'; players: PlayerState[] }
   | { type: 'pong'; timestamp: number; serverTime: number }
   | { type: 'transceiver_msg'; mode: 'direct' | 'group'; target: string; sender: string; text: string }
+  | {
+      type: 'voice_chunk';
+      mode: 'direct' | 'group';
+      target: string;
+      sender: string;
+      sampleRate: number;
+      pcm16Base64: string;
+    }
   | { type: 'error'; message: string };
