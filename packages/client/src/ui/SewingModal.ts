@@ -10,6 +10,7 @@ export class SewingModal {
   private readonly listEl: HTMLDivElement;
   private readonly statusEl: HTMLDivElement;
   private withLight = false;
+  private isMiniPlush = false;
   private isOpen = false;
 
   constructor(inventory: InventoryManager, onClose: () => void) {
@@ -74,6 +75,9 @@ export class SewingModal {
           <button type="button" class="btn btn-small ${this.withLight ? 'btn-accent' : 'btn-secondary'}" data-toggle-light>
             🔦 ライトを入れる: ${this.withLight ? 'ON' : 'OFF'} (所持:${totalLights})
           </button>
+          <button type="button" class="btn btn-small ${this.isMiniPlush ? 'btn-accent' : 'btn-secondary'}" data-toggle-mini>
+            🧸 小さいぬい (2×2・効果半減・気配軽減): ${this.isMiniPlush ? 'ON' : 'OFF'}
+          </button>
         </div>
       </div>
     `;
@@ -92,11 +96,17 @@ export class SewingModal {
       this.withLight = !this.withLight;
       this.render();
     });
+    this.matBarEl.querySelector('[data-toggle-mini]')?.addEventListener('click', () => {
+      this.isMiniPlush = !this.isMiniPlush;
+      this.render();
+    });
 
     this.listEl.innerHTML = '';
     for (const plushId of PLUSH_CRAFT_LIST) {
       const def = ITEM_DEFINITIONS[plushId];
-      const cost = def.clothCost ?? 2;
+      const cost = this.isMiniPlush
+        ? Math.max(1, Math.ceil((def.clothCost ?? 2) / 2))
+        : (def.clothCost ?? 2);
       const canCraft =
         totalNeedle >= 1 && totalCloth >= cost && (!this.withLight || totalLights >= 1);
 
@@ -105,7 +115,7 @@ export class SewingModal {
       card.innerHTML = `
         <img class="shop-item-img" src="${getItemIconDataUrl(plushId)}" alt="${def.name}" />
         <div class="shop-card-body">
-          <div class="shop-item-name">${def.name} <small>(5×5)</small></div>
+          <div class="shop-item-name">${this.isMiniPlush ? '小さい' : ''}${def.name} <small>(${this.isMiniPlush ? '2×2・効果半減・気配軽減' : '5×5'})</small></div>
           <div class="shop-item-desc">${def.description}</div>
         </div>
         <button class="btn ${canCraft ? 'btn-primary' : 'btn-secondary'} btn-small" ${canCraft ? '' : 'disabled'}>
@@ -118,9 +128,10 @@ export class SewingModal {
           totalCloth,
           totalNeedle,
           this.withLight,
+          this.isMiniPlush,
         );
         if (res.ok) {
-          this.statusEl.textContent = `🎉 「${def.name}${res.lightAttached ? ' 🔦ライト装着済' : ''}」を手作りしました！${res.needleBroke ? '（⚠ 針が1本折れました）' : ''}`;
+          this.statusEl.textContent = `🎉 「${res.isMiniPlush ? '小さい' : ''}${def.name}${res.lightAttached ? ' 🔦ライト装着済' : ''}」を手作りしました！${res.needleBroke ? '（⚠ 針が1本折れました）' : ''}`;
         } else if (res.reason) {
           this.statusEl.textContent = res.reason;
         }

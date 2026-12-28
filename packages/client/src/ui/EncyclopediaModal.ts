@@ -6,6 +6,190 @@ import {
 } from '@backrooms/shared';
 import { getItemIconDataUrl } from '../inventory/ItemArt';
 
+const entityPortraitCache = new Map<string, string>();
+
+/**
+ * 図鑑の敵（エンティティ）アイコンを絵文字ではなく、ゲーム内の実物3Dモデルに忠実なリアル肖像画として描画する
+ */
+function getEntityPortraitDataUrl(entityId: string): string {
+  const cached = entityPortraitCache.get(entityId);
+  if (cached) return cached;
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const bg = ctx.createRadialGradient(64, 60, 8, 64, 64, 62);
+  bg.addColorStop(0, '#1e293b');
+  bg.addColorStop(1, '#020617');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  if (entityId === 'smiler') {
+    ctx.fillStyle = '#030306';
+    ctx.beginPath();
+    ctx.arc(64, 64, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(46, 48, 8, 0, Math.PI * 2);
+    ctx.arc(82, 48, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(64, 64, 28, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+    for (let i = -3; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(64 + i * 7, 74 + Math.abs(i) * 2);
+      ctx.lineTo(64 + i * 7 - 3, 86 + Math.abs(i));
+      ctx.lineTo(64 + i * 7 + 3, 86 + Math.abs(i));
+      ctx.fill();
+    }
+  } else if (entityId === 'bacteria') {
+    ctx.strokeStyle = '#09090b';
+    ctx.lineWidth = 6;
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath();
+      ctx.moveTo(64 + (i - 2.5) * 8, 120);
+      ctx.quadraticCurveTo(64 + (i - 2.5) * 16, 65, 64 + (i - 2.5) * 5, 22);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#111114';
+    ctx.beginPath();
+    ctx.arc(64, 34, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe066';
+    ctx.beginPath();
+    ctx.arc(57, 32, 3.5, 0, Math.PI * 2);
+    ctx.arc(71, 32, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (entityId === 'skin_stealer') {
+    ctx.fillStyle = '#d6c7b2';
+    ctx.beginPath();
+    ctx.ellipse(64, 58, 28, 36, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#090505';
+    ctx.beginPath();
+    ctx.arc(52, 48, 8, 0, Math.PI * 2);
+    ctx.arc(76, 48, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(52, 48, 2.8, 0, Math.PI * 2);
+    ctx.arc(76, 48, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#450a0a';
+    ctx.fillRect(46, 68, 36, 16);
+  } else if (entityId === 'hound') {
+    ctx.fillStyle = '#9ca3af';
+    ctx.beginPath();
+    ctx.ellipse(64, 68, 34, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.moveTo(26, 56);
+    ctx.quadraticCurveTo(64, 8, 102, 56);
+    ctx.lineTo(94, 78);
+    ctx.lineTo(34, 78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffe066';
+    ctx.beginPath();
+    ctx.arc(50, 58, 5.5, 0, Math.PI * 2);
+    ctx.arc(78, 58, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (entityId === 'partygoer') {
+    ctx.fillStyle = '#d9b83c';
+    ctx.beginPath();
+    ctx.arc(64, 58, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(50, 48, 5, 0, Math.PI * 2);
+    ctx.arc(78, 48, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(64, 60, 18, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+  } else if (entityId === 'deathmoth') {
+    ctx.fillStyle = '#9c7a4c';
+    ctx.beginPath();
+    ctx.ellipse(34, 62, 28, 36, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(94, 62, 28, 36, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#4a3b2c';
+    ctx.beginPath();
+    ctx.ellipse(64, 64, 14, 34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe066';
+    ctx.beginPath();
+    ctx.arc(58, 42, 4, 0, Math.PI * 2);
+    ctx.arc(70, 42, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (entityId === 'clump') {
+    ctx.strokeStyle = '#7f3f3f';
+    ctx.lineWidth = 8;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(64, 64);
+      ctx.lineTo(64 + Math.cos(a) * 52, 64 + Math.sin(a) * 52);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#6b2c2c';
+    ctx.beginPath();
+    ctx.arc(64, 64, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe066';
+    ctx.beginPath();
+    ctx.arc(55, 58, 4, 0, Math.PI * 2);
+    ctx.arc(73, 58, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (entityId === 'level7_fish') {
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.ellipse(64, 66, 46, 30, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(46, 56, 6, 0, Math.PI * 2);
+    ctx.arc(82, 56, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    for (let i = -3; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(64 + i * 9, 74);
+      ctx.lineTo(64 + i * 9 - 4, 86);
+      ctx.lineTo(64 + i * 9 + 4, 86);
+      ctx.fill();
+    }
+  } else {
+    // wretch / faceling / shadow
+    const col =
+      entityId === 'wretch' ? '#7a1c1c' : entityId === 'faceling' ? '#d8c8b8' : '#1e1b4b';
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(64, 52, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(42, 78, 44, 42);
+    if (entityId !== 'faceling') {
+      ctx.fillStyle = entityId === 'wretch' ? '#ff2a2a' : '#ffe066';
+      ctx.beginPath();
+      ctx.arc(54, 48, 4.5, 0, Math.PI * 2);
+      ctx.arc(74, 48, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const url = c.toDataURL('image/png');
+  entityPortraitCache.set(entityId, url);
+  return url;
+}
+
 interface EntityLoreEntry {
   id: string;
   name: string;
@@ -246,7 +430,7 @@ export class EncyclopediaModal {
               ? '#38bdf8'
               : '#4ade80';
       card.innerHTML = `
-        <div class="shop-icon-emoji" style="font-size:32px;">${e.emoji}</div>
+        <img class="shop-item-img" src="${getEntityPortraitDataUrl(e.id)}" alt="${e.name}" style="border-radius:10px;border:1px solid ${dangerColor};" />
         <div class="shop-card-body">
           <div class="shop-item-name">
             ${e.name} <small style="opacity:0.75;">(${e.enName})</small>

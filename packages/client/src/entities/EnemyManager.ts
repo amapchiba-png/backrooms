@@ -147,6 +147,8 @@ export class EnemyManager {
       playerInSafeRefuge?: boolean;
       flashlightOn?: boolean;
       playerYaw?: number;
+      /** 小さいぬいぐるみ所持による気配軽減（敵の視認距離を大幅に縮める） */
+      stealthMultiplier?: number;
     },
   ): {
     caughtBy: WanderingEnemy | null;
@@ -234,11 +236,12 @@ export class EnemyManager {
         }
       }
 
+      const detectRange = 12.5 * (opts?.stealthMultiplier ?? 1.0);
       const canSee =
         enemy.state !== 'flee' &&
         !opts?.playerInSafeRefuge &&
         dy < 2.2 &&
-        dist < 12.5 &&
+        dist < detectRange &&
         levels.hasLineOfSight(
           new THREE.Vector3(enemy.position.x, enemy.position.y + 1.4, enemy.position.z),
           new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z),

@@ -575,15 +575,22 @@ export class MiniContainerModal {
   private render(): void {
     const is3 = this.kind === '3';
     this.titleEl.textContent = is3
-      ? `📦 入れ物（3×x・x×3専用 / 最大${MINI_CONTAINER_CAPACITY}個）`
-      : `📦 入れ物（x×4・4×x専用 / 最大${MINI_CONTAINER_CAPACITY}個）`;
+      ? `📦 入れ物B（なんでも最大${MINI_CONTAINER_CAPACITY}個）`
+      : `📦 入れ物（なんでも最大${MINI_CONTAINER_CAPACITY}個）`;
 
     const total = is3
       ? this.inventory.getMiniContainer3Total()
       : this.inventory.getMiniContainerTotal();
     const pct = Math.round((total / MINI_CONTAINER_CAPACITY) * 100);
-    const eligibleTypes = is3 ? getMiniContainer3EligibleTypes() : getMiniContainerEligibleTypes();
-    const labelSpec = is3 ? '3×x / x×3' : 'x×4 / 4×x';
+    const eligibleTypes = (is3 ? getMiniContainer3EligibleTypes() : getMiniContainerEligibleTypes()).filter(
+      (tid) => {
+        const st = is3
+          ? this.inventory.getMiniContainer3Count(tid)
+          : this.inventory.getMiniContainerCount(tid);
+        return st > 0 || this.inventory.countItemType(tid) > 0;
+      },
+    );
+    const labelSpec = '所持';
 
     this.bodyEl.innerHTML = `
       <div class="shop-balance-bar" style="margin-bottom:8px;">

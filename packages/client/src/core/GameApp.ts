@@ -2048,10 +2048,15 @@ export class GameApp {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      this.player.stamina = 100;
+      const gain = item.isMiniPlush ? 50 : 100;
+      this.player.stamina = Math.min(100, this.player.stamina + gain);
       this.player.staminaExhausted = false;
       this.audio.playUseItem();
-      this.hud.showToast('🐶 犬のぬいぐるみの癒やし！スタミナ全回復＆持っている間スタミナ回復UP！');
+      this.hud.showToast(
+        item.isMiniPlush
+          ? '🐶 小さい犬ぬい（効果半減・気配軽減）！スタミナ+50＆敵に気づかれにくくなります！'
+          : '🐶 犬のぬいぐるみの癒やし！スタミナ全回復＆持っている間スタミナ回復UP！',
+      );
       return;
     }
 
@@ -2118,13 +2123,16 @@ export class GameApp {
         return;
       }
       if (this.mode === 'playing') {
-        const hitId = this.enemies.slowNearestEnemy(this.player.position, 11, 15);
+        const slowSec = item.isMiniPlush ? 7.5 : 15;
+        const hitId = this.enemies.slowNearestEnemy(this.player.position, 11, slowSec);
         if (hitId) {
           this.inventory.removeItem(item.instanceId);
           this.broadcastWorldEvent('enemy_slowed', hitId);
           this.audio.playDanger();
           this.hud.showToast(
-            '🦁 ライオンが敵を攻撃して速度を下げた！（ライオンのぬいぐるみは消えました）',
+            item.isMiniPlush
+              ? '🦁 小さいライオンが敵を攻撃して速度を下げた（効果半減・7.5秒）！'
+              : '🦁 ライオンが敵を攻撃して速度を下げた！（ライオンのぬいぐるみは消えました）',
             3200,
           );
         } else {
@@ -2680,6 +2688,7 @@ export class GameApp {
         playerInSafeRefuge: playerInRefuge,
         flashlightOn: this.player.flashlightOn,
         playerYaw: this.player.yaw,
+        stealthMultiplier: this.inventory.hasMiniPlushEquipped() ? 0.55 : 1.0,
       },
     );
 
@@ -2810,22 +2819,36 @@ export class GameApp {
 
     if (caughtBy && this.player.invincibleTimer <= 0) {
       if (this.inventory.hasAxolotlInMainHand()) {
+        const isMini = Boolean(this.inventory.mainHand?.isMiniPlush);
         this.inventory.consumeAxolotlInMainHand();
-        this.enemies.repelEnemy(caughtBy, this.levels);
-        this.player.invincibleTimer = 4.5;
-        this.audio.playAxolotlRescue();
-        this.hud.showToast(
-          '🩷 ウーパールーパーのぬいぐるみが身代わりになった！死亡を免れた！',
-          4000,
-        );
-      } else if (this.inventory.hasTurtleInMainHand()) {
-        // 亀のぬいぐるみ：40%の確率で死亡を免れる（一度使うとなくなる）
-        this.inventory.consumeMainHandPlush();
-        if (Math.random() < 0.4) {
+        if (!isMini || Math.random() < 0.5) {
           this.enemies.repelEnemy(caughtBy, this.levels);
-          this.player.invincibleTimer = 4.5;
+          this.player.invincibleTimer = isMini ? 2.5 : 4.5;
           this.audio.playAxolotlRescue();
-          this.hud.showToast('🐢 亀のぬいぐるみが甲羅で守ってくれた（40%成功）！死亡を免れた！', 4000);
+          this.hud.showToast(
+            isMini
+              ? '🩷 小さいウーパールーパーが身代わりになった（50%成功）！死亡を免れた！'
+              : '🩷 ウーパールーパーのぬいぐるみが身代わりになった！死亡を免れた！',
+            4000,
+          );
+        } else {
+          this.audio.playDanger();
+          this.triggerGameOver();
+          return;
+        }
+      } else if (this.inventory.hasTurtleInMainHand()) {
+        // 亀のぬいぐるみ：通常40% / 小さいぬい20% の確率で死亡を免れる（一度使うとなくなる）
+        const isMini = Boolean(this.inventory.mainHand?.isMiniPlush);
+        const saveChance = isMini ? 0.2 : 0.4;
+        this.inventory.consumeMainHandPlush();
+        if (Math.random() < saveChance) {
+          this.enemies.repelEnemy(caughtBy, this.levels);
+          this.player.invincibleTimer = isMini ? 2.5 : 4.5;
+          this.audio.playAxolotlRescue();
+          this.hud.showToast(
+            `🐢 ${isMini ? '小さい' : ''}亀のぬいぐるみが甲羅で守ってくれた（${Math.round(saveChance * 100)}%成功）！`,
+            4000,
+          );
         } else {
           this.audio.playDanger();
           this.triggerGameOver();

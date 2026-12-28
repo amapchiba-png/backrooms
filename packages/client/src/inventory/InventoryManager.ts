@@ -20,14 +20,12 @@ export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
 export const BATTERY_CASE_CAPACITY = 40;
 export const LIGHT_CASE_CAPACITY = 40;
-export const MINI_CONTAINER_CAPACITY = 50;
+export const MINI_CONTAINER_CAPACITY = 20;
 export const TEMP_TRAY_CAPACITY = 6;
 
 export function isMiniContainerEligible(typeId: ItemTypeId): boolean {
   if (typeId === 'mini_container' || typeId === 'mini_container_3') return false;
-  const def = ITEM_DEFINITIONS[typeId];
-  if (!def) return false;
-  return def.width === 4 || def.height === 4;
+  return Boolean(ITEM_DEFINITIONS[typeId]);
 }
 
 export function getMiniContainerEligibleTypes(): ItemTypeId[] {
@@ -35,14 +33,11 @@ export function getMiniContainerEligibleTypes(): ItemTypeId[] {
 }
 
 export function isMiniContainer3Eligible(typeId: ItemTypeId): boolean {
-  if (typeId === 'mini_container' || typeId === 'mini_container_3') return false;
-  const def = ITEM_DEFINITIONS[typeId];
-  if (!def) return false;
-  return def.width === 3 || def.height === 3;
+  return isMiniContainerEligible(typeId);
 }
 
 export function getMiniContainer3EligibleTypes(): ItemTypeId[] {
-  return (Object.keys(ITEM_DEFINITIONS) as ItemTypeId[]).filter(isMiniContainer3Eligible);
+  return getMiniContainerEligibleTypes();
 }
 
 export interface LetterMetadata {
@@ -61,6 +56,8 @@ export interface InventoryItem {
   letterMeta?: LetterMetadata;
   /** ぬいぐるみにライトを装着済み（持ったまま懐中電灯が使える！） */
   hasLightAttached?: boolean;
+  /** 裁縫セットで作った「小さいぬいぐるみ」（2×2・効果半減・プレイヤーの気配を小さくしてくれる！） */
+  isMiniPlush?: boolean;
 }
 
 export interface DiscoveredLevelMap {
@@ -279,9 +276,22 @@ export class InventoryManager {
     return { cols: SMALL_BAG_COLS, rows: SMALL_BAG_ROWS };
   }
 
-  getItemSize(typeId: ItemTypeId, rotated: boolean): { w: number; h: number } {
+  getItemSize(
+    typeId: ItemTypeId,
+    rotated: boolean,
+    isMiniPlush = false,
+  ): { w: number; h: number } {
+    if (isMiniPlush) return { w: 2, h: 2 };
     const def = ITEM_DEFINITIONS[typeId];
     return rotated ? { w: def.height, h: def.width } : { w: def.width, h: def.height };
+  }
+
+  getInstanceSize(item: InventoryItem, rotatedOverride?: boolean): { w: number; h: number } {
+    return this.getItemSize(item.typeId, rotatedOverride ?? item.rotated, Boolean(item.isMiniPlush));
+  }
+
+  hasMiniPlushEquipped(): boolean {
+    return Boolean(this.mainHand?.isMiniPlush || this.subHand?.isMiniPlush);
   }
 
   canPlace(
@@ -303,7 +313,7 @@ export class InventoryManager {
     for (const existing of this.items) {
       if (existing.bag !== bag) continue;
       if (ignoreInstanceId && existing.instanceId === ignoreInstanceId) continue;
-      const es = this.getItemSize(existing.typeId, existing.rotated);
+      const es = this.getInstanceSize(existing);
       const overlap =
         x < existing.x + es.w &&
         x + w > existing.x &&
@@ -1352,9 +1362,12 @@ export class InventoryManager {
     availableCloth?: number,
     availableNeedle?: number,
     withLight = false,
-  ): { ok: boolean; needleBroke?: boolean; lightAttached?: boolean; reason?: string } {
+    isMiniPlush = false,
+  ): { ok: boolean; needleBroke?: boolean; lightAttached?: boolean; isMiniPlush?: boolean; reason?: string } {
     const def = ITEM_DEFINITIONS[targetPlushId];
-    const clothNeeded = def.clothCost ?? 2;
+    const clothNeeded = isMiniPlush
+      ? Math.max(1, Math.ceil((def.clothCost ?? 2) / 2))
+      : (def.clothCost ?? 2);
     const totalCloth = this.sewingStoredCloth + this.countItemType('cloth');
     const totalNeedle = this.sewingStoredNeedle + this.countItemType('needle');
     const needleCount = availableNeedle ?? totalNeedle;
@@ -1366,7 +1379,7 @@ export class InventoryManager {
     if (clothCount < clothNeeded || totalCloth < clothNeeded) {
       return {
         ok: false,
-        reason: `🧵 ${def.name}を作るには布が${clothNeeded}枚必要です（合計: ${totalCloth}枚）`,
+        reason: `🧵 ${isMiniPlush ? '小さい' : ''}${def.name}を作るには布が${clothNeeded}枚必要です（合計: ${totalCloth}枚）`,
       };
     }
 
@@ -1381,6 +1394,9 @@ export class InventoryManager {
     const created = this.addItem(targetPlushId);
     if (!created) {
       return { ok: false, reason: '⚠ カバンがいっぱいでぬいぐるみを作れません！' };
+    }
+    if (isMiniPlush) {
+      created.isMiniPlush = true;
     }
 
     // 布を消費（裁縫セット内から優先）
@@ -1411,7 +1427,7 @@ export class InventoryManager {
       }
     }
     this.emit();
-    return { ok: true, needleBroke, lightAttached: withLight };
+    return { ok: true, needleBroke, lightAttached: withLight, isMiniPlush };
   }
 
   hasTurtleInMainHand(): boolean {
@@ -1560,6 +1576,8 @@ export class InventoryManager {
         if (typeof data.pencilCaseErasers === 'number' && Number.isFinite(data.pencilCaseErasers)) {
           this.pencilCaseErasers = Math.max(0, Math.floor(data.pencilCaseErasers));
         }
+        // 入れ物（最大20個）から容量オーバーで漏れ出た分は自動でカバンへ出す！
+        const overflowToBag: ItemTypeId[] = [];
         if (data.miniContainerItems && typeof data.miniContainerItems === 'object') {
           const cleaned: Partial<Record<ItemTypeId, number>> = {};
           let running = 0;
@@ -1567,11 +1585,14 @@ export class InventoryManager {
             const tid = k as ItemTypeId;
             if (!isMiniContainerEligible(tid)) continue;
             if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-              const allowed = Math.min(Math.floor(v), MINI_CONTAINER_CAPACITY - running);
+              const totalQty = Math.floor(v);
+              const allowed = Math.min(totalQty, MINI_CONTAINER_CAPACITY - running);
               if (allowed > 0) {
                 cleaned[tid] = allowed;
                 running += allowed;
               }
+              const spilled = totalQty - allowed;
+              for (let sp = 0; sp < spilled; sp++) overflowToBag.push(tid);
             }
           }
           this.miniContainerItems = cleaned;
@@ -1583,14 +1604,20 @@ export class InventoryManager {
             const tid = k as ItemTypeId;
             if (!isMiniContainer3Eligible(tid)) continue;
             if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-              const allowed = Math.min(Math.floor(v), MINI_CONTAINER_CAPACITY - running3);
+              const totalQty = Math.floor(v);
+              const allowed = Math.min(totalQty, MINI_CONTAINER_CAPACITY - running3);
               if (allowed > 0) {
                 cleaned3[tid] = allowed;
                 running3 += allowed;
               }
+              const spilled = totalQty - allowed;
+              for (let sp = 0; sp < spilled; sp++) overflowToBag.push(tid);
             }
           }
           this.miniContainer3Items = cleaned3;
+        }
+        for (const tid of overflowToBag) {
+          this.addItem(tid);
         }
         if (data.plushChargeSeconds && typeof data.plushChargeSeconds === 'object') {
           this.plushChargeSeconds = { ...data.plushChargeSeconds };

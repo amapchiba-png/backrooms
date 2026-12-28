@@ -48,6 +48,7 @@ export class BagModal {
   private sewingClothSlot = 0;
   private sewingNeedleSlot = 0;
   private sewingWithLight = false;
+  private sewingMiniPlush = false;
   private sewingStatusMsg = '';
 
   private longPressTimer: number | null = null;
@@ -485,6 +486,14 @@ export class BagModal {
             <span class="qs-count">${this.sewingWithLight ? 'ON' : 'OFF'} (所持:${totalLights})</span>
           </button>
         </div>
+
+        <div class="sewing-slot-card">
+          <button type="button" class="quick-slot-btn ${this.sewingMiniPlush ? 'active' : ''}" data-toggle-sewing-mini>
+            <span class="qs-emoji">🧸</span>
+            <span class="qs-name">小さいぬい (2×2)</span>
+            <span class="qs-count">${this.sewingMiniPlush ? 'ON・気配軽減' : 'OFF (通常5×5)'}</span>
+          </button>
+        </div>
       </div>
 
       ${this.sewingStatusMsg ? `<div class="shop-status">${this.sewingStatusMsg}</div>` : ''}
@@ -510,11 +519,17 @@ export class BagModal {
       this.sewingWithLight = !this.sewingWithLight;
       this.renderInlineSewing();
     });
+    this.sewingPanelEl.querySelector('[data-toggle-sewing-mini]')?.addEventListener('click', () => {
+      this.sewingMiniPlush = !this.sewingMiniPlush;
+      this.renderInlineSewing();
+    });
 
     const recipesEl = this.sewingPanelEl.querySelector('[data-sewing-recipes]')!;
     for (const plushId of PLUSH_CRAFT_LIST) {
       const def = ITEM_DEFINITIONS[plushId];
-      const cost = def.clothCost ?? 2;
+      const cost = this.sewingMiniPlush
+        ? Math.max(1, Math.ceil((def.clothCost ?? 2) / 2))
+        : (def.clothCost ?? 2);
       const canCraft =
         totalNeedle >= 1 &&
         totalCloth >= cost &&
@@ -525,7 +540,7 @@ export class BagModal {
       btn.disabled = !canCraft;
       btn.innerHTML = `
         <img src="${getItemIconDataUrl(plushId)}" alt="${def.shortName}" />
-        <span class="qs-name">${def.shortName}${this.sewingWithLight ? ' 🔦' : ''}</span>
+        <span class="qs-name">${this.sewingMiniPlush ? '小' : ''}${def.shortName}${this.sewingWithLight ? ' 🔦' : ''}</span>
         <span class="qs-count">布*${cost}${this.sewingWithLight ? '+🔦1' : ''}</span>
       `;
       btn.addEventListener('click', () => {
@@ -534,13 +549,15 @@ export class BagModal {
           totalCloth,
           totalNeedle,
           this.sewingWithLight,
+          this.sewingMiniPlush,
         );
         if (res.ok) {
+          const miniNote = res.isMiniPlush ? '小さい' : '';
           const lightNote = res.lightAttached ? '（🔦ライト内蔵済！）' : '';
           if (res.needleBroke) {
-            this.sewingStatusMsg = `🎉 ${def.name}${lightNote}を作成！（⚠ 針が折れて1本消えてしまった！）`;
+            this.sewingStatusMsg = `🎉 ${miniNote}${def.name}${lightNote}を作成！（⚠ 針が折れて1本消えてしまった！）`;
           } else {
-            this.sewingStatusMsg = `🎉 ${def.name}${lightNote}を作成しました！`;
+            this.sewingStatusMsg = `🎉 ${miniNote}${def.name}${lightNote}を作成しました！`;
           }
         } else {
           this.sewingStatusMsg = res.reason ?? '作成できません';
@@ -559,7 +576,7 @@ export class BagModal {
     const bagItems = this.inventory.items.filter((i) => i.bag === bag);
     for (const item of bagItems) {
       const def = ITEM_DEFINITIONS[item.typeId];
-      const { w, h } = this.inventory.getItemSize(item.typeId, item.rotated);
+      const { w, h } = this.inventory.getInstanceSize(item);
       const el = document.createElement('div');
       el.className = `bag-item ${this.selectedId === item.instanceId ? 'selected' : ''}`;
       el.style.left = `${(item.x / cols) * 100}%`;
@@ -583,9 +600,7 @@ export class BagModal {
                 ? `${def.shortName} (${this.inventory.getMiniContainer3Total()}/${MINI_CONTAINER_CAPACITY})`
                 : item.typeId === 'pencil_case'
                 ? `${def.shortName} (🖊️${this.inventory.pencilCasePens}/🧽${this.inventory.pencilCaseErasers})`
-                : item.hasLightAttached
-                  ? `${def.shortName} 🔦`
-                  : def.shortName;
+                : `${item.isMiniPlush ? '小' : ''}${def.shortName}${item.hasLightAttached ? ' 🔦' : ''}`;
 
       el.innerHTML = `
         <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
@@ -627,7 +642,7 @@ export class BagModal {
     const inSubHand = this.inventory.subHand?.instanceId === selected.instanceId;
     const inBasket = this.inventory.isInBasket(selected.instanceId);
     const inTempTray = this.inventory.isInTempTray(selected.instanceId);
-    const { w, h } = this.inventory.getItemSize(selected.typeId, selected.rotated);
+    const { w, h } = this.inventory.getInstanceSize(selected);
     const sameTypeList = this.inventory.getItemsOfType(selected.typeId, selected.instanceId);
     const maxQty = Math.max(1, sameTypeList.length);
     this.bulkQty = Math.max(1, Math.min(maxQty, this.bulkQty));
@@ -1036,7 +1051,7 @@ export class BagModal {
       }
     }
 
-    const { w, h } = this.inventory.getItemSize(item.typeId, this.dragRotated);
+    const { w, h } = this.inventory.getInstanceSize(item, this.dragRotated);
 
     if (this.showGridPreview('main', this.mainGridEl, MAIN_BAG_COLS, MAIN_BAG_ROWS, w, h, clientX, clientY)) {
       return;
