@@ -69,6 +69,7 @@ export class GameHud {
   private readonly toastEl: HTMLDivElement;
   private readonly dangerVignetteEl: HTMLDivElement;
   private readonly flashlightBtn: HTMLButtonElement;
+  private readonly updateBtn: HTMLButtonElement;
   private readonly sprintBtn: HTMLButtonElement;
   private readonly worldBasketBtn: HTMLButtonElement;
   private readonly arrivedBirdBtn: HTMLButtonElement;
@@ -268,6 +269,7 @@ export class GameHud {
     this.toastEl = this.root.querySelector('[data-toast]')!;
     this.dangerVignetteEl = this.root.querySelector('[data-danger]')!;
     this.flashlightBtn = this.root.querySelector('[data-action="flashlight"]')!;
+    this.updateBtn = this.root.querySelector('[data-action="update"]')!;
     this.sprintBtn = this.root.querySelector('[data-action="sprint"]')!;
     this.worldBasketBtn = this.root.querySelector('[data-action="inspect-basket"]')!;
     this.arrivedBirdBtn = this.root.querySelector('[data-action="inspect-bird"]')!;
@@ -807,6 +809,12 @@ export class GameHud {
       this.resultOverlayEl.classList.add('hidden');
       opts.onReturnToMenu();
     });
+  }
+
+  setUpdateAvailable(available: boolean): void {
+    this.updateBtn.textContent = available ? '✨ 更新あり！' : '🔄 更新';
+    this.updateBtn.classList.toggle('btn-primary', available);
+    this.updateBtn.classList.toggle('btn-secondary', !available);
   }
 
   setSpectatorUi(active: boolean, targetName = ''): void {

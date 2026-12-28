@@ -125,6 +125,8 @@ export class GameApp {
   private otterFetchTimer = 0;
   private isSpectating = false;
   private spectateTargetId: string | null = null;
+  private updateNotified = false;
+  private updatePollTimer: number | null = null;
 
   private readonly mainMenu: MainMenu;
   private readonly hud: GameHud;
@@ -563,6 +565,14 @@ export class GameApp {
     this.remotePlayers.setContext(this.inventory.roomId, 'menu');
     this.tryResumeAfterInGameUpdate();
 
+    // プレイ中に最新版へ更新できるようになったら自動で通知する（30秒ごとにバックグラウンド確認）
+    this.updatePollTimer = window.setInterval(() => {
+      void this.pollForInGameUpdate();
+    }, 30000);
+    window.setTimeout(() => {
+      void this.pollForInGameUpdate();
+    }, 10000);
+
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
     // プレイ画面で3D空間のアイテムのかごを直接クリック/タップしても中身を見れるようにする
@@ -708,6 +718,10 @@ export class GameApp {
 
   dispose(): void {
     this.stop();
+    if (this.updatePollTimer !== null) {
+      clearInterval(this.updatePollTimer);
+      this.updatePollTimer = null;
+    }
     this.network.disconnect();
     this.player.dispose();
     window.removeEventListener('resize', this.handleResize);
@@ -926,6 +940,14 @@ export class GameApp {
     this.levels.load('level-0', 1);
     this.remotePlayers.setContext(this.inventory.roomId, 'menu');
     this.tryResumeAfterInGameUpdate();
+
+    // プレイ中に最新版へ更新できるようになったら自動で通知する（30秒ごとにバックグラウンド確認）
+    this.updatePollTimer = window.setInterval(() => {
+      void this.pollForInGameUpdate();
+    }, 30000);
+    window.setTimeout(() => {
+      void this.pollForInGameUpdate();
+    }, 10000);
     this.pushNetworkStateNow();
     this.mainMenu.show();
   }
@@ -1055,6 +1077,22 @@ export class GameApp {
    * ・再読み込み後、今いるレベルのマップ自体が更新されていた場合のみ「入ってきたときの状態」に戻す
    * ・それ以外の更新ではそのままの座標・ステータスで再開する
    */
+  private async pollForInGameUpdate(): Promise<void> {
+    if (this.updateNotified) return;
+    const { hasUpdate, changelog } = await fetchLatestUpdateInfo();
+    if (!hasUpdate) return;
+    this.updateNotified = true;
+    this.hud.setUpdateAvailable(true);
+    if (this.mode === 'playing' || this.isSpectating) {
+      this.audio.playPickup();
+      const ver = changelog?.version ? ` (${changelog.version})` : '';
+      this.hud.showToast(
+        `✨ 最新版${ver}に更新できるようになりました！右上の「✨ 更新あり！」ボタンから内容を確認して更新できます！`,
+        6500,
+      );
+    }
+  }
+
   private async handleInGameUpdateCheck(): Promise<void> {
     this.hud.showToast('🔄 更新内容を確認しています...', 1800);
     const saveResumeState = () => {
