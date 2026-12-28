@@ -2260,3 +2260,8 @@ canvas {
   max-height: 50vh;
   overflow-y: auto;
 }
+
+.battery-case-drop-target {
+  box-shadow: 0 0 0 3px #4ade80, 0 0 18px rgba(74, 222, 128, 0.85) !important;
+  filter: brightness(1.22);
+}

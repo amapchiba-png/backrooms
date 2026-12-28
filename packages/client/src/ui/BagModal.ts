@@ -452,11 +452,18 @@ export class BagModal {
       el.style.height = `${(h / rows) * 100}%`;
       el.style.backgroundColor = def.bgColor;
       el.style.borderColor = def.accentColor;
+      el.dataset.typeId = item.typeId;
+      el.dataset.instanceId = item.instanceId;
       el.title = `${def.name} (${w}×${h})`;
+
+      const labelText =
+        item.typeId === 'battery_case'
+          ? `${def.shortName} (${this.inventory.batteryCaseCount}/20)`
+          : def.shortName;
 
       el.innerHTML = `
         <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
-        <span class="bag-item-label">${def.shortName}</span>
+        <span class="bag-item-label">${labelText}</span>
       `;
 
       this.attachItemPointerHandlers(el, item);
@@ -684,13 +691,39 @@ export class BagModal {
     this.updateGhostAndPreview(clientX, clientY);
   }
 
+  private findBatteryCaseElementAt(clientX: number, clientY: number): HTMLElement | null {
+    const cases = this.root.querySelectorAll<HTMLElement>('[data-type-id="battery_case"]');
+    for (const el of cases) {
+      const r = el.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  private clearBatteryCaseHighlight(): void {
+    this.root
+      .querySelectorAll('.battery-case-drop-target')
+      .forEach((n) => n.classList.remove('battery-case-drop-target'));
+  }
+
   private updateGhostAndPreview(clientX: number, clientY: number): void {
     if (!this.dragGhost || !this.draggingItem) return;
     this.dragGhost.style.left = `${clientX}px`;
     this.dragGhost.style.top = `${clientY}px`;
     this.clearPlacementPreview();
+    this.clearBatteryCaseHighlight();
 
     const item = this.draggingItem;
+    if (item.typeId === 'battery') {
+      const targetCase = this.findBatteryCaseElementAt(clientX, clientY);
+      if (targetCase) {
+        targetCase.classList.add('battery-case-drop-target');
+        return;
+      }
+    }
+
     const { w, h } = this.inventory.getItemSize(item.typeId, this.dragRotated);
 
     if (this.showGridPreview('main', this.mainGridEl, MAIN_BAG_COLS, MAIN_BAG_ROWS, w, h, clientX, clientY)) {
@@ -760,7 +793,20 @@ export class BagModal {
 
     const item = this.draggingItem;
     const rotated = this.dragRotated;
+    const droppedCase =
+      item.typeId === 'battery' ? this.findBatteryCaseElementAt(e.clientX, e.clientY) : null;
     this.cancelDrag();
+
+    // 電池を電池ケースへドラッグ＆ドロップするとそのまま収納！
+    if (droppedCase) {
+      if (!this.inventory.storeSingleBatteryInstanceInCase(item.instanceId)) {
+        alert('🔋 電池ケースがいっぱいです（最大20個まで）！');
+      } else if (this.selectedId === item.instanceId) {
+        this.selectedId = null;
+      }
+      this.render();
+      return;
+    }
 
     const handRect = this.handSlotEl.getBoundingClientRect();
     if (
@@ -855,6 +901,7 @@ export class BagModal {
   private cancelDrag(): void {
     this.clearLongPress();
     this.clearPlacementPreview();
+    this.clearBatteryCaseHighlight();
     if (this.dragSourceEl) {
       this.dragSourceEl.classList.remove('dragging-origin');
       this.dragSourceEl = null;

@@ -699,6 +699,7 @@ export class InventoryManager {
   insertOneBatteryIntoPlush(
     plushTypeId: ItemTypeId,
     batteryInstanceId?: string,
+    fromCaseOnly = false,
   ): { ok: boolean; activated: boolean; remaining: number; reason?: string } {
     const def = ITEM_DEFINITIONS[plushTypeId];
     const req = def.batteriesRequired ?? 0;
@@ -715,8 +716,18 @@ export class InventoryManager {
       };
     }
 
-    // Consume 1 battery from specified instance, bag, or battery case
-    if (batteryInstanceId && this.getItemById(batteryInstanceId)?.typeId === 'battery') {
+    // Consume 1 battery from battery case only, or from specified instance / bag / battery case
+    if (fromCaseOnly) {
+      if (this.batteryCaseCount <= 0) {
+        return {
+          ok: false,
+          activated: false,
+          remaining: this.getPlushRemainingBatteriesNeeded(plushTypeId),
+          reason: '電池ケースに電池が入っていません！',
+        };
+      }
+      this.batteryCaseCount -= 1;
+    } else if (batteryInstanceId && this.getItemById(batteryInstanceId)?.typeId === 'battery') {
       this.removeItem(batteryInstanceId);
     } else if (this.countItemType('battery') > 0) {
       this.removeMultipleOfType('battery', 1);
@@ -742,6 +753,29 @@ export class InventoryManager {
     this.plushInsertedBatteries[plushTypeId] = nextInserted;
     this.emit();
     return { ok: true, activated: false, remaining: req - nextInserted };
+  }
+
+  /**
+   * 特定の電池アイテム1個をドラッグ＆ドロップ等で電池ケースへしまう
+   */
+  storeSingleBatteryInstanceInCase(instanceId: string): boolean {
+    if (this.batteryCaseCount >= BATTERY_CASE_CAPACITY) return false;
+    const item = this.getItemById(instanceId);
+    if (!item || item.typeId !== 'battery') return false;
+    this.removeItem(instanceId);
+    this.batteryCaseCount += 1;
+    this.emit();
+    return true;
+  }
+
+  /**
+   * 電池ケースから1個消費して懐中電灯を満タンにする
+   */
+  useBatteryFromCaseForFlashlight(): boolean {
+    if (this.batteryCaseCount <= 0) return false;
+    this.batteryCaseCount -= 1;
+    this.rechargeFlashlight();
+    return true;
   }
 
   /**

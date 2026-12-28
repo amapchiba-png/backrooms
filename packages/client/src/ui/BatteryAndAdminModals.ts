@@ -141,16 +141,22 @@ export class BatteryUseModal {
   }
 }
 
+export interface BatteryCaseCallbacks {
+  onUseForFlashlight: () => void;
+  onInsertedIntoPlush: (plushId: ItemTypeId, activated: boolean, remaining: number) => void;
+  onClose: () => void;
+}
+
 export class BatteryCaseModal {
   readonly root: HTMLDivElement;
   private readonly inventory: InventoryManager;
-  private readonly onClose: () => void;
+  private readonly callbacks: BatteryCaseCallbacks;
   private readonly bodyEl: HTMLDivElement;
   private isOpen = false;
 
-  constructor(inventory: InventoryManager, onClose: () => void) {
+  constructor(inventory: InventoryManager, callbacks: BatteryCaseCallbacks) {
     this.inventory = inventory;
-    this.onClose = onClose;
+    this.callbacks = callbacks;
 
     this.root = document.createElement('div');
     this.root.className = 'modal-overlay hidden';
@@ -159,7 +165,7 @@ export class BatteryCaseModal {
         <div class="modal-header">
           <div>
             <h2>🔋 電池ケース（4×10）</h2>
-            <p class="modal-sub">電池を最大 ${BATTERY_CASE_CAPACITY} 個までしまっておけます</p>
+            <p class="modal-sub">電池を最大 ${BATTERY_CASE_CAPACITY} 個しまえます（電池をケースへドラッグ＆ドロップでも収納可）</p>
           </div>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
         </div>
@@ -183,7 +189,7 @@ export class BatteryCaseModal {
   close(): void {
     this.isOpen = false;
     this.root.classList.add('hidden');
-    this.onClose();
+    this.callbacks.onClose();
   }
 
   private render(): void {
@@ -197,12 +203,18 @@ export class BatteryCaseModal {
         <span>🎒 カバン内: <strong>${inBag} 個</strong></span>
       </div>
       <div class="fl-bar" style="margin-bottom:12px;"><div class="fl-bar-fill" style="width:${pct}%"></div></div>
-      <div class="battery-choice-grid">
+      <div class="battery-choice-grid" style="margin-bottom:14px;">
         <button type="button" class="btn btn-primary" data-store="1" ${inBag <= 0 || stored >= BATTERY_CASE_CAPACITY ? 'disabled' : ''}>＋ 1個しまう</button>
         <button type="button" class="btn btn-primary" data-store="20" ${inBag <= 0 || stored >= BATTERY_CASE_CAPACITY ? 'disabled' : ''}>＋ 全部しまう</button>
         <button type="button" class="btn btn-secondary" data-take="1" ${stored <= 0 ? 'disabled' : ''}>－ 1個取り出す</button>
         <button type="button" class="btn btn-secondary" data-take="5" ${stored <= 0 ? 'disabled' : ''}>－ 5個取り出す</button>
       </div>
+
+      <div class="section-label" style="margin-bottom:8px;">⚡ ケースの電池をそのまま使う</div>
+      <button type="button" class="btn btn-accent" style="width:100%;margin-bottom:10px;" data-case-flashlight ${stored <= 0 ? 'disabled' : ''}>
+        🔦 懐中電灯に使う（ケースから1個消費・満タン回復）
+      </button>
+      <div class="plush-battery-grid" data-case-plush-grid></div>
     `;
 
     this.bodyEl.querySelectorAll('[data-store]').forEach((btn) => {
@@ -220,6 +232,43 @@ export class BatteryCaseModal {
         this.render();
       });
     });
+    this.bodyEl.querySelector('[data-case-flashlight]')?.addEventListener('click', () => {
+      if (this.inventory.useBatteryFromCaseForFlashlight()) {
+        this.callbacks.onUseForFlashlight();
+        this.render();
+      }
+    });
+
+    const plushGrid = this.bodyEl.querySelector('[data-case-plush-grid]')!;
+    for (const plushId of BATTERY_PLUSH_IDS) {
+      const def = ITEM_DEFINITIONS[plushId];
+      const rem = this.inventory.getPlushRemainingBatteriesNeeded(plushId);
+      const chargeSecs = this.inventory.getPlushChargeSeconds(plushId);
+      const isCharged = chargeSecs > 0;
+      const owned = this.inventory.countItemType(plushId) > 0;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `plush-battery-card ${isCharged ? 'charged' : ''}`;
+      btn.disabled = isCharged || stored <= 0;
+      btn.innerHTML = `
+        <img src="${getItemIconDataUrl(plushId)}" alt="${def.name}" />
+        <div class="pb-name">${def.shortName} ${owned ? '' : '(未所持)'}</div>
+        <div class="pb-rem">${
+          isCharged
+            ? `✅ 稼働可能 (${Math.ceil(chargeSecs / 60)}分)`
+            : `🔋 あと ${rem}個 で動く`
+        }</div>
+      `;
+      btn.addEventListener('click', () => {
+        const res = this.inventory.insertOneBatteryIntoPlush(plushId, undefined, true);
+        if (res.ok) {
+          this.callbacks.onInsertedIntoPlush(plushId, res.activated, res.remaining);
+        }
+        this.render();
+      });
+      plushGrid.appendChild(btn);
+    }
   }
 }
 

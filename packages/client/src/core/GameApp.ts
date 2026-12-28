@@ -247,10 +247,32 @@ export class GameApp {
       },
     });
 
-    this.batteryCaseModal = new BatteryCaseModal(this.inventory, () => {
-      if (this.mode === 'playing' && !this.bagModal.opened) {
-        this.player.setActive(true);
-      }
+    this.batteryCaseModal = new BatteryCaseModal(this.inventory, {
+      onUseForFlashlight: () => {
+        this.audio.playUseItem();
+        this.hud.showToast('🔋 電池ケースから懐中電灯に電池を使用！満タン（1時間分）になりました！', 2800);
+      },
+      onInsertedIntoPlush: (plushId, activated, remaining) => {
+        const pDef = ITEM_DEFINITIONS[plushId];
+        this.audio.playPickup();
+        if (activated) {
+          this.audio.playLevelClear();
+          this.hud.showToast(
+            `⚡ 電池ケースから「${pDef.name}」の電池が溜まりました！今すぐ使えます！`,
+            3400,
+          );
+        } else {
+          this.hud.showToast(
+            `🔋 電池ケースから「${pDef.name}」に電池を入れました！（あと ${remaining}個 で動きます）`,
+            2800,
+          );
+        }
+      },
+      onClose: () => {
+        if (this.mode === 'playing' && !this.bagModal.opened) {
+          this.player.setActive(true);
+        }
+      },
     });
 
     this.adminWarpModal = new AdminWarpModal(
