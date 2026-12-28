@@ -347,6 +347,11 @@ export class GameHud {
   hide(): void {
     this.root.classList.add('hidden');
     this.sprintActive = false;
+    this.joyAutoSprint = false;
+    this.joyPointerId = null;
+    this.lookPointerId = null;
+    this.joyBaseEl.classList.remove('joy-sprinting');
+    this.joyKnobEl.style.transform = 'translate(0px, 0px)';
     this.sprintBtn.classList.remove('active');
     this.callbacks.onSprintChange(false);
     this.callbacks.onMoveVector(0, 0);
@@ -802,30 +807,46 @@ export class GameHud {
   }
 
   private setupTouchLook(): void {
-    const zone = this.root.querySelector('[data-look-zone]') as HTMLDivElement;
-    zone.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'mouse') return;
-      if (e.pointerId === this.joyPointerId) return;
-      this.lookPointerId = e.pointerId;
-      this.lookLastX = e.clientX;
-      this.lookLastY = e.clientY;
-      zone.setPointerCapture(e.pointerId);
-    });
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (e.pointerType === 'mouse') return;
+        if (this.root.classList.contains('hidden')) return;
+        if (e.pointerId === this.joyPointerId) return;
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          target.closest(
+            'button, input, textarea, select, .joystick-base, .hud-quick-bar, .modal-overlay:not(.hidden), .result-overlay:not(.hidden)',
+          )
+        ) {
+          return;
+        }
+        this.lookPointerId = e.pointerId;
+        this.lookLastX = e.clientX;
+        this.lookLastY = e.clientY;
+      },
+      { passive: true },
+    );
 
-    zone.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== this.lookPointerId) return;
-      const dx = e.clientX - this.lookLastX;
-      const dy = e.clientY - this.lookLastY;
-      this.lookLastX = e.clientX;
-      this.lookLastY = e.clientY;
-      this.callbacks.onLookDelta(dx * 1.45, dy * 1.45);
-    });
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if (e.pointerId !== this.lookPointerId) return;
+        const dx = e.clientX - this.lookLastX;
+        const dy = e.clientY - this.lookLastY;
+        this.lookLastX = e.clientX;
+        this.lookLastY = e.clientY;
+        this.callbacks.onLookDelta(dx * 1.45, dy * 1.45);
+      },
+      { passive: true },
+    );
 
     const endLook = (e: PointerEvent) => {
       if (e.pointerId !== this.lookPointerId) return;
       this.lookPointerId = null;
     };
-    zone.addEventListener('pointerup', endLook);
-    zone.addEventListener('pointercancel', endLook);
+    window.addEventListener('pointerup', endLook);
+    window.addEventListener('pointercancel', endLook);
   }
 }

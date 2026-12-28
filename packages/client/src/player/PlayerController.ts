@@ -58,6 +58,7 @@ export class PlayerController {
     // 画面のどこでも左クリックした状態でドラッグして視点回転できるようにする
     window.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mouseup', this.onMouseUp);
+    window.addEventListener('blur', this.onMouseUp);
   }
 
   setActive(active: boolean): void {
@@ -355,7 +356,9 @@ export class PlayerController {
     const target = e.target as HTMLElement | null;
     if (
       target &&
-      target.closest('button, input, textarea, select, .joystick-base, .modal-card, .result-card')
+      target.closest(
+        'button, input, textarea, select, .joystick-base, .hud-quick-bar, .modal-card, .result-card, .modal-overlay:not(.hidden)',
+      )
     ) {
       return;
     }
@@ -388,5 +391,6 @@ export class PlayerController {
     document.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mousedown', this.onMouseDown);
     window.removeEventListener('mouseup', this.onMouseUp);
+    window.removeEventListener('blur', this.onMouseUp);
   }
 }
