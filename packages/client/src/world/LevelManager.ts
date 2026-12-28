@@ -523,6 +523,10 @@ export class LevelManager {
     return this.gridSize;
   }
 
+  getMultiStoryFloorCount(): number {
+    return this.isLevel1MultiStoryParking ? this.multiStoryFloorCount : 1;
+  }
+
   unlockExit(): void {
     this.exitLocked = false;
     if (this.exitPortalMesh) {
@@ -3126,40 +3130,37 @@ export class LevelManager {
         this.safeRefugePositions.push(center);
       });
 
-      const realIdx = Math.floor(Math.random() * 4);
+      // ステージ4の出口（ランダム当たり扉）は安全地帯の中に配置！
+      const realIdx = Math.floor(Math.random() * alcoveSpecs.length);
       const dMatBase = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.65,
+        emissiveIntensity: 0.72,
       });
       this.disposables.push(dMatBase);
 
-      const doorSpecs: Array<{ x: number; y: number; z: number; rotY: number; nx: number; nz: number }> = [
-        { x: -16, y: 0, z: 29.6, rotY: Math.PI, nx: 0, nz: -1 }, // 1F 北西
-        { x: 6, y: 0, z: 29.6, rotY: Math.PI, nx: 0, nz: -1 }, // 1F 北東
-        { x: -16, y: FLOOR_STEP, z: 29.6, rotY: Math.PI, nx: 0, nz: -1 }, // 2F 北西
-        { x: 6, y: FLOOR_STEP, z: 29.6, rotY: Math.PI, nx: 0, nz: -1 }, // 2F 北東
-      ];
-
-      doorSpecs.forEach((ds, i) => {
+      alcoveSpecs.forEach((a, i) => {
         const dMat = dMatBase.clone();
         this.disposables.push(dMat);
-        const dMesh = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.7, 0.28), dMat);
-        dMesh.position.set(ds.x, ds.y + 1.35, ds.z);
-        dMesh.rotation.y = ds.rotY;
-        const dLight = new THREE.PointLight(0x38bdf8, 1.8, 10);
-        dLight.position.set(ds.x + ds.nx * 0.9, ds.y + 2.3, ds.z + ds.nz * 0.9);
+        // 「ト」のへこみ安全地帯の奥壁（local x=0, z=-3.98 → world x = a.x - 3.98）に出口扉を設置！
+        const dx = a.x - 3.98;
+        const dz = a.z;
+        const dMesh = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.65, 0.26), dMat);
+        dMesh.position.set(dx, a.y + 1.33, dz);
+        dMesh.rotation.y = a.rotY;
+        const dLight = new THREE.PointLight(0x38bdf8, 1.8, 9);
+        dLight.position.set(dx + 0.85, a.y + 2.3, dz);
         this.root.add(dMesh, dLight);
         this.randomDoors.push({
           id: `rdoor_${i}`,
-          position: new THREE.Vector3(ds.x + ds.nx * 1.1, ds.y + 1.5, ds.z + ds.nz * 1.1),
+          position: new THREE.Vector3(dx + 1.15, a.y + 1.5, dz),
           doorMesh: dMesh,
           isRealExit: i === realIdx,
           tried: false,
         });
       });
 
-      this.exitPos.set(0, FLOOR_STEP + 1.6, 28.4);
+      this.exitPos.set(-28.2, FLOOR_STEP + 1.6, 0);
     }
 
     // 各フロアに物資＆コインを配置

@@ -272,6 +272,10 @@ export class BatteryCaseModal {
   }
 }
 
+const ADMIN_ROLE_STORAGE_KEY = 'backrooms_admin_role_v1';
+const ADMIN_ACTIVATION_CODE = 'BACKROOMS-ADMIN-3999';
+const ADMIN_WARP_PASSWORD = '3999';
+
 export class AdminWarpModal {
   readonly root: HTMLDivElement;
   private readonly onWarp: (levelId: LevelId, level1Stage?: 1 | 2 | 3 | 4) => void;
@@ -293,7 +297,7 @@ export class AdminWarpModal {
         <div class="modal-header">
           <div>
             <h2>🔐 管理者レベルワープ</h2>
-            <p class="modal-sub">管理者パスワードを入力すると、好きなレベルへ直接ワープできます</p>
+            <p class="modal-sub">管理者権限を持つプレイヤーのみワープパスワードを確認・使用できます</p>
           </div>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
         </div>
@@ -305,7 +309,28 @@ export class AdminWarpModal {
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
   }
 
+  private isPermanentAdmin(): boolean {
+    try {
+      return localStorage.getItem(ADMIN_ROLE_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  private setPermanentAdmin(active: boolean): void {
+    try {
+      if (active) {
+        localStorage.setItem(ADMIN_ROLE_STORAGE_KEY, 'true');
+      } else {
+        localStorage.removeItem(ADMIN_ROLE_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
   open(): void {
+    // ワープパスワードは毎回入力する仕様を維持
     this.unlocked = false;
     this.render();
     this.root.classList.remove('hidden');
@@ -318,20 +343,63 @@ export class AdminWarpModal {
   }
 
   private render(): void {
+    const isAdmin = this.isPermanentAdmin();
+
     if (!this.unlocked) {
       this.bodyEl.innerHTML = `
+        ${
+          isAdmin
+            ? `
+          <div class="shop-balance-bar" style="margin-bottom:12px;border-color:#facc15;">
+            <span>👑 <strong>管理者権限：有効（永久継続中）</strong><br/><small>🔑 管理者ワープパスワード: <strong>${ADMIN_WARP_PASSWORD}</strong></small></span>
+            <button type="button" class="btn btn-danger btn-small" data-quit-admin>🛑 管理者をやめる</button>
+          </div>
+        `
+            : `
+          <div class="helper-form" style="margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid rgba(148,163,184,0.25);">
+            <label>👑 管理者になるためのコード（一度入力するとやめるまで永久継続）</label>
+            <input type="password" data-admin-code placeholder="管理者コードを入力..." maxlength="40" />
+            <div class="shop-status" data-admin-code-err></div>
+            <button type="button" class="btn btn-accent" data-activate-admin>👑 管理者になる</button>
+          </div>
+        `
+        }
+
         <div class="helper-form">
-          <label>管理者パスワード</label>
+          <label>🔑 管理者ワープパスワード（毎回入力）</label>
           <input type="password" data-admin-pw placeholder="パスワードを入力..." maxlength="32" />
           <div class="shop-status" data-admin-err></div>
-          <button type="button" class="btn btn-primary" data-admin-submit>🔓 認証する</button>
+          <button type="button" class="btn btn-primary" data-admin-submit>🔓 認証してワープ一覧を開く</button>
         </div>
       `;
+
+      this.bodyEl.querySelector('[data-quit-admin]')?.addEventListener('click', () => {
+        this.setPermanentAdmin(false);
+        this.unlocked = false;
+        this.render();
+      });
+
+      const codeInput = this.bodyEl.querySelector('[data-admin-code]') as HTMLInputElement | null;
+      const codeErr = this.bodyEl.querySelector('[data-admin-code-err]') as HTMLDivElement | null;
+      const activateAdmin = () => {
+        const val = codeInput?.value.trim() ?? '';
+        if (val === ADMIN_ACTIVATION_CODE) {
+          this.setPermanentAdmin(true);
+          this.render();
+        } else if (codeErr) {
+          codeErr.textContent = '❌ 管理者コードが違います';
+        }
+      };
+      this.bodyEl.querySelector('[data-activate-admin]')?.addEventListener('click', activateAdmin);
+      codeInput?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') activateAdmin();
+      });
+
       const input = this.bodyEl.querySelector('[data-admin-pw]') as HTMLInputElement;
       const err = this.bodyEl.querySelector('[data-admin-err]') as HTMLDivElement;
       const submit = () => {
         const val = input.value.trim();
-        if (val === '3999' || val === 'admin3999') {
+        if (val === ADMIN_WARP_PASSWORD || val === 'admin3999') {
           this.unlocked = true;
           this.render();
         } else {
@@ -342,22 +410,40 @@ export class AdminWarpModal {
       input.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') submit();
       });
-      input.focus();
+      if (isAdmin) {
+        input.focus();
+      } else {
+        codeInput?.focus();
+      }
       return;
     }
 
     const levels = Object.values(LEVEL_CATALOG);
     this.bodyEl.innerHTML = `
+      ${
+        isAdmin
+          ? `<div class="shop-balance-bar" style="margin-bottom:10px;">
+              <span>👑 管理者権限：有効（永久継続中）</span>
+              <button type="button" class="btn btn-danger btn-small" data-quit-admin>🛑 管理者をやめる</button>
+            </div>`
+          : ''
+      }
       <div class="section-label">Level 1 各ステージ直行</div>
       <div class="admin-warp-grid" style="margin-bottom:12px;">
         <button type="button" class="btn btn-accent btn-small" data-l1="1">Level 1 [1/4 パスワード]</button>
         <button type="button" class="btn btn-accent btn-small" data-l1="2">Level 1 [2/4 4つの鍵]</button>
-        <button type="button" class="btn btn-accent btn-small" data-l1="3">Level 1 [3/4 暗闇駐車場]</button>
-        <button type="button" class="btn btn-accent btn-small" data-l1="4">Level 1 [4/4 停電駐車場]</button>
+        <button type="button" class="btn btn-accent btn-small" data-l1="3">Level 1 [3/4 地下3階暗闇駐車場]</button>
+        <button type="button" class="btn btn-accent btn-small" data-l1="4">Level 1 [4/4 2階停電駐車場]</button>
       </div>
       <div class="section-label">全レベル一覧（クリックで即移動）</div>
       <div class="admin-warp-grid" data-all-levels></div>
     `;
+
+    this.bodyEl.querySelector('[data-quit-admin]')?.addEventListener('click', () => {
+      this.setPermanentAdmin(false);
+      this.unlocked = false;
+      this.render();
+    });
 
     this.bodyEl.querySelectorAll('[data-l1]').forEach((btn) => {
       btn.addEventListener('click', () => {
