@@ -115,6 +115,8 @@ export class LevelManager {
   arrivedBird: ArrivedBirdMail | null = null;
   level7: Level7State | null = null;
   isLevel2Corridor = false;
+  isLevel1TwoStoryParking = false;
+  private twoStoryPillars: Array<{ x: number; z: number; halfW: number; halfD: number }> = [];
 
   // Escape the Backrooms Level 1 4-stage gimmick
   // Stage 1: 色紙＋番号パスワード → エレベーター
@@ -191,7 +193,7 @@ export class LevelManager {
     for (const s of this.shelterRooms) {
       if (!s.closed) continue;
       const d = Math.hypot(playerPos.x - s.center.x, playerPos.z - s.center.z);
-      if (d <= 2.4) return true;
+      if (d <= 3.5) return true;
     }
     return false;
   }
@@ -215,7 +217,7 @@ export class LevelManager {
     return found.map((c) => `${c.order}:${map[c.color]}`).join(' / ');
   }
 
-  isPlayerInSafeRefuge(playerPos: THREE.Vector3, radius = 2.6): boolean {
+  isPlayerInSafeRefuge(playerPos: THREE.Vector3, radius = 3.5): boolean {
     for (const spot of this.safeRefugePositions) {
       const dx = playerPos.x - spot.x;
       const dz = playerPos.z - spot.z;
@@ -229,7 +231,7 @@ export class LevelManager {
   /**
    * 敵が侵入できない安全地帯（安全部屋・扉が閉じた避難部屋）の判定
    */
-  isPositionBlockedForEnemy(x: number, z: number, margin = 2.45): boolean {
+  isPositionBlockedForEnemy(x: number, z: number, margin = 3.75): boolean {
     for (const spot of this.safeRefugePositions) {
       const dx = x - spot.x;
       const dz = z - spot.z;
@@ -247,7 +249,7 @@ export class LevelManager {
   /**
    * 敵が安全地帯・閉じた避難部屋に入ろうとしたら外へ押し戻す
    */
-  pushEnemyOutOfSafeZones(pos: THREE.Vector3, margin = 2.55): boolean {
+  pushEnemyOutOfSafeZones(pos: THREE.Vector3, margin = 3.85): boolean {
     let pushed = false;
     const zones: THREE.Vector3[] = [...this.safeRefugePositions];
     for (const s of this.shelterRooms) {
@@ -451,6 +453,11 @@ export class LevelManager {
 
     if (levelId === 'level-2') {
       this.buildLevel2PipeDreams(def);
+      return;
+    }
+
+    if (levelId === 'level-1' && level1Stage === 3) {
+      this.buildLevel1DarkTwoStoryParking(def);
       return;
     }
 
@@ -1411,9 +1418,22 @@ export class LevelManager {
     group.position.set(cx, 0, cz);
     group.rotation.y = wallDir.rotY;
 
-    const roomW = 3.6;
-    const roomD = 3.5;
-    const roomH = WALL_HEIGHT - 0.08;
+    // Escape the Backrooms 風の広い安全地帯（6.8m × 6.2m）＋ 正面両サイドに大きな観察用ガラス窓！
+    const roomW = 6.8;
+    const roomD = 6.2;
+    const roomH = WALL_HEIGHT - 0.06;
+
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.25,
+      transparent: true,
+      opacity: 0.34,
+      roughness: 0.12,
+      metalness: 0.35,
+      side: THREE.DoubleSide,
+    });
+    this.disposables.push(glassMat);
 
     // 明るいタイル床＆天井
     const pad = new THREE.Mesh(new THREE.BoxGeometry(roomW, 0.06, roomD), floorTileMat);
@@ -1422,54 +1442,81 @@ export class LevelManager {
     ceil.position.set(0, roomH, 0);
 
     // 背面壁（隣接壁側 local -Z）＋左右の側面壁
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(roomW, roomH, 0.16), concreteMat);
-    backWall.position.set(0, roomH / 2, -roomD / 2 + 0.08);
-    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, roomH, roomD), concreteMat);
-    leftWall.position.set(-roomW / 2 + 0.08, roomH / 2, 0);
-    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, roomH, roomD), concreteMat);
-    rightWall.position.set(roomW / 2 - 0.08, roomH / 2, 0);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(roomW, roomH, 0.18), concreteMat);
+    backWall.position.set(0, roomH / 2, -roomD / 2 + 0.09);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.18, roomH, roomD), concreteMat);
+    leftWall.position.set(-roomW / 2 + 0.09, roomH / 2, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.18, roomH, roomD), concreteMat);
+    rightWall.position.set(roomW / 2 - 0.09, roomH / 2, 0);
 
-    // 正面（local +Z）スチール製ドア枠＋左右袖壁＋上部欄間
-    const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(1.05, roomH, 0.18), concreteMat);
-    frontLeft.position.set(-1.28, roomH / 2, roomD / 2 - 0.09);
-    const frontRight = new THREE.Mesh(new THREE.BoxGeometry(1.05, roomH, 0.18), concreteMat);
-    frontRight.position.set(1.28, roomH / 2, roomD / 2 - 0.09);
-    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.85, 0.18), concreteMat);
-    frontHeader.position.set(0, roomH - 0.42, roomD / 2 - 0.09);
+    // 正面（local +Z）：中央スチール扉枠 ＋ 左右に大きなガラス窓（下腰壁＋窓ガラス＋上垂れ壁＋窓枠）
+    const frontZ = roomD / 2 - 0.09;
+    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(roomW, 0.72, 0.18), concreteMat);
+    frontHeader.position.set(0, roomH - 0.36, frontZ);
 
-    const doorFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.55, 0.24), trimMat);
-    doorFrameL.position.set(-0.76, 1.28, roomD / 2 - 0.09);
-    const doorFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.55, 0.24), trimMat);
-    doorFrameR.position.set(0.76, 1.28, roomD / 2 - 0.09);
-    const doorFrameTop = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.1, 0.24), trimMat);
-    doorFrameTop.position.set(0, 2.55, roomD / 2 - 0.09);
+    // 左窓の下壁・ガラス・枠（X: -3.3 〜 -0.82）
+    const winW = 2.48;
+    const winLeftX = -2.06;
+    const winRightX = 2.06;
+    const sillL = new THREE.Mesh(new THREE.BoxGeometry(winW, 1.05, 0.18), concreteMat);
+    sillL.position.set(winLeftX, 0.525, frontZ);
+    const glassL = new THREE.Mesh(new THREE.BoxGeometry(winW - 0.14, 1.5, 0.05), glassMat);
+    glassL.position.set(winLeftX, 1.82, frontZ);
+    const frameL = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.09, 0.24), trimMat);
+    frameL.position.set(winLeftX, 1.08, frontZ);
+    const mullionL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.54, 0.2), trimMat);
+    mullionL.position.set(winLeftX, 1.82, frontZ);
+
+    // 右窓の下壁・ガラス・枠（X: +0.82 〜 +3.3）
+    const sillR = new THREE.Mesh(new THREE.BoxGeometry(winW, 1.05, 0.18), concreteMat);
+    sillR.position.set(winRightX, 0.525, frontZ);
+    const glassR = new THREE.Mesh(new THREE.BoxGeometry(winW - 0.14, 1.5, 0.05), glassMat);
+    glassR.position.set(winRightX, 1.82, frontZ);
+    const frameR = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.09, 0.24), trimMat);
+    frameR.position.set(winRightX, 1.08, frontZ);
+    const mullionR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.54, 0.2), trimMat);
+    mullionR.position.set(winRightX, 1.82, frontZ);
+
+    const doorFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.62, 0.24), trimMat);
+    doorFrameL.position.set(-0.82, 1.31, frontZ);
+    const doorFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.62, 0.24), trimMat);
+    doorFrameR.position.set(0.82, 1.31, frontZ);
+    const doorFrameTop = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.12, 0.24), trimMat);
+    doorFrameTop.position.set(0, 2.62, frontZ);
 
     // 上部の緑色に光る SAFE ROOM / EXIT 誘導灯
-    const exitSignBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 0.12), greenSignMat);
-    exitSignBox.position.set(0, 2.86, roomD / 2 + 0.04);
+    const exitSignBox = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.26, 0.12), greenSignMat);
+    exitSignBox.position.set(0, 2.94, frontZ + 0.12);
 
-    // 停電中でも光り続ける天井の蛍光灯バー 2 本
-    const tube1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.08, 0.14), tubeMat);
-    tube1.position.set(0, roomH - 0.12, -0.55);
-    const tube2 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.08, 0.14), tubeMat);
-    tube2.position.set(0, roomH - 0.12, 0.55);
+    // 停電中でも光り続ける天井の蛍光灯バー 4 本
+    const tubeGeo = new THREE.BoxGeometry(2.1, 0.08, 0.15);
+    this.disposables.push(tubeGeo);
+    const tube1 = new THREE.Mesh(tubeGeo, tubeMat);
+    tube1.position.set(-1.55, roomH - 0.12, -1.2);
+    const tube2 = new THREE.Mesh(tubeGeo, tubeMat);
+    tube2.position.set(1.55, roomH - 0.12, -1.2);
+    const tube3 = new THREE.Mesh(tubeGeo, tubeMat);
+    tube3.position.set(-1.55, roomH - 0.12, 1.2);
+    const tube4 = new THREE.Mesh(tubeGeo, tubeMat);
+    tube4.position.set(1.55, roomH - 0.12, 1.2);
 
-    // 室内の木製物資クレート（Escape the Backrooms の安全部屋風）
-    const crate1 = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.75), crateMat);
-    crate1.position.set(-1.15, 0.35, -1.05);
-    const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.52, 0.65), crateMat);
-    crate2.position.set(1.15, 0.29, -1.1);
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.55), trimMat);
-    shelf.position.set(0, 0.85, -1.25);
+    // 室内の木製物資クレート＆作業テーブル＆棚（広い安全地帯に余裕を持って配置）
+    const crate1 = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.75, 0.95), crateMat);
+    crate1.position.set(-2.4, 0.4, -2.2);
+    const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.62, 0.85), crateMat);
+    crate2.position.set(2.4, 0.34, -2.2);
+    const crate3 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.7), crateMat);
+    crate3.position.set(-2.45, 1.05, -2.25);
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.72), trimMat);
+    shelf.position.set(0, 0.9, -2.45);
 
-    // スチール扉本体（Stage 2避難部屋は開閉切替、Stage 4安全地帯は半開き常設）
-    const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.44, 2.5, 0.1), steelDoorMat);
+    // スチール扉本体（Stage 2鍵ステージは開閉切替、Stage 4安全地帯は開いた常設）
+    const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.54, 2.56, 0.1), steelDoorMat);
     if (options.closableDoor) {
-      doorMesh.position.set(0, 1.25, roomD / 2 - 0.08);
+      doorMesh.position.set(0, 1.28, frontZ);
       doorMesh.visible = false;
     } else {
-      // 安全地帯は扉を1つ開いた状態で設置（すぐ駆け込める）
-      doorMesh.position.set(0.95, 1.25, roomD / 2 + 0.45);
+      doorMesh.position.set(1.02, 1.28, frontZ + 0.52);
       doorMesh.rotation.y = Math.PI * 0.38;
     }
 
@@ -1480,12 +1527,12 @@ export class LevelManager {
       transparent: true,
       side: THREE.DoubleSide,
     });
-    const signPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.58), signMat);
-    signPlane.position.set(0, 2.15, -roomD / 2 + 0.19);
+    const signPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.68), signMat);
+    signPlane.position.set(0, 2.25, -roomD / 2 + 0.22);
     this.disposables.push(signTex, signMat);
 
     // 停電中でも落ちない独立した明るい蛍光灯ライト
-    const safeLight = new THREE.PointLight(0xfffbeb, 4.6, 14, 1.4);
+    const safeLight = new THREE.PointLight(0xfffbeb, 5.4, 18, 1.35);
     safeLight.position.set(0, roomH - 0.35, 0);
 
     group.add(
@@ -1494,17 +1541,26 @@ export class LevelManager {
       backWall,
       leftWall,
       rightWall,
-      frontLeft,
-      frontRight,
       frontHeader,
+      sillL,
+      glassL,
+      frameL,
+      mullionL,
+      sillR,
+      glassR,
+      frameR,
+      mullionR,
       doorFrameL,
       doorFrameR,
       doorFrameTop,
       exitSignBox,
       tube1,
       tube2,
+      tube3,
+      tube4,
       crate1,
       crate2,
+      crate3,
       shelf,
       doorMesh,
       signPlane,
@@ -1718,6 +1774,7 @@ export class LevelManager {
   checkPickup(playerPos: THREE.Vector3, radius = 1.6): WorldPickup | null {
     for (const p of this.pickups) {
       if (p.cooldown > 0) continue;
+      if (this.isLevel1TwoStoryParking && Math.abs(playerPos.y - p.position.y) > 2.2) continue;
       const dx = playerPos.x - p.position.x;
       const dz = playerPos.z - p.position.z;
       if (dx * dx + dz * dz <= radius * radius) {
@@ -1739,10 +1796,17 @@ export class LevelManager {
     const r = this.noclipWallCell ? Math.min(radius, 1.45) : radius;
     const dx = playerPos.x - this.exitPos.x;
     const dz = playerPos.z - this.exitPos.z;
+    if (this.isLevel1TwoStoryParking && Math.abs(playerPos.y - this.exitPos.y) > 2.2) {
+      return false;
+    }
     return dx * dx + dz * dz <= r * r;
   }
 
   resolveCollision(pos: THREE.Vector3, radius = 0.48): void {
+    if (this.isLevel1TwoStoryParking) {
+      this.resolveTwoStoryParkingCollision(pos, radius);
+      return;
+    }
     if (this.isLevel2Corridor) {
       pos.x = Math.max(-2.1, Math.min(2.1, pos.x));
       pos.z = Math.max(-1.2, Math.min(89.2, pos.z));
@@ -1819,7 +1883,7 @@ export class LevelManager {
   }
 
   hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
-    if (this.isLevel2Corridor || this.level7) return true;
+    if (this.isLevel2Corridor || this.level7 || this.isLevel1TwoStoryParking) return true;
     const dir = new THREE.Vector3().subVectors(to, from);
     const dist = dir.length();
     if (dist < 0.01) return true;
@@ -1837,6 +1901,16 @@ export class LevelManager {
   }
 
   getRandomWalkableCells(count: number, minDistFromSpawn = 4): Array<{ gx: number; gz: number }> {
+    if (this.isLevel1TwoStoryParking) {
+      // Spread patrolling enemies across 1F parking lanes
+      const spots: Array<{ gx: number; gz: number }> = [
+        { gx: -4, gz: 2 },
+        { gx: 2, gz: 4 },
+        { gx: -3, gz: -2 },
+        { gx: 0, gz: 5 },
+      ];
+      return spots.slice(0, count);
+    }
     if (this.isLevel2Corridor) {
       return Array.from({ length: count }, (_, i) => ({ gx: 0, gz: 7 + i * 5 }));
     }
@@ -2144,6 +2218,317 @@ export class LevelManager {
         phase: 2.2,
         cooldown: 0,
       });
+    }
+  }
+
+  /**
+   * Level 1 ステージ3：暗闇の2階建て立体駐車場（一般的な駐車スペース＋コンクリート柱＋1F→2Fスロープ＋2F壁一体型エレベーター）
+   */
+  private buildLevel1DarkTwoStoryParking(def: LevelDefinition): void {
+    this.isLevel1TwoStoryParking = true;
+    this.twoStoryPillars = [];
+    this.exitLocked = false;
+
+    const FLOOR2_Y = 4.2;
+    const DECK_W = 60; // X: -30..30
+    const DECK_D = 60; // Z: -30..30
+    const FLOOR_H = 3.8;
+
+    this.scene.background = new THREE.Color('#020306');
+    this.scene.fog = new THREE.FogExp2('#020306', 0.085);
+
+    const hemi = new THREE.HemisphereLight('#7c90a8', '#14171c', 0.08);
+    this.root.add(hemi);
+    this.level1HemiLight = hemi;
+
+    const wallTex = createWallTexture(def);
+    wallTex.repeat.set(14, 1);
+    const floorTex = createFloorTexture(def);
+    floorTex.repeat.set(14, 14);
+    const ceilTex = createCeilingTexture(def);
+    ceilTex.repeat.set(14, 14);
+    this.disposables.push(wallTex, floorTex, ceilTex);
+
+    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.94 });
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.9 });
+    const ceilMat = new THREE.MeshStandardMaterial({ map: ceilTex, roughness: 0.92 });
+    const pillarMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 });
+    const railMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0x713f12,
+      emissiveIntensity: 0.35,
+      roughness: 0.5,
+    });
+    const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.9 });
+    this.disposables.push(
+      wallMat,
+      floorMat,
+      ceilMat,
+      pillarMat,
+      railMat,
+      whiteLineMat,
+      yellowLineMat,
+      curbMat,
+    );
+
+    // 1F 床（全面 60×60）
+    const floor1 = new THREE.Mesh(new THREE.PlaneGeometry(DECK_W, DECK_D), floorMat);
+    floor1.rotation.x = -Math.PI / 2;
+    this.root.add(floor1);
+
+    // 2F 床（スロープ開口部 X∈[16,26], Z∈[-10,14] をくり抜いた4分割スラブ！）
+    const slabThickness = 0.36;
+    const addDeck2Slab = (x1: number, x2: number, z1: number, z2: number) => {
+      const w = x2 - x1;
+      const d = z2 - z1;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, slabThickness, d), floorMat);
+      m.position.set((x1 + x2) / 2, FLOOR2_Y - slabThickness / 2, (z1 + z2) / 2);
+      this.root.add(m);
+    };
+    addDeck2Slab(-30, 16, -30, 30); // 左側メイン2Fデッキ
+    addDeck2Slab(26, 30, -30, 30); // 右端ストリップ
+    addDeck2Slab(16, 26, -30, -10); // スロープ南側
+    addDeck2Slab(16, 26, 14, 30); // スロープ北側（2Fスロープ出口）
+
+    // 2F 天井（全面 y = FLOOR2_Y + FLOOR_H）
+    const ceil2 = new THREE.Mesh(new THREE.PlaneGeometry(DECK_W, DECK_D), ceilMat);
+    ceil2.rotation.x = Math.PI / 2;
+    ceil2.position.y = FLOOR2_Y + FLOOR_H;
+    this.root.add(ceil2);
+
+    // 外周4面のコンクリート壁（1F〜2F通し高さ 8.2m）
+    const totalH = FLOOR2_Y + FLOOR_H;
+    const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, totalH, 0.4), wallMat);
+    wallNorth.position.set(0, totalH / 2, 30);
+    const wallSouth = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, totalH, 0.4), wallMat);
+    wallSouth.position.set(0, totalH / 2, -30);
+    const wallWest = new THREE.Mesh(new THREE.BoxGeometry(0.4, totalH, DECK_D), wallMat);
+    wallWest.position.set(-30, totalH / 2, 0);
+    const wallEast = new THREE.Mesh(new THREE.BoxGeometry(0.4, totalH, DECK_D), wallMat);
+    wallEast.position.set(30, totalH / 2, 0);
+    this.root.add(wallNorth, wallSouth, wallWest, wallEast);
+    this.wallMeshes.push(wallNorth, wallSouth, wallWest, wallEast);
+
+    // 1F → 2F 連絡スロープ（X∈[16,26], Z: -10(y=0) → +14(y=4.2)）
+    const rampLen = Math.hypot(24, FLOOR2_Y);
+    const rampAngle = Math.atan2(FLOOR2_Y, 24);
+    const rampSlab = new THREE.Mesh(new THREE.BoxGeometry(9.8, 0.28, rampLen), floorMat);
+    rampSlab.position.set(21, FLOOR2_Y / 2 - 0.14, 2);
+    rampSlab.rotation.x = -rampAngle;
+    this.root.add(rampSlab);
+
+    // スロープ両側の安全ガードレール（1F/2Fとも落下防止）
+    const railGeo = new THREE.BoxGeometry(0.24, 1.05, 24.4);
+    const railL = new THREE.Mesh(railGeo, railMat);
+    railL.position.set(16.05, FLOOR2_Y + 0.52, 2);
+    const railR = new THREE.Mesh(railGeo, railMat);
+    railR.position.set(25.95, FLOOR2_Y + 0.52, 2);
+    const railSouth = new THREE.Mesh(new THREE.BoxGeometry(10.2, 1.05, 0.24), railMat);
+    railSouth.position.set(21, FLOOR2_Y + 0.52, -10.1);
+    this.root.add(railL, railR, railSouth);
+
+    // スロープ入口の案内サイン＆非常誘導灯
+    const rampSignTex = createWallNoteTexture('⬆ 2F 立体駐車場スロープ（エレベーターは2F）');
+    const rampSignMat = new THREE.MeshBasicMaterial({
+      map: rampSignTex,
+      transparent: true,
+      side: THREE.DoubleSide,
+    });
+    const rampSign = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.85), rampSignMat);
+    rampSign.position.set(21, 2.75, -10.2);
+    const rampLight1 = new THREE.PointLight(0x4ade80, 2.0, 14);
+    rampLight1.position.set(21, 2.6, -10.5);
+    const rampLight2 = new THREE.PointLight(0xfacc15, 1.6, 14);
+    rampLight2.position.set(21, FLOOR2_Y + 2.4, 15.0);
+    this.root.add(rampSign, rampLight1, rampLight2);
+    this.disposables.push(rampSignTex, rampSignMat);
+
+    // 1F＆2F 共通の構造柱グリッド（スロープ領域を避けた整然とした立体駐車場の柱）
+    const pillarGeo = new THREE.BoxGeometry(1.1, totalH, 1.1);
+    this.disposables.push(pillarGeo);
+    for (const px of [-22, -10, 2, 12]) {
+      for (const pz of [-20, -8, 4, 16]) {
+        const p = new THREE.Mesh(pillarGeo, pillarMat);
+        p.position.set(px, totalH / 2, pz);
+        this.root.add(p);
+        this.wallMeshes.push(p);
+        this.twoStoryPillars.push({ x: px, z: pz, halfW: 0.6, halfD: 0.6 });
+      }
+    }
+
+    // 1F & 2F 両フロアに一般的な駐車スペース（白線枠 2.8m幅 × 5.2m長 ＋ 車止めブロック）をズラリと配置！
+    const stallLineGeo = new THREE.PlaneGeometry(0.14, 5.2);
+    const curbGeo = new THREE.BoxGeometry(2.1, 0.16, 0.24);
+    const laneDashGeo = new THREE.PlaneGeometry(0.18, 2.4);
+    this.disposables.push(stallLineGeo, curbGeo, laneDashGeo);
+
+    for (const baseY of [0, FLOOR2_Y]) {
+      // 西側・中央・東側の一般的な駐車列（Z = -18, -6, 6, 18）
+      for (const rowZ of [-18, -6, 6, 18]) {
+        for (let bx = -26; bx <= 10; bx += 3.2) {
+          const line = new THREE.Mesh(stallLineGeo, whiteLineMat);
+          line.rotation.x = -Math.PI / 2;
+          line.position.set(bx, baseY + 0.03, rowZ);
+          this.root.add(line);
+
+          if (bx < 10) {
+            const curb = new THREE.Mesh(curbGeo, curbMat);
+            curb.position.set(bx + 1.6, baseY + 0.08, rowZ - 2.1);
+            this.root.add(curb);
+          }
+        }
+      }
+      // 中央走行車線の黄色センターライン
+      for (let dz = -24; dz <= 24; dz += 6) {
+        const dash = new THREE.Mesh(laneDashGeo, yellowLineMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(-4, baseY + 0.035, dz);
+        this.root.add(dash);
+      }
+    }
+
+    // 2F 北壁（Z = 29.8, Y = FLOOR2_Y）に壁一体型のステンレス製エレベーターを埋め込み配置！
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8, roughness: 0.26 });
+    const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.4 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.38 });
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
+      emissive: 0x4ade80,
+      emissiveIntensity: 0.95,
+    });
+    this.disposables.push(steelMat, darkSteelMat, frameMat, lampMat);
+
+    const elevGroup = new THREE.Group();
+    const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(0.45, FLOOR_H, 0.28), frameMat);
+    leftJamb.position.set(-1.18, FLOOR_H / 2, 0.02);
+    const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(0.45, FLOOR_H, 0.28), frameMat);
+    rightJamb.position.set(1.18, FLOOR_H / 2, 0.02);
+    const topTransom = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.9, 0.28), frameMat);
+    topTransom.position.set(0, FLOOR_H - 0.45, 0.02);
+    const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.93, 2.75, 0.1), steelMat);
+    leftDoor.position.set(-0.48, 1.38, 0.04);
+    const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.93, 2.75, 0.1), steelMat);
+    rightDoor.position.set(0.48, 1.38, 0.04);
+    const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.14), lampMat);
+    indicator.position.set(0, FLOOR_H - 0.45, 0.14);
+    const btnBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.1), darkSteelMat);
+    btnBox.position.set(1.18, 1.36, 0.16);
+    const btnLamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), lampMat);
+    btnLamp.position.set(1.18, 1.4, 0.18);
+    elevGroup.add(leftJamb, rightJamb, topTransom, leftDoor, rightDoor, indicator, btnBox, btnLamp);
+    elevGroup.position.set(0, FLOOR2_Y, 29.75);
+    elevGroup.rotation.y = Math.PI; // Facing South (-Z) into 2F parking deck
+    this.root.add(elevGroup);
+    this.exitPortalMesh = indicator;
+
+    const exitLight = new THREE.PointLight(0x4ade80, 2.4, 16);
+    exitLight.position.set(0, FLOOR2_Y + 2.6, 28.4);
+    this.root.add(exitLight);
+    this.exitLight = exitLight;
+
+    // スタート地点（1F南側）＆ 出口判定地点（2Fエレベーター前）
+    this.spawnPos.set(-4, 1.6, -24);
+    this.exitPos.set(0, FLOOR2_Y + 1.6, 28.4);
+
+    // 1F & 2F に物資とコインを配置
+    const drops: Array<[number, number, number, ItemTypeId]> = [
+      [-14, 0.85, -12, 'battery'],
+      [6, 0.85, -4, 'almond_water'],
+      [-16, 0.85, 12, 'energy_bar'],
+      [10, FLOOR2_Y + 0.85, 18, 'battery'],
+      [-12, FLOOR2_Y + 0.85, 8, 'juice'],
+      [-18, FLOOR2_Y + 0.85, 22, 'almond_water'],
+    ];
+    drops.forEach(([x, y, z, typeId], idx) => {
+      const tex = getItemSpriteTexture(typeId);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      const sp = new THREE.Sprite(mat);
+      const { sx, sy } = this.getRealisticWorldScale(typeId);
+      sp.scale.set(sx, sy, 1);
+      sp.position.set(x, y, z);
+      this.root.add(sp);
+      this.pickups.push({
+        id: `l1s3_item_${idx}`,
+        kind: 'item',
+        typeId,
+        position: new THREE.Vector3(x, y, z),
+        sprite: sp,
+        baseY: y,
+        phase: idx,
+        cooldown: 0,
+      });
+    });
+
+    const coinTex = getCoinSpriteTexture();
+    for (const [cx, cy, cz] of [
+      [-6, 0.72, 2],
+      [21, FLOOR2_Y / 2 + 0.8, 2],
+      [-6, FLOOR2_Y + 0.72, 16],
+    ]) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: coinTex, transparent: true }));
+      sp.scale.set(0.8, 0.8, 1);
+      sp.position.set(cx, cy, cz);
+      this.root.add(sp);
+      this.pickups.push({
+        id: `l1s3_coin_${cx}_${cz}`,
+        kind: 'coin',
+        position: new THREE.Vector3(cx, cy, cz),
+        sprite: sp,
+        baseY: cy,
+        phase: cx,
+        cooldown: 0,
+      });
+    }
+  }
+
+  private resolveTwoStoryParkingCollision(pos: THREE.Vector3, radius: number): void {
+    const FLOOR2_Y = 4.2;
+    const isPlayer = pos.y >= 1.0; // Enemies use ground y≈0; player eye height is floorY + 1.6
+    const eyeOffset = isPlayer ? 1.6 : 0;
+
+    // 外周壁クランプ（-29.3 .. +29.3）
+    pos.x = Math.max(-29.3 + radius, Math.min(29.3 - radius, pos.x));
+    pos.z = Math.max(-29.3 + radius, Math.min(29.3 - radius, pos.z));
+
+    // スロープ（X∈[16.2, 25.8], Z∈[-10, 14]）と 1F / 2F の高さ連動
+    const inRampX = pos.x >= 16.2 && pos.x <= 25.8;
+    const inRampZ = pos.z >= -10 && pos.z <= 14;
+    const onUpper = pos.y - eyeOffset >= FLOOR2_Y * 0.55;
+
+    if (inRampX && inRampZ) {
+      const t = Math.max(0, Math.min(1, (pos.z - -10) / 24));
+      pos.y = t * FLOOR2_Y + eyeOffset;
+      // スロープの左右ガードレール内に収める
+      pos.x = Math.max(16.35 + radius, Math.min(25.65 - radius, pos.x));
+    } else if (onUpper) {
+      // 2F：スロープ南側ガードレール（Z ≈ -10）から落ちないようブロック
+      if (pos.x >= 15.8 && pos.x <= 26.2 && pos.z < -9.8 && pos.z > -11.0) {
+        pos.z = -11.0;
+      }
+      pos.y = FLOOR2_Y + eyeOffset;
+    } else {
+      pos.y = eyeOffset;
+    }
+
+    // 1F/2F 共通の構造柱との衝突判定
+    for (const p of this.twoStoryPillars) {
+      const nearestX = Math.max(p.x - p.halfW, Math.min(pos.x, p.x + p.halfW));
+      const nearestZ = Math.max(p.z - p.halfD, Math.min(pos.z, p.z + p.halfD));
+      const dx = pos.x - nearestX;
+      const dz = pos.z - nearestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.0001) {
+          const overlap = radius - dist;
+          pos.x += (dx / dist) * overlap;
+          pos.z += (dz / dist) * overlap;
+        } else {
+          pos.x += radius;
+        }
+      }
     }
   }
 
@@ -2707,6 +3092,8 @@ export class LevelManager {
     this.clearArrivedBird();
     this.level7 = null;
     this.isLevel2Corridor = false;
+    this.isLevel1TwoStoryParking = false;
+    this.twoStoryPillars = [];
     this.level1Lights = [];
     this.level1HemiLight = null;
     this.safeRefugePositions = [];

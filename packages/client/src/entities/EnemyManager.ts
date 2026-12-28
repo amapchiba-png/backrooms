@@ -115,15 +115,17 @@ export class EnemyManager {
 
       const dx = playerPos.x - enemy.position.x;
       const dz = playerPos.z - enemy.position.z;
+      const dy = Math.abs(playerPos.y - (enemy.position.y + 1.6));
       const dist = Math.hypot(dx, dz);
-      if (dist < nearestDist) nearestDist = dist;
+      if (dy < 2.2 && dist < nearestDist) nearestDist = dist;
 
       const canSee =
         !opts?.playerInSafeRefuge &&
+        dy < 2.2 &&
         dist < 12.5 &&
         levels.hasLineOfSight(
-          new THREE.Vector3(enemy.position.x, 1.4, enemy.position.z),
-          new THREE.Vector3(playerPos.x, 1.4, playerPos.z),
+          new THREE.Vector3(enemy.position.x, enemy.position.y + 1.4, enemy.position.z),
+          new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z),
         );
 
       if (canSee) {
@@ -173,11 +175,12 @@ export class EnemyManager {
         enemy.mesh.rotation.y = Math.atan2(toTargetX, toTargetZ);
       }
 
-      // Archetype-specific motion
+      // Archetype-specific motion (preserving multi-floor base Y on 2-story parking)
+      const baseY = enemy.position.y;
       if (enemy.archetype === 'deathmoth' && enemy.wings) {
         enemy.mesh.position.set(
           enemy.position.x,
-          0.65 + Math.sin(elapsed * 4.5 + enemy.phase) * 0.25,
+          baseY + 0.65 + Math.sin(elapsed * 4.5 + enemy.phase) * 0.25,
           enemy.position.z,
         );
         const flap = Math.sin(elapsed * 18 + enemy.phase) * 0.65;
@@ -186,24 +189,24 @@ export class EnemyManager {
       } else if (enemy.archetype === 'smiler') {
         enemy.mesh.position.set(
           enemy.position.x,
-          0.35 + Math.sin(elapsed * 3.0 + enemy.phase) * 0.18,
+          baseY + 0.35 + Math.sin(elapsed * 3.0 + enemy.phase) * 0.18,
           enemy.position.z,
         );
       } else if (enemy.archetype === 'clump') {
         enemy.mesh.position.set(
           enemy.position.x,
-          Math.abs(Math.sin(elapsed * 7 + enemy.phase)) * 0.2,
+          baseY + Math.abs(Math.sin(elapsed * 7 + enemy.phase)) * 0.2,
           enemy.position.z,
         );
       } else {
         enemy.mesh.position.set(
           enemy.position.x,
-          Math.abs(Math.sin(elapsed * 5.2 + enemy.phase)) * 0.14,
+          baseY + Math.abs(Math.sin(elapsed * 5.2 + enemy.phase)) * 0.14,
           enemy.position.z,
         );
       }
 
-      if (dist < 1.15 && !opts?.playerInSafeRefuge) {
+      if (dist < 1.15 && dy < 2.0 && !opts?.playerInSafeRefuge) {
         caughtBy = enemy;
       }
     }
