@@ -60,7 +60,9 @@ export type ClientMessage =
         | 'exit_unlocked'
         | 'shelter_door'
         | 'random_door_tried'
-        | 'cardboard_opened';
+        | 'cardboard_opened'
+        | 'enemy_devoured'
+        | 'enemy_slowed';
       targetId?: string;
       value?: number | boolean;
     }
@@ -119,7 +121,9 @@ export type ServerMessage =
         | 'exit_unlocked'
         | 'shelter_door'
         | 'random_door_tried'
-        | 'cardboard_opened';
+        | 'cardboard_opened'
+        | 'enemy_devoured'
+        | 'enemy_slowed';
       targetId?: string;
       value?: number | boolean;
     }

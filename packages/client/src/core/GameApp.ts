@@ -1098,7 +1098,9 @@ export class GameApp {
       | 'exit_unlocked'
       | 'shelter_door'
       | 'random_door_tried'
-      | 'cardboard_opened',
+      | 'cardboard_opened'
+      | 'enemy_devoured'
+      | 'enemy_slowed',
     targetId?: string,
     value?: number | boolean,
   ): void {
@@ -1120,7 +1122,9 @@ export class GameApp {
       | 'exit_unlocked'
       | 'shelter_door'
       | 'random_door_tried'
-      | 'cardboard_opened';
+      | 'cardboard_opened'
+      | 'enemy_devoured'
+      | 'enemy_slowed';
     targetId?: string;
     value?: number | boolean;
   }): void {
@@ -1161,6 +1165,15 @@ export class GameApp {
       if (box && !box.opened) {
         box.opened = true;
         box.mesh.scale.set(1, 0.55, 1);
+      }
+    } else if (msg.event === 'enemy_devoured' && msg.targetId) {
+      if (this.enemies.removeEnemyById(msg.targetId)) {
+        this.audio.playAxolotlRescue();
+        this.hud.showToast('🐊 仲間がワニのぬいぐるみで敵を捕食した！', 2800);
+      }
+    } else if (msg.event === 'enemy_slowed' && msg.targetId) {
+      if (this.enemies.slowEnemyById(msg.targetId, 15)) {
+        this.hud.showToast('🦁 仲間がライオンのぬいぐるみで敵の速度を下げた！', 2400);
       }
     }
   }
@@ -1569,9 +1582,10 @@ export class GameApp {
         return;
       }
       if (this.mode === 'playing') {
-        const hit = this.enemies.slowNearestEnemy(this.player.position, 11, 15);
-        if (hit) {
+        const hitId = this.enemies.slowNearestEnemy(this.player.position, 11, 15);
+        if (hitId) {
           this.inventory.removeItem(item.instanceId);
+          this.broadcastWorldEvent('enemy_slowed', hitId);
           this.audio.playDanger();
           this.hud.showToast(
             '🦁 ライオンが敵を攻撃して速度を下げた！（ライオンのぬいぐるみは消えました）',
@@ -1598,9 +1612,10 @@ export class GameApp {
         return;
       }
       if (this.mode === 'playing') {
-        const eaten = this.enemies.devourNearestEnemy(this.player.position, 9);
-        if (eaten) {
+        const eatenId = this.enemies.devourNearestEnemy(this.player.position, 9);
+        if (eatenId) {
           this.inventory.removeItem(item.instanceId);
+          this.broadcastWorldEvent('enemy_devoured', eatenId);
           this.audio.playAxolotlRescue();
           this.hud.showToast('🐊 ワニが敵を丸ごと捕食した！！（ワニのぬいぐるみは消えました）', 3400);
         } else {

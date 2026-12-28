@@ -281,6 +281,14 @@ export class EnemyManager {
   }
 
   applySyncStates(states: SyncedEnemyState[]): void {
+    const aliveIds = new Set(states.map((s) => s.id));
+    // ホスト側で捕食・消去された敵をクライアント側からも確実に消去する
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      if (!aliveIds.has(this.enemies[i].id)) {
+        this.root.remove(this.enemies[i].mesh);
+        this.enemies.splice(i, 1);
+      }
+    }
     for (const s of states) {
       const target = this.enemies.find((e) => e.id === s.id);
       if (!target) continue;
@@ -292,6 +300,22 @@ export class EnemyManager {
         s.state === 'chase' ? 0xff2a2a : target.archetype === 'smiler' ? 0xffffff : 0xffe066,
       );
     }
+  }
+
+  removeEnemyById(enemyId: string): boolean {
+    const idx = this.enemies.findIndex((e) => e.id === enemyId);
+    if (idx === -1) return false;
+    const [removed] = this.enemies.splice(idx, 1);
+    this.root.remove(removed.mesh);
+    return true;
+  }
+
+  slowEnemyById(enemyId: string, duration = 15): boolean {
+    const target = this.enemies.find((e) => e.id === enemyId);
+    if (!target) return false;
+    target.slowTimer = duration;
+    target.eyeMaterial.color.setHex(0x38bdf8);
+    return true;
   }
 
   repelEnemy(enemy: WanderingEnemy, levels: LevelManager): void {
@@ -320,9 +344,9 @@ export class EnemyManager {
   }
 
   /**
-   * ライオンのぬいぐるみ：近くの敵を攻撃して速度を下げる
+   * ライオンのぬいぐるみ：近くの敵を攻撃して速度を下げる（ヒットした敵IDを返す）
    */
-  slowNearestEnemy(playerPos: THREE.Vector3, maxRange = 11, duration = 15): boolean {
+  slowNearestEnemy(playerPos: THREE.Vector3, maxRange = 11, duration = 15): string | null {
     let target: WanderingEnemy | null = null;
     let bestDist = maxRange;
     for (const enemy of this.enemies) {
@@ -332,16 +356,16 @@ export class EnemyManager {
         target = enemy;
       }
     }
-    if (!target) return false;
+    if (!target) return null;
     target.slowTimer = duration;
     target.eyeMaterial.color.setHex(0x38bdf8);
-    return true;
+    return target.id;
   }
 
   /**
-   * ワニのぬいぐるみ：近くの敵を捕食（消去）する！
+   * ワニのぬいぐるみ：近くの敵を捕食（消去）する！（捕食した敵IDを返す）
    */
-  devourNearestEnemy(playerPos: THREE.Vector3, maxRange = 9): boolean {
+  devourNearestEnemy(playerPos: THREE.Vector3, maxRange = 9): string | null {
     let targetIdx = -1;
     let bestDist = maxRange;
     this.enemies.forEach((enemy, idx) => {
@@ -351,10 +375,10 @@ export class EnemyManager {
         targetIdx = idx;
       }
     });
-    if (targetIdx === -1) return false;
+    if (targetIdx === -1) return null;
     const [eaten] = this.enemies.splice(targetIdx, 1);
     this.root.remove(eaten.mesh);
-    return true;
+    return eaten.id;
   }
 
   private pickNextWanderTarget(enemy: WanderingEnemy, levels: LevelManager): void {
