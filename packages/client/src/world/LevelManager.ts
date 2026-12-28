@@ -300,6 +300,78 @@ export class LevelManager {
     };
   }
 
+  /**
+   * ワールド仕様（サイズ・地形生成）が更新された際に、解放済み地図を最新マップへ同期する
+   */
+  buildLiveMapSnapshot(
+    levelId: LevelId,
+    level1Stage: 1 | 2 | 3 | 4 = 1,
+  ): {
+    levelId: string;
+    levelNumber: string;
+    name: string;
+    hint: string;
+    grid: number[][];
+    spawnGx: number;
+    spawnGz: number;
+    exitGx: number;
+    exitGz: number;
+  } {
+    const def = getLevelDefinition(levelId);
+    if (levelId === 'level-7' || levelId === 'level-2') {
+      return {
+        levelId,
+        levelNumber: def.levelNumber,
+        name: def.name,
+        hint: def.fandomRouteHint,
+        grid: [],
+        spawnGx: 0,
+        spawnGz: 0,
+        exitGx: 0,
+        exitGz: 0,
+      };
+    }
+
+    const size =
+      levelId === 'test-room' ? 7 : levelId === 'level-1' && level1Stage === 1 ? 10 : 30;
+    const isOutdoorCity = levelId === 'level-11';
+    const seed = this.hashString(`${levelId}_${level1Stage}`);
+    const grid =
+      levelId === 'test-room'
+        ? this.generateTestRoomGrid(size)
+        : isOutdoorCity
+          ? this.generateOutdoorCityGrid(size, seed)
+          : this.generateRoomyBackroomsMap(size, seed, levelId);
+
+    const openCells: Array<{ gx: number; gz: number }> = [];
+    for (let gz = 0; gz < size; gz++) {
+      for (let gx = 0; gx < size; gx++) {
+        if (grid[gz][gx] === 0) openCells.push({ gx, gz });
+      }
+    }
+    const sorted = [...openCells].sort(
+      (a, b) => Math.hypot(b.gx - 1, b.gz - 1) - Math.hypot(a.gx - 1, a.gz - 1),
+    );
+    const hasWall = (gx: number, gz: number) =>
+      grid[gz - 1]?.[gx] === 1 ||
+      grid[gz + 1]?.[gx] === 1 ||
+      grid[gz]?.[gx - 1] === 1 ||
+      grid[gz]?.[gx + 1] === 1;
+    const best = sorted.find((c) => hasWall(c.gx, c.gz)) ?? sorted[0] ?? { gx: size - 2, gz: size - 2 };
+
+    return {
+      levelId,
+      levelNumber: def.levelNumber,
+      name: def.name,
+      hint: def.fandomRouteHint,
+      grid,
+      spawnGx: 1,
+      spawnGz: 1,
+      exitGx: best.gx,
+      exitGz: best.gz,
+    };
+  }
+
   getSpawnPosition(): THREE.Vector3 {
     return this.spawnPos.clone();
   }

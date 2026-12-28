@@ -3,6 +3,7 @@ import {
   ITEM_DEFINITIONS,
   type DifficultyConfig,
   type DifficultyId,
+  type LevelId,
 } from '@backrooms/shared';
 import * as THREE from 'three';
 import { AmbientAudio } from '../audio/AmbientAudio';
@@ -124,7 +125,17 @@ export class GameApp {
       onOpenBag: () => this.openBag(),
       onOpenCrane: () => this.openCrane(),
       onOpenShop: () => this.openShop(),
-      onOpenMaps: () => this.mapViewerModal.open(),
+      onOpenMaps: () => {
+        // 世界のサイズ・構造が変わった場合も、解放済みの地図をすべて最新の地形へ自動更新する
+        for (const lvlId of Object.keys(this.inventory.unlockedMaps)) {
+          const fresh = this.levels.buildLiveMapSnapshot(
+            lvlId as LevelId,
+            lvlId === 'level-1' ? this.levels.level1Stage : 1,
+          );
+          this.inventory.unlockLevelMap(fresh);
+        }
+        this.mapViewerModal.open();
+      },
       onOpenAdminWarp: () => this.adminWarpModal.open(),
       onOpenSettings: () => this.openSettings(),
       onProfileChange: (playerName, roomId, serverUrl) => {
@@ -557,6 +568,7 @@ export class GameApp {
     } else {
       this.levels.load(levelId, level1Stage, level1Stage);
       const def = this.levels.definition!;
+      this.syncUnlockedMapIfOwned();
       this.player.resetForLevel(this.levels.getSpawnPosition());
       this.remotePlayers.setContext(this.inventory.roomId, this.getCurrentLevelKey());
       this.pushNetworkStateNow();
@@ -587,6 +599,7 @@ export class GameApp {
     this.player.sprintingIntoWallTimer = 0;
     this.levels.load(levelId, level1Stage, level1Stage);
     const def = this.levels.definition!;
+    this.syncUnlockedMapIfOwned();
 
     this.inventory.setBasketDropped(false);
     this.player.resetForLevel(this.levels.getSpawnPosition());
@@ -683,6 +696,13 @@ export class GameApp {
     this.remotePlayers.setContext(this.inventory.roomId, 'menu');
     this.pushNetworkStateNow();
     this.mainMenu.show();
+  }
+
+  private syncUnlockedMapIfOwned(): void {
+    const snap = this.levels.exportCurrentMapSnapshot();
+    if (snap && this.inventory.unlockedMaps[snap.levelId]) {
+      this.inventory.unlockLevelMap(snap);
+    }
   }
 
   private getCurrentLevelKey(): string {
