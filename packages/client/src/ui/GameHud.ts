@@ -597,11 +597,15 @@ export class GameHud {
     // 紙＋ペン両手持ちのときは画面の大部分を紙が覆う（歩ける）
     this.paperOverlayEl.classList.toggle('hidden', !isPaperPen);
 
-    // 1. Hand Summary Preview
+    // 1. Hand Summary Preview (小さいぬいぐるみと通常ぬいぐるみを明確に区別！)
     const mhText = mh
-      ? `${ITEM_DEFINITIONS[mh.typeId].shortName}${mh.hasLightAttached ? ' 🔦' : ''}`
+      ? `${mh.isMiniPlush ? '【小】' : ''}${ITEM_DEFINITIONS[mh.typeId].shortName}${mh.hasLightAttached ? ' 🔦' : ''}${mh.isMiniPlush ? ' 🤫' : ''}`
       : '空(ライト)';
-    const shText = isTwoHanded ? '両手持ち' : sh ? ITEM_DEFINITIONS[sh.typeId].shortName : '空';
+    const shText = isTwoHanded
+      ? '両手持ち'
+      : sh
+        ? `${sh.isMiniPlush ? '【小】' : ''}${ITEM_DEFINITIONS[sh.typeId].shortName}`
+        : '空';
     this.handPreviewEl.innerHTML = `
       <div class="hp-dual">
         <div><span class="hp-label">右(メイン):</span> <strong>${mhText}</strong></div>
@@ -715,7 +719,10 @@ export class GameHud {
     );
     this.quickBarEl.appendChild(emptyBtn);
 
-    const grouped = new Map<string, { instanceId: string; count: number; isHeld: boolean }>();
+    const grouped = new Map<
+      string,
+      { typeId: ItemTypeId; isMiniPlush: boolean; instanceId: string; count: number; isHeld: boolean }
+    >();
     const allCarried = [
       ...(mh ? [mh] : []),
       ...(sh ? [sh] : []),
@@ -727,7 +734,8 @@ export class GameHud {
       const heldInTarget =
         (this.equipTargetHand === 'main' && mh?.instanceId === item.instanceId) ||
         (this.equipTargetHand === 'sub' && sh?.instanceId === item.instanceId);
-      const existing = grouped.get(item.typeId);
+      const groupKey = item.isMiniPlush ? `${item.typeId}__mini` : item.typeId;
+      const existing = grouped.get(groupKey);
       if (existing) {
         existing.count += 1;
         if (heldInTarget) {
@@ -735,7 +743,9 @@ export class GameHud {
           existing.instanceId = item.instanceId;
         }
       } else {
-        grouped.set(item.typeId, {
+        grouped.set(groupKey, {
+          typeId: item.typeId,
+          isMiniPlush: Boolean(item.isMiniPlush),
           instanceId: item.instanceId,
           count: 1,
           isHeld: heldInTarget,
@@ -743,15 +753,16 @@ export class GameHud {
       }
     }
 
-    for (const [typeId, entry] of grouped) {
-      const def = ITEM_DEFINITIONS[typeId as ItemTypeId];
+    for (const entry of grouped.values()) {
+      const def = ITEM_DEFINITIONS[entry.typeId];
       if (!def) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `quick-slot-btn ${entry.isHeld ? 'active' : ''}`;
-      btn.style.borderColor = def.accentColor;
+      btn.style.borderColor = entry.isMiniPlush ? '#38bdf8' : def.accentColor;
       const countHtml = entry.count > 1 ? `<span class="qs-count">*${entry.count}</span>` : '';
-      btn.innerHTML = `<img src="${getItemIconDataUrl(def.id)}" alt="${def.shortName}" /><span class="qs-name">${def.shortName}</span>${countHtml}`;
+      const label = entry.isMiniPlush ? `【小】${def.shortName}` : def.shortName;
+      btn.innerHTML = `<img src="${getItemIconDataUrl(def.id)}" alt="${label}" style="${entry.isMiniPlush ? 'transform:scale(0.75);' : ''}" /><span class="qs-name">${label}</span>${countHtml}`;
       btn.addEventListener('click', () =>
         this.callbacks.onSelectHandItem(entry.instanceId, this.equipTargetHand),
       );

@@ -475,6 +475,7 @@ export class EncyclopediaModal {
 
     const grid = this.bodyEl.querySelector('[data-item-grid]')!;
     for (const typeId of ITEM_TYPE_LIST) {
+      if (typeId === 'mini_container_3') continue;
       const def = ITEM_DEFINITIONS[typeId];
       if (this.itemFilter !== 'all' && def.category !== this.itemFilter) continue;
       const metaParts: string[] = [`サイズ: ${def.width}×${def.height}`];

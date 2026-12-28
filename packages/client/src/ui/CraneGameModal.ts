@@ -38,7 +38,6 @@ const CRANE_PRIZE_POOL: ItemTypeId[] = [
   'large_bag',
   'light_case',
   'mini_container',
-  'mini_container_3',
   'almond_water',
   'battery',
   'juice_small',

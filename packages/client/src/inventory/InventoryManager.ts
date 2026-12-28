@@ -10,12 +10,21 @@ import {
   type ItemTypeId,
 } from '@backrooms/shared';
 
-export type BagKind = 'main' | 'small-1' | 'small-2' | 'small-3' | 'large-1' | 'large-2';
+export type BagKind =
+  | 'main'
+  | 'small-1'
+  | 'small-2'
+  | 'small-3'
+  | 'small-4'
+  | 'small-5'
+  | 'large-1'
+  | 'large-2'
+  | 'large-3';
 
-export const MAX_SMALL_BAGS = 3;
-export const SMALL_BAG_KINDS: BagKind[] = ['small-1', 'small-2', 'small-3'];
-export const MAX_LARGE_BAGS = 2;
-export const LARGE_BAG_KINDS: BagKind[] = ['large-1', 'large-2'];
+export const MAX_SMALL_BAGS = 5;
+export const SMALL_BAG_KINDS: BagKind[] = ['small-1', 'small-2', 'small-3', 'small-4', 'small-5'];
+export const MAX_LARGE_BAGS = 3;
+export const LARGE_BAG_KINDS: BagKind[] = ['large-1', 'large-2', 'large-3'];
 export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
 export const BATTERY_CASE_CAPACITY = 40;
@@ -118,8 +127,9 @@ export class InventoryManager {
   /** 整理画面の「一旦出す」仮置きトレイ（最大6個まで） */
   tempTray: InventoryItem[] = [];
   basketDroppedInWorld = false;
-  smallBagCount = 0; // 0 〜 3 個まで解放可能
-  largeBagCount = 0; // 0 〜 2 個まで解放可能
+  smallBagCount = 0; // 0 〜 5 個まで解放可能
+  largeBagCount = 0; // 0 〜 3 個まで解放可能
+  overflowCompensationNotice = false;
   headphonesOwned = false;
   flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
   /** 電池ケース（4×10）内にしまわれている電池の数（最大40個） */
@@ -1561,8 +1571,11 @@ export class InventoryManager {
     if (raw === 'small' || raw === 'small-1') return 'small-1';
     if (raw === 'small-2') return 'small-2';
     if (raw === 'small-3') return 'small-3';
+    if (raw === 'small-4') return 'small-4';
+    if (raw === 'small-5') return 'small-5';
     if (raw === 'large-1') return 'large-1';
     if (raw === 'large-2') return 'large-2';
+    if (raw === 'large-3') return 'large-3';
     return 'main';
   }
 
@@ -1571,22 +1584,33 @@ export class InventoryManager {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const data = JSON.parse(raw) as Partial<SerializedInventoryState>;
-        // いままでのアイテムはすべて残したまま安全に移行する
+        // 入れ物B（mini_container_3）はすべて「入れ物（mini_container）」へ自動変換！
+        const migrateType = (t: ItemTypeId): ItemTypeId =>
+          t === 'mini_container_3' ? 'mini_container' : t;
+
         if (Array.isArray(data.items)) {
           this.items = data.items
             .filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]))
-            .map((i) => ({ ...i, bag: this.normalizeBagKind(i.bag) }));
+            .map((i) => ({ ...i, typeId: migrateType(i.typeId), bag: this.normalizeBagKind(i.bag) }));
         }
         if (data.mainHand && ITEM_DEFINITIONS[data.mainHand.typeId]) {
-          this.mainHand = { ...data.mainHand, bag: this.normalizeBagKind(data.mainHand.bag) };
+          this.mainHand = {
+            ...data.mainHand,
+            typeId: migrateType(data.mainHand.typeId),
+            bag: this.normalizeBagKind(data.mainHand.bag),
+          };
         }
         if (data.subHand && ITEM_DEFINITIONS[data.subHand.typeId]) {
-          this.subHand = { ...data.subHand, bag: this.normalizeBagKind(data.subHand.bag) };
+          this.subHand = {
+            ...data.subHand,
+            typeId: migrateType(data.subHand.typeId),
+            bag: this.normalizeBagKind(data.subHand.bag),
+          };
         }
         if (Array.isArray(data.basket)) {
           this.basket = data.basket
             .filter((i) => Boolean(ITEM_DEFINITIONS[i.typeId]))
-            .map((i) => ({ ...i, bag: this.normalizeBagKind(i.bag) }));
+            .map((i) => ({ ...i, typeId: migrateType(i.typeId), bag: this.normalizeBagKind(i.bag) }));
         }
         if (typeof data.smallBagCount === 'number' && Number.isFinite(data.smallBagCount)) {
           this.smallBagCount = Math.max(0, Math.min(MAX_SMALL_BAGS, Math.floor(data.smallBagCount)));
@@ -1624,48 +1648,80 @@ export class InventoryManager {
         if (typeof data.pencilCaseErasers === 'number' && Number.isFinite(data.pencilCaseErasers)) {
           this.pencilCaseErasers = Math.max(0, Math.floor(data.pencilCaseErasers));
         }
-        // 入れ物（最大20個）から容量オーバーで漏れ出た分は自動でカバンへ出す！
+        // 入れ物Bの中身もすべて「入れ物（最大20個）」へ統合し、溢れた分はカバンへ出す！
         const overflowToBag: ItemTypeId[] = [];
-        if (data.miniContainerItems && typeof data.miniContainerItems === 'object') {
-          const cleaned: Partial<Record<ItemTypeId, number>> = {};
-          let running = 0;
-          for (const [k, v] of Object.entries(data.miniContainerItems)) {
-            const tid = k as ItemTypeId;
+        const mergedContainer: Partial<Record<ItemTypeId, number>> = {};
+        let running = 0;
+        const mergeSource = (src: Partial<Record<ItemTypeId, number>> | undefined) => {
+          if (!src || typeof src !== 'object') return;
+          for (const [k, v] of Object.entries(src)) {
+            const tid = migrateType(k as ItemTypeId);
             if (!isMiniContainerEligible(tid)) continue;
             if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
               const totalQty = Math.floor(v);
               const allowed = Math.min(totalQty, MINI_CONTAINER_CAPACITY - running);
               if (allowed > 0) {
-                cleaned[tid] = allowed;
+                mergedContainer[tid] = (mergedContainer[tid] ?? 0) + allowed;
                 running += allowed;
               }
               const spilled = totalQty - allowed;
               for (let sp = 0; sp < spilled; sp++) overflowToBag.push(tid);
             }
           }
-          this.miniContainerItems = cleaned;
-        }
-        if (data.miniContainer3Items && typeof data.miniContainer3Items === 'object') {
-          const cleaned3: Partial<Record<ItemTypeId, number>> = {};
-          let running3 = 0;
-          for (const [k, v] of Object.entries(data.miniContainer3Items)) {
-            const tid = k as ItemTypeId;
-            if (!isMiniContainer3Eligible(tid)) continue;
-            if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
-              const totalQty = Math.floor(v);
-              const allowed = Math.min(totalQty, MINI_CONTAINER_CAPACITY - running3);
-              if (allowed > 0) {
-                cleaned3[tid] = allowed;
-                running3 += allowed;
-              }
-              const spilled = totalQty - allowed;
-              for (let sp = 0; sp < spilled; sp++) overflowToBag.push(tid);
+        };
+        mergeSource(data.miniContainerItems);
+        mergeSource(data.miniContainer3Items);
+        this.miniContainerItems = mergedContainer;
+        this.miniContainer3Items = {};
+
+        // はみ出し・重なりチェック＆自動再配置（入りきらない物は捨て、発生時は各アイテム最大30個補償！）
+        let hadDiscardedOverflow = false;
+        const originalItems = [...this.items];
+        this.items = [];
+        for (const it of originalItems) {
+          const { w, h } = this.getInstanceSize(it);
+          if (this.canPlace(it.bag, it.x, it.y, w, h)) {
+            this.items.push(it);
+          } else {
+            const slot = this.findFreeSlot(it.typeId, it.bag);
+            if (slot) {
+              it.bag = slot.bag;
+              it.x = slot.x;
+              it.y = slot.y;
+              it.rotated = slot.rotated;
+              this.items.push(it);
+            } else {
+              hadDiscardedOverflow = true;
             }
           }
-          this.miniContainer3Items = cleaned3;
         }
         for (const tid of overflowToBag) {
-          this.addItem(tid);
+          if (!this.addItem(tid)) {
+            hadDiscardedOverflow = true;
+          }
+        }
+        if (hadDiscardedOverflow) {
+          // お詫び補償：入りきらなかったものが出た場合、各主要アイテムを最大30個まで補充！
+          const compItems: ItemTypeId[] = [
+            'almond_water',
+            'juice_small',
+            'juice_medium',
+            'juice',
+            'energy_bar',
+            'battery',
+            'plush_light',
+            'cloth',
+            'needle',
+          ];
+          for (const cid of compItems) {
+            const cur = this.countItemType(cid);
+            const toAdd = Math.max(0, 30 - cur);
+            for (let k = 0; k < toAdd; k++) {
+              if (!this.addItem(cid)) break;
+            }
+          }
+          this.overflowCompensationNotice = true;
+          this.save();
         }
         if (data.plushChargeSeconds && typeof data.plushChargeSeconds === 'object') {
           this.plushChargeSeconds = { ...data.plushChargeSeconds };

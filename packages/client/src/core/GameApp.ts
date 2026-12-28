@@ -787,6 +787,13 @@ export class GameApp {
     this.loadCurrentRouteLevel();
     this.player.setActive(true);
 
+    if (this.inventory.overflowCompensationNotice) {
+      this.inventory.overflowCompensationNotice = false;
+      this.hud.showToast(
+        '🎁 カバンサイズ変更で入りきらなかったアイテムがあったため、お詫びとして各アイテムを最大30個まで補充しました！',
+        5500,
+      );
+    }
     this.hud.showToast(
       `難易度「${this.activeDifficulty.label}」開始！Level 3999 を目指して出口を探そう`,
       3600,
@@ -2042,26 +2049,26 @@ export class GameApp {
 
     if (eff.unlockSmallBag) {
       if (!this.inventory.unlockSmallBag()) {
-        this.hud.showToast('小さいカバンは最大3つまで解放済みです！');
+        this.hud.showToast('小さいカバンは最大5つまで解放済みです！');
         return;
       }
       this.inventory.removeItem(item.instanceId);
       this.audio.playLevelClear();
       this.hud.showToast(
-        `🎒 小さいカバン ${this.inventory.smallBagCount}/3（15×15）が解放されました！`,
+        `🎒 小さいカバン ${this.inventory.smallBagCount}/5（25×25）が解放されました！`,
       );
       return;
     }
 
     if (eff.unlockLargeBag) {
       if (!this.inventory.unlockLargeBag()) {
-        this.hud.showToast('大きいカバンは最大2つまで解放済みです！');
+        this.hud.showToast('大きいカバンは最大3つまで解放済みです！');
         return;
       }
       this.inventory.removeItem(item.instanceId);
       this.audio.playLevelClear();
       this.hud.showToast(
-        `🎒 大きいカバン ${this.inventory.largeBagCount}/2（24×24）が解放されました！`,
+        `🎒 大きいカバン ${this.inventory.largeBagCount}/3（50×50）が解放されました！`,
       );
       return;
     }

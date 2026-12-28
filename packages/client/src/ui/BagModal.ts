@@ -602,8 +602,11 @@ export class BagModal {
                 ? `${def.shortName} (🖊️${this.inventory.pencilCasePens}/🧽${this.inventory.pencilCaseErasers})`
                 : `${item.isMiniPlush ? '小' : ''}${def.shortName}${item.hasLightAttached ? ' 🔦' : ''}`;
 
+      if (item.isMiniPlush) {
+        el.style.boxShadow = 'inset 0 0 0 2px #38bdf8';
+      }
       el.innerHTML = `
-        <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
+        <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" style="${item.isMiniPlush ? 'transform:scale(0.75);' : ''}" />
         <span class="bag-item-label">${labelText}</span>
       `;
 
@@ -690,8 +693,8 @@ export class BagModal {
       <div class="info-header">
         <img class="info-icon" src="${getItemIconDataUrl(selected.typeId)}" alt="${def.name}" />
         <div>
-          <h3>${def.name}${selected.hasLightAttached ? ' 🔦ライト装着済' : ''}</h3>
-          <div class="info-meta">サイズ: ${w}×${h} ${def.twoHanded ? '（両手持ち）' : ''} ｜ ${locLabel} ｜ 所持: ${maxQty}個</div>
+          <h3>${selected.isMiniPlush ? '【小】小さい' : ''}${def.name}${selected.hasLightAttached ? ' 🔦ライト装着済' : ''}</h3>
+          <div class="info-meta">サイズ: ${w}×${h} ${selected.isMiniPlush ? '（小さいぬい・効果半減・気配軽減）' : def.twoHanded ? '（両手持ち）' : ''} ｜ ${locLabel} ｜ 所持: ${maxQty}個</div>
         </div>
       </div>
       <p class="info-desc">${def.description}</p>

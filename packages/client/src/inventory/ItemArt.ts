@@ -28,6 +28,20 @@ const HIGH_RES_PLUSH_IMAGES = new Set<ItemTypeId>([
   'otter_plush',
 ]);
 
+const HIGH_RES_ITEM_IMAGES: Partial<Record<ItemTypeId, string>> = {
+  almond_water: 'almond_water.png',
+  juice: 'juice.png',
+  juice_medium: 'juice.png',
+  juice_small: 'juice.png',
+  energy_bar: 'energy_bar.png',
+  battery: 'battery.png',
+  plush_light: 'flashlight.png',
+  small_bag: 'small_bag.png',
+  large_bag: 'large_bag.png',
+  mini_container: 'mini_container.png',
+  mini_container_3: 'mini_container.png',
+};
+
 function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -1585,6 +1599,10 @@ export function getItemIconDataUrl(itemType: ItemTypeId): string {
       return `./plushies/realistic/${itemType}.png?v=4`;
     }
   }
+  const photoFile = HIGH_RES_ITEM_IMAGES[itemType];
+  if (photoFile) {
+    return `./items/${photoFile}?v=1`;
+  }
   const cacheKey = `${itemType}_${currentPlushTextureMode}`;
   let cached = dataUrlCache.get(cacheKey);
   if (!cached) {
@@ -1605,6 +1623,9 @@ export function getItemSpriteTexture(itemType: ItemTypeId): THREE.Texture {
           ? `./plushies/realistic/${itemType}.png?v=4`
           : `./plushies/${itemType}.png?v=4`;
       cached = imageLoader.load(path);
+      cached.colorSpace = THREE.SRGBColorSpace;
+    } else if (HIGH_RES_ITEM_IMAGES[itemType]) {
+      cached = imageLoader.load(`./items/${HIGH_RES_ITEM_IMAGES[itemType]}?v=1`);
       cached.colorSpace = THREE.SRGBColorSpace;
     } else {
       const canvas = drawItemToCanvas(itemType, 128);
