@@ -146,6 +146,15 @@ export class LevelManager {
   private exitPos = new THREE.Vector3(CELL_SIZE * 9, 1.6, CELL_SIZE * 9);
   private exitPortalMesh: THREE.Mesh | null = null;
   private exitLight: THREE.PointLight | null = null;
+  private noclipWallCell: {
+    gx: number;
+    gz: number;
+    fromGx: number;
+    fromGz: number;
+    dx: number;
+    dz: number;
+    rotY: number;
+  } | null = null;
   private mountedNotes: MountedWallNote[] = [];
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
@@ -250,6 +259,34 @@ export class LevelManager {
 
   getExitPosition(): THREE.Vector3 {
     return this.exitPos.clone();
+  }
+
+  getNoclipPocketEntry(): { pos: THREE.Vector3; yaw: number } | null {
+    if (!this.noclipWallCell) return null;
+    const { fromGx, fromGz, dx, dz } = this.noclipWallCell;
+    // Place player just past the fake wall facing the hidden goal inside the pocket
+    const entryX = fromGx * CELL_SIZE + dx * (CELL_SIZE * 0.56);
+    const entryZ = fromGz * CELL_SIZE + dz * (CELL_SIZE * 0.56);
+    const yaw = Math.atan2(-dx, -dz);
+    return { pos: new THREE.Vector3(entryX, 1.6, entryZ), yaw };
+  }
+
+  private findAdjacentWallDir(
+    gx: number,
+    gz: number,
+  ): { dx: number; dz: number; rotY: number } | null {
+    const dirs: Array<{ dx: number; dz: number; rotY: number }> = [
+      { dx: 0, dz: -1, rotY: 0 }, // North wall -> faces South (+Z)
+      { dx: 0, dz: 1, rotY: Math.PI }, // South wall -> faces North (-Z)
+      { dx: -1, dz: 0, rotY: Math.PI / 2 }, // West wall -> faces East (+X)
+      { dx: 1, dz: 0, rotY: -Math.PI / 2 }, // East wall -> faces West (-X)
+    ];
+    for (const d of dirs) {
+      if (this.grid[gz + d.dz]?.[gx + d.dx] === 1) {
+        return d;
+      }
+    }
+    return null;
   }
 
   getMazeGrid(): number[][] {
@@ -381,10 +418,49 @@ export class LevelManager {
     this.disposables.push(wallGeo, wallMat);
 
     const openCells: Array<{ gx: number; gz: number }> = [];
+    for (let gz = 0; gz < this.gridSize; gz++) {
+      for (let gx = 0; gx < this.gridSize; gx++) {
+        if (this.grid[gz][gx] === 0) {
+          openCells.push({ gx, gz });
+        }
+      }
+    }
+
+    this.spawnPos.set(1 * CELL_SIZE, 1.6, 1 * CELL_SIZE);
+
+    // 遠い通路セルのうち、隣接する壁があるセルを優先して出口に選ぶ（壁一体型エレベーター／壁抜けノークリップ用）
+    const sortedByDist = [...openCells].sort(
+      (a, b) => Math.hypot(b.gx - 1, b.gz - 1) - Math.hypot(a.gx - 1, a.gz - 1),
+    );
+    let bestCell =
+      sortedByDist.find((c) => this.findAdjacentWallDir(c.gx, c.gz) !== null) ??
+      sortedByDist[0] ?? { gx: this.gridSize - 2, gz: this.gridSize - 2 };
+    const exitWallDir = this.findAdjacentWallDir(bestCell.gx, bestCell.gz);
+
+    // Level 0: ノークリップ壁セルを予約（この壁セルは通常の壁ボックスを置かず、抜けられる偽壁＋奥の隠しゴール部屋にする！）
+    if (levelId === 'level-0' && exitWallDir) {
+      this.noclipWallCell = {
+        gx: bestCell.gx + exitWallDir.dx,
+        gz: bestCell.gz + exitWallDir.dz,
+        fromGx: bestCell.gx,
+        fromGz: bestCell.gz,
+        dx: exitWallDir.dx,
+        dz: exitWallDir.dz,
+        rotY: exitWallDir.rotY,
+      };
+    }
 
     for (let gz = 0; gz < this.gridSize; gz++) {
       for (let gx = 0; gx < this.gridSize; gx++) {
         if (this.grid[gz][gx] === 1) {
+          if (
+            this.noclipWallCell &&
+            gx === this.noclipWallCell.gx &&
+            gz === this.noclipWallCell.gz
+          ) {
+            // ノークリップ先の隠し空間にするため、通常壁は生成しない
+            continue;
+          }
           if (isOutdoorCity) {
             const isBorder = gx === 0 || gz === 0 || gx === this.gridSize - 1 || gz === this.gridSize - 1;
             const bHeight = isBorder
@@ -402,23 +478,10 @@ export class LevelManager {
             this.root.add(wall);
             this.wallMeshes.push(wall);
           }
-        } else {
-          openCells.push({ gx, gz });
         }
       }
     }
 
-    this.spawnPos.set(1 * CELL_SIZE, 1.6, 1 * CELL_SIZE);
-
-    let bestCell = openCells[openCells.length - 1] ?? { gx: this.gridSize - 2, gz: this.gridSize - 2 };
-    let bestDist = -1;
-    for (const c of openCells) {
-      const d = Math.hypot(c.gx - 1, c.gz - 1);
-      if (d > bestDist) {
-        bestDist = d;
-        bestCell = c;
-      }
-    }
     this.exitPos.set(bestCell.gx * CELL_SIZE, 1.5, bestCell.gz * CELL_SIZE);
 
     // Level 1 Stage 1 (Color Password -> Elevator) & Stage 2 (4 Keys -> 4 Keyholes Door)
@@ -459,49 +522,160 @@ export class LevelManager {
 
     const exitGroup = new THREE.Group();
     let exitCoreMesh: THREE.Mesh;
+    let lightPos = new THREE.Vector3(this.exitPos.x, 2.2, this.exitPos.z);
 
-    if (isNoclipWallExit) {
-      // Level 0: 当たり判定のない壁（少し色が歪んで光るノークリップ壁・そのまま突き抜けられる）
-      const noclipMat = new THREE.MeshStandardMaterial({
-        color: 0x9e8f3e,
-        emissive: 0x4d4315,
-        emissiveIntensity: 0.55,
-        transparent: true,
-        opacity: 0.78,
+    if (isNoclipWallExit && this.noclipWallCell) {
+      // Level 0: 通路にはゴールを置かず、当たり判定のない「偽の壁紙の壁」を配置し、
+      // 壁を抜けた先の隠し部屋の中に実際のゴールを置く！
+      const nc = this.noclipWallCell;
+      const pocketCx = nc.gx * CELL_SIZE;
+      const pocketCz = nc.gz * CELL_SIZE;
+      const faceX = nc.fromGx * CELL_SIZE + nc.dx * (CELL_SIZE / 2);
+      const faceZ = nc.fromGz * CELL_SIZE + nc.dz * (CELL_SIZE / 2);
+
+      // 1. 当たり判定のない「偽の壁」（通常の壁紙とほぼ同じだが、よく見るとわずかに歪み・光る）
+      const fakeWallMat = new THREE.MeshStandardMaterial({
+        map: wallTex,
+        color: 0xe9dc90,
+        emissive: 0x3f360c,
+        emissiveIntensity: 0.32,
         roughness: 0.9,
+        side: THREE.DoubleSide,
       });
-      const noclipGeo = new THREE.BoxGeometry(2.4, WALL_HEIGHT, 0.22);
-      this.disposables.push(noclipMat, noclipGeo);
-      exitCoreMesh = new THREE.Mesh(noclipGeo, noclipMat);
-      exitCoreMesh.position.y = WALL_HEIGHT / 2;
+      const fakeWallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, 0.08);
+      this.disposables.push(fakeWallMat, fakeWallGeo);
+      const fakeWall = new THREE.Mesh(fakeWallGeo, fakeWallMat);
+      fakeWall.position.set(faceX, WALL_HEIGHT / 2, faceZ);
+      fakeWall.rotation.y = nc.rotY;
+      this.root.add(fakeWall);
+
+      // 2. 壁の奥（隠し部屋）の3方向を囲う暗い壁（マップ外へ落ちないようにする）
+      const pocketWallMat = new THREE.MeshStandardMaterial({
+        color: 0x1a1810,
+        roughness: 0.95,
+        side: THREE.DoubleSide,
+      });
+      const pocketSideGeo = new THREE.PlaneGeometry(CELL_SIZE, WALL_HEIGHT);
+      this.disposables.push(pocketWallMat, pocketSideGeo);
+
+      const pocketGroup = new THREE.Group();
+      pocketGroup.position.set(pocketCx, 0, pocketCz);
+      pocketGroup.rotation.y = nc.rotY;
+
+      // Back wall of pocket (local -Z)
+      const backW = new THREE.Mesh(pocketSideGeo, pocketWallMat);
+      backW.position.set(0, WALL_HEIGHT / 2, -CELL_SIZE / 2 + 0.04);
+      // Left wall (local -X)
+      const leftW = new THREE.Mesh(pocketSideGeo, pocketWallMat);
+      leftW.rotation.y = Math.PI / 2;
+      leftW.position.set(-CELL_SIZE / 2 + 0.04, WALL_HEIGHT / 2, 0);
+      // Right wall (local +X)
+      const rightW = new THREE.Mesh(pocketSideGeo, pocketWallMat);
+      rightW.rotation.y = -Math.PI / 2;
+      rightW.position.set(CELL_SIZE / 2 - 0.04, WALL_HEIGHT / 2, 0);
+      pocketGroup.add(backW, leftW, rightW);
+      this.root.add(pocketGroup);
+
+      // 3. 壁を抜けた先の隠し部屋の中に実際のゴール（光る空間の裂け目）を配置！
+      const goalX = pocketCx + nc.dx * 0.45;
+      const goalZ = pocketCz + nc.dz * 0.45;
+      this.exitPos.set(goalX, 1.5, goalZ);
+
+      const riftMat = new THREE.MeshStandardMaterial({
+        color: 0x4ade80,
+        emissive: 0x22c55e,
+        emissiveIntensity: 0.9,
+        transparent: true,
+        opacity: 0.85,
+        roughness: 0.2,
+      });
+      const riftGeo = new THREE.BoxGeometry(1.75, 2.75, 0.26);
+      this.disposables.push(riftMat, riftGeo);
+      exitCoreMesh = new THREE.Mesh(riftGeo, riftMat);
+      exitCoreMesh.position.y = 1.45;
       exitGroup.add(exitCoreMesh);
+      exitGroup.position.set(goalX, 0, goalZ);
+      exitGroup.rotation.y = nc.rotY;
+      lightPos.set(pocketCx, 2.3, pocketCz);
     } else if (isElevatorExit) {
-      // 3D 金属製エレベーター（両開きステンレス扉＋上階表示ランプ＋呼び出しボタンパネル）
+      // 壁に完全に一体化した3D金属製エレベーター（隣接壁の面へ埋め込み配置！）
       const steelMat = new THREE.MeshStandardMaterial({
         color: 0x94a3b8,
-        metalness: 0.78,
-        roughness: 0.28,
+        metalness: 0.8,
+        roughness: 0.26,
       });
-      const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.6, roughness: 0.4 });
+      const darkSteelMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.65,
+        roughness: 0.4,
+      });
+      const frameMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        metalness: 0.6,
+        roughness: 0.38,
+      });
       const lampMat = new THREE.MeshStandardMaterial({
         color: doorColor,
         emissive: doorColor,
-        emissiveIntensity: 0.9,
+        emissiveIntensity: 0.95,
       });
-      this.disposables.push(steelMat, frameMat, lampMat);
+      this.disposables.push(steelMat, darkSteelMat, frameMat, lampMat);
 
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 3.1, 0.45), frameMat);
-      frame.position.y = 1.55;
-      const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.65, 0.5), steelMat);
-      leftDoor.position.set(-0.48, 1.35, 0);
-      const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.92, 2.65, 0.5), steelMat);
-      rightDoor.position.set(0.48, 1.35, 0);
-      const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.54), lampMat);
-      indicator.position.set(0, 2.86, 0.04);
-      const btnPanel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, 0.52), lampMat);
-      btnPanel.position.set(1.06, 1.35, 0.05);
-      exitGroup.add(frame, leftDoor, rightDoor, indicator, btnPanel);
+      // 壁の横幅いっぱいに馴染む外枠（壁と一体化）
+      const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(0.45, WALL_HEIGHT, 0.28), frameMat);
+      leftJamb.position.set(-1.18, WALL_HEIGHT / 2, 0.02);
+      const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(0.45, WALL_HEIGHT, 0.28), frameMat);
+      rightJamb.position.set(1.18, WALL_HEIGHT / 2, 0.02);
+      const topTransom = new THREE.Mesh(new THREE.BoxGeometry(2.82, 0.72, 0.28), frameMat);
+      topTransom.position.set(0, WALL_HEIGHT - 0.36, 0.02);
+      // 扉の奥の暗い窪み
+      const recess = new THREE.Mesh(new THREE.BoxGeometry(1.94, 2.72, 0.12), darkSteelMat);
+      recess.position.set(0, 1.36, -0.06);
+      // 両開きステンレス扉（壁面にツライチ収まる）
+      const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.93, 2.66, 0.1), steelMat);
+      leftDoor.position.set(-0.48, 1.33, 0.04);
+      const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.93, 2.66, 0.1), steelMat);
+      rightDoor.position.set(0.48, 1.33, 0.04);
+      // 中央の合わせ目ライン
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 2.66, 0.12), darkSteelMat);
+      seam.position.set(0, 1.33, 0.06);
+      // 上部階数インジケーター＆右側呼び出しボタンパネル
+      const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.14), lampMat);
+      indicator.position.set(0, WALL_HEIGHT - 0.38, 0.14);
+      const btnBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.1), darkSteelMat);
+      btnBox.position.set(1.18, 1.36, 0.16);
+      const btnLamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.12), lampMat);
+      btnLamp.position.set(1.18, 1.4, 0.18);
+
+      exitGroup.add(
+        leftJamb,
+        rightJamb,
+        topTransom,
+        recess,
+        leftDoor,
+        rightDoor,
+        seam,
+        indicator,
+        btnBox,
+        btnLamp,
+      );
       exitCoreMesh = indicator;
+
+      if (exitWallDir) {
+        const faceX = bestCell.gx * CELL_SIZE + exitWallDir.dx * (CELL_SIZE / 2);
+        const faceZ = bestCell.gz * CELL_SIZE + exitWallDir.dz * (CELL_SIZE / 2);
+        exitGroup.position.set(faceX, 0, faceZ);
+        exitGroup.rotation.y = exitWallDir.rotY;
+        // 判定ポイント＆照明はエレベーター扉のすぐ目の前に置く
+        this.exitPos.set(
+          faceX - exitWallDir.dx * 1.15,
+          1.5,
+          faceZ - exitWallDir.dz * 1.15,
+        );
+        lightPos.set(faceX - exitWallDir.dx * 0.9, 2.5, faceZ - exitWallDir.dz * 0.9);
+      } else {
+        exitGroup.position.set(this.exitPos.x, 0, this.exitPos.z);
+      }
     } else if (isStairExit) {
       // 3D 下り階段（次の暗層へ降りるステップ）
       const stepMat = new THREE.MeshStandardMaterial({
@@ -519,6 +693,7 @@ export class LevelManager {
         if (!firstStep) firstStep = step;
       }
       exitCoreMesh = firstStep!;
+      exitGroup.position.set(this.exitPos.x, 0, this.exitPos.z);
     } else if (isGlassPortalExit) {
       // 紫／シアンの透過ガラス扉（Level 11 / 399 / 3999 用）
       const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, metalness: 0.5, roughness: 0.3 });
@@ -536,8 +711,9 @@ export class LevelManager {
       exitCoreMesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.72, 0.36), glassMat);
       exitCoreMesh.position.y = 1.42;
       exitGroup.add(frame, exitCoreMesh);
+      exitGroup.position.set(this.exitPos.x, 0, this.exitPos.z);
     } else {
-      // 通常の立体ドア
+      // 通常の立体ドア（壁がある場合は壁面に沿わせて自然に配置）
       const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
       const doorMat = new THREE.MeshStandardMaterial({
         color: doorColor,
@@ -547,21 +723,35 @@ export class LevelManager {
       });
       const handleMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8, roughness: 0.2 });
       this.disposables.push(frameMat, doorMat, handleMat);
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.95, 0.36), frameMat);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.95, 0.24), frameMat);
       frame.position.y = 1.48;
-      exitCoreMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.65, 0.4), doorMat);
+      exitCoreMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.65, 0.28), doorMat);
       exitCoreMesh.position.y = 1.48;
       const handle = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), handleMat);
-      handle.position.set(0.55, 1.43, 0.24);
+      handle.position.set(0.55, 1.43, 0.18);
       exitGroup.add(frame, exitCoreMesh, handle);
+
+      if (exitWallDir) {
+        const faceX = bestCell.gx * CELL_SIZE + exitWallDir.dx * (CELL_SIZE / 2);
+        const faceZ = bestCell.gz * CELL_SIZE + exitWallDir.dz * (CELL_SIZE / 2);
+        exitGroup.position.set(faceX, 0, faceZ);
+        exitGroup.rotation.y = exitWallDir.rotY;
+        this.exitPos.set(
+          faceX - exitWallDir.dx * 1.05,
+          1.5,
+          faceZ - exitWallDir.dz * 1.05,
+        );
+        lightPos.set(faceX - exitWallDir.dx * 0.85, 2.2, faceZ - exitWallDir.dz * 0.85);
+      } else {
+        exitGroup.position.set(this.exitPos.x, 0, this.exitPos.z);
+      }
     }
 
-    exitGroup.position.set(this.exitPos.x, 0, this.exitPos.z);
     this.root.add(exitGroup);
     this.exitPortalMesh = exitCoreMesh;
 
     const exitLight = new THREE.PointLight(doorColor, isDark ? 1.8 : 2.6, 14, 1.8);
-    exitLight.position.set(this.exitPos.x, 2.2, this.exitPos.z);
+    exitLight.position.copy(lightPos);
     this.root.add(exitLight);
     this.exitLight = exitLight;
 
@@ -747,35 +937,20 @@ export class LevelManager {
           });
         }
       } else if (this.level1Stage === 2) {
-        // Stage 2: 扉を閉めて敵を締出せる避難部屋を2か所に設置！
-        const frameMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 });
-        const doorMat = new THREE.MeshStandardMaterial({
-          color: 0x38bdf8,
-          emissive: 0x0284c7,
-          emissiveIntensity: 0.45,
-        });
-        this.disposables.push(frameMat, doorMat);
+        // Stage 2: Escape the Backrooms風の避難部屋（3面コンクリート囲い＋蛍光灯＋スチール扉を閉めて敵を締出せる！）
+        const wallAwareCells = usable.filter((c) => this.findAdjacentWallDir(c.gx, c.gz) !== null);
+        const pool = wallAwareCells.length >= 2 ? wallAwareCells : usable;
 
-        for (let i = 0; i < Math.min(2, usable.length); i++) {
-          const cell = usable[Math.floor(((i + 1) * usable.length) / 3)];
-          const sx = cell.gx * CELL_SIZE;
-          const sz = cell.gz * CELL_SIZE;
-
-          const signTex = createWallNoteTexture('🚪 避難部屋 (扉を閉めて避難)');
-          const signMat = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, side: THREE.DoubleSide });
-          const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.65), signMat);
-          sign.position.set(sx, 2.55, sz - 1.4);
-          this.disposables.push(signTex, signMat);
-
-          const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.6, 0.18), doorMat);
-          doorMesh.position.set(sx, 1.3, sz + 1.55);
-          doorMesh.visible = false; // starts open until player closes it
-          const roomLight = new THREE.PointLight(0xbae6fd, 2.4, 9);
-          roomLight.position.set(sx, 2.7, sz);
-          this.root.add(sign, doorMesh, roomLight);
-
+        for (let i = 0; i < Math.min(2, pool.length); i++) {
+          const cell = pool[Math.floor(((i + 1) * pool.length) / 3)];
+          const wallDir = this.findAdjacentWallDir(cell.gx, cell.gz) ?? { dx: 0, dz: -1, rotY: 0 };
+          const { center, doorMesh } = this.buildEscapeSafeRoom(cell, wallDir, {
+            signText: 'SAFE ROOM — 避難部屋',
+            closableDoor: true,
+            includeSupplies: false,
+          });
           this.shelterRooms.push({
-            center: new THREE.Vector3(sx, 1.6, sz),
+            center,
             doorMesh,
             closed: false,
             calmTimer: 0,
@@ -794,58 +969,21 @@ export class LevelManager {
           this.root.add(stripe);
         }
 
-        // Stage 4: ずっと明るい安全部屋（物資あり・扉1つ）＋ ランダム当たり扉4つ！
+        // Stage 4: Escape the Backrooms風のずっと明るい安全地帯（物資・木箱・蛍光灯・スチール扉枠）＋ ランダム当たり扉4つ！
         if (this.level1Stage === 4 && usable.length >= 5) {
-          const safeCell = usable[Math.floor(usable.length * 0.25)];
-          const rx = safeCell.gx * CELL_SIZE;
-          const rz = safeCell.gz * CELL_SIZE;
+          const wallAwareSafe = usable.filter((c) => this.findAdjacentWallDir(c.gx, c.gz) !== null);
+          const safeCell =
+            wallAwareSafe[Math.floor(wallAwareSafe.length * 0.25)] ??
+            usable[Math.floor(usable.length * 0.25)];
+          const safeWallDir =
+            this.findAdjacentWallDir(safeCell.gx, safeCell.gz) ?? { dx: 0, dz: -1, rotY: 0 };
 
-          const safeWallMat = new THREE.MeshStandardMaterial({
-            color: 0xfef9c3,
-            emissive: 0xfef08a,
-            emissiveIntensity: 0.45,
+          const { center } = this.buildEscapeSafeRoom(safeCell, safeWallDir, {
+            signText: 'SAFE ZONE — 安全地帯 (物資あり)',
+            closableDoor: false,
+            includeSupplies: true,
           });
-          const safeDoorMat = new THREE.MeshStandardMaterial({
-            color: 0xf59e0b,
-            emissive: 0xd97706,
-            emissiveIntensity: 0.5,
-          });
-          this.disposables.push(safeWallMat, safeDoorMat);
-
-          const backPanel = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 0.16), safeWallMat);
-          backPanel.position.set(rx, 1.4, rz - 1.65);
-          const safeDoor = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.5, 0.16), safeDoorMat);
-          safeDoor.position.set(rx + 1.1, 1.25, rz + 1.45);
-          const signTex = createWallNoteTexture('☀ 明るい安全部屋 (物資あり)');
-          const signMat = new THREE.MeshBasicMaterial({ map: signTex, transparent: true, side: THREE.DoubleSide });
-          const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.7), signMat);
-          sign.position.set(rx, 2.4, rz - 1.5);
-          const safeLight = new THREE.PointLight(0xfffbeb, 4.2, 13);
-          safeLight.position.set(rx, 2.6, rz);
-          this.root.add(backPanel, safeDoor, sign, safeLight);
-          this.disposables.push(signTex, signMat);
-          this.safeRefugePositions.push(new THREE.Vector3(rx, 1.6, rz));
-
-          // 物資を安全部屋の中に配置
-          (['almond_water', 'battery', 'energy_bar'] as ItemTypeId[]).forEach((t, idx) => {
-            const tex = getItemSpriteTexture(t);
-            const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
-            const sp = new THREE.Sprite(mat);
-            const { sx, sy } = this.getRealisticWorldScale(t);
-            sp.scale.set(sx, sy, 1);
-            sp.position.set(rx - 0.8 + idx * 0.8, 0.8, rz);
-            this.root.add(sp);
-            this.pickups.push({
-              id: `l1s4_safe_${idx}`,
-              kind: 'item',
-              typeId: t,
-              position: new THREE.Vector3(rx - 0.8 + idx * 0.8, 0.8, rz),
-              sprite: sp,
-              baseY: 0.8,
-              phase: idx,
-              cooldown: 0,
-            });
-          });
+          this.safeRefugePositions.push(center);
 
           // ランダムゴール扉を 4 つ配置（うち1つが Level 2 への当たり扉！）
           const realIdx = Math.floor(Math.random() * 4);
@@ -856,20 +994,37 @@ export class LevelManager {
           });
           this.disposables.push(dMatBase);
 
-          for (let i = 0; i < 4; i++) {
-            const c = usable[Math.floor(((i + 1) * usable.length) / 5)];
-            const dx = c.gx * CELL_SIZE;
-            const dz = c.gz * CELL_SIZE;
+          const doorCandidates = usable.filter(
+            (c) => Math.hypot(c.gx - safeCell.gx, c.gz - safeCell.gz) > 1.5,
+          );
+          for (let i = 0; i < 4 && doorCandidates.length > 0; i++) {
+            const c = doorCandidates[Math.floor(((i + 1) * doorCandidates.length) / 5)];
+            const dWallDir = this.findAdjacentWallDir(c.gx, c.gz);
             const dMat = dMatBase.clone();
             this.disposables.push(dMat);
-            const dMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 0.3), dMat);
+            const dMesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 0.26), dMat);
+            let dx = c.gx * CELL_SIZE;
+            let dz = c.gz * CELL_SIZE;
+            if (dWallDir) {
+              dx = c.gx * CELL_SIZE + dWallDir.dx * (CELL_SIZE / 2 - 0.14);
+              dz = c.gz * CELL_SIZE + dWallDir.dz * (CELL_SIZE / 2 - 0.14);
+              dMesh.rotation.y = dWallDir.rotY;
+            }
             dMesh.position.set(dx, 1.3, dz);
             const dLight = new THREE.PointLight(0x38bdf8, 1.8, 9);
-            dLight.position.set(dx, 2.2, dz);
+            dLight.position.set(
+              dWallDir ? dx - dWallDir.dx * 0.7 : dx,
+              2.2,
+              dWallDir ? dz - dWallDir.dz * 0.7 : dz,
+            );
             this.root.add(dMesh, dLight);
             this.randomDoors.push({
               id: `rdoor_${i}`,
-              position: new THREE.Vector3(dx, 1.3, dz),
+              position: new THREE.Vector3(
+                dWallDir ? dx - dWallDir.dx * 0.75 : dx,
+                1.3,
+                dWallDir ? dz - dWallDir.dz * 0.75 : dz,
+              ),
               doorMesh: dMesh,
               isRealExit: i === realIdx,
               tried: false,
@@ -902,6 +1057,209 @@ export class LevelManager {
         this.root.add(pillar);
       }
     }
+  }
+
+  /**
+   * Escape the Backrooms の安全地帯（Safe Room / Shelter）を3D建築として生成：
+   * ・壁に沿った3面コンクリート囲い＋タイル床＋天井スラブ
+   * ・停電時でも消えない白色蛍光灯バー2本＋明るい室内照明
+   * ・正面スチール製ドア枠＋緑色の発光「SAFE ZONE」サイン
+   * ・木製物資クレート＆棚（物資ありモード時はその上にアイテムを配置）
+   */
+  private buildEscapeSafeRoom(
+    cell: { gx: number; gz: number },
+    wallDir: { dx: number; dz: number; rotY: number },
+    options: { signText: string; closableDoor: boolean; includeSupplies: boolean },
+  ): { center: THREE.Vector3; doorMesh: THREE.Mesh } {
+    const cx = cell.gx * CELL_SIZE;
+    const cz = cell.gz * CELL_SIZE;
+
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: 0xd6d3d1,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+    const floorTileMat = new THREE.MeshStandardMaterial({
+      color: 0xe7e5e4,
+      roughness: 0.72,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.55,
+      roughness: 0.42,
+    });
+    const steelDoorMat = new THREE.MeshStandardMaterial({
+      color: options.closableDoor ? 0x64748b : 0x475569,
+      metalness: 0.65,
+      roughness: 0.35,
+    });
+    const tubeMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xfefce8,
+      emissiveIntensity: 1.0,
+    });
+    const greenSignMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x16a34a,
+      emissiveIntensity: 0.9,
+    });
+    const crateMat = new THREE.MeshStandardMaterial({
+      color: 0x92400e,
+      roughness: 0.88,
+    });
+    this.disposables.push(
+      concreteMat,
+      floorTileMat,
+      trimMat,
+      steelDoorMat,
+      tubeMat,
+      greenSignMat,
+      crateMat,
+    );
+
+    const group = new THREE.Group();
+    group.position.set(cx, 0, cz);
+    group.rotation.y = wallDir.rotY;
+
+    const roomW = 3.6;
+    const roomD = 3.5;
+    const roomH = WALL_HEIGHT - 0.08;
+
+    // 明るいタイル床＆天井
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(roomW, 0.06, roomD), floorTileMat);
+    pad.position.set(0, 0.03, 0);
+    const ceil = new THREE.Mesh(new THREE.BoxGeometry(roomW, 0.14, roomD), concreteMat);
+    ceil.position.set(0, roomH, 0);
+
+    // 背面壁（隣接壁側 local -Z）＋左右の側面壁
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(roomW, roomH, 0.16), concreteMat);
+    backWall.position.set(0, roomH / 2, -roomD / 2 + 0.08);
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, roomH, roomD), concreteMat);
+    leftWall.position.set(-roomW / 2 + 0.08, roomH / 2, 0);
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.16, roomH, roomD), concreteMat);
+    rightWall.position.set(roomW / 2 - 0.08, roomH / 2, 0);
+
+    // 正面（local +Z）スチール製ドア枠＋左右袖壁＋上部欄間
+    const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(1.05, roomH, 0.18), concreteMat);
+    frontLeft.position.set(-1.28, roomH / 2, roomD / 2 - 0.09);
+    const frontRight = new THREE.Mesh(new THREE.BoxGeometry(1.05, roomH, 0.18), concreteMat);
+    frontRight.position.set(1.28, roomH / 2, roomD / 2 - 0.09);
+    const frontHeader = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.85, 0.18), concreteMat);
+    frontHeader.position.set(0, roomH - 0.42, roomD / 2 - 0.09);
+
+    const doorFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.55, 0.24), trimMat);
+    doorFrameL.position.set(-0.76, 1.28, roomD / 2 - 0.09);
+    const doorFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.55, 0.24), trimMat);
+    doorFrameR.position.set(0.76, 1.28, roomD / 2 - 0.09);
+    const doorFrameTop = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.1, 0.24), trimMat);
+    doorFrameTop.position.set(0, 2.55, roomD / 2 - 0.09);
+
+    // 上部の緑色に光る SAFE ROOM / EXIT 誘導灯
+    const exitSignBox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 0.12), greenSignMat);
+    exitSignBox.position.set(0, 2.86, roomD / 2 + 0.04);
+
+    // 停電中でも光り続ける天井の蛍光灯バー 2 本
+    const tube1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.08, 0.14), tubeMat);
+    tube1.position.set(0, roomH - 0.12, -0.55);
+    const tube2 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.08, 0.14), tubeMat);
+    tube2.position.set(0, roomH - 0.12, 0.55);
+
+    // 室内の木製物資クレート（Escape the Backrooms の安全部屋風）
+    const crate1 = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.65, 0.75), crateMat);
+    crate1.position.set(-1.15, 0.35, -1.05);
+    const crate2 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.52, 0.65), crateMat);
+    crate2.position.set(1.15, 0.29, -1.1);
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.55), trimMat);
+    shelf.position.set(0, 0.85, -1.25);
+
+    // スチール扉本体（Stage 2避難部屋は開閉切替、Stage 4安全地帯は半開き常設）
+    const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.44, 2.5, 0.1), steelDoorMat);
+    if (options.closableDoor) {
+      doorMesh.position.set(0, 1.25, roomD / 2 - 0.08);
+      doorMesh.visible = false;
+    } else {
+      // 安全地帯は扉を1つ開いた状態で設置（すぐ駆け込める）
+      doorMesh.position.set(0.95, 1.25, roomD / 2 + 0.45);
+      doorMesh.rotation.y = Math.PI * 0.38;
+    }
+
+    // 室内・入口の案内サイン
+    const signTex = createWallNoteTexture(options.signText);
+    const signMat = new THREE.MeshBasicMaterial({
+      map: signTex,
+      transparent: true,
+      side: THREE.DoubleSide,
+    });
+    const signPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.58), signMat);
+    signPlane.position.set(0, 2.15, -roomD / 2 + 0.19);
+    this.disposables.push(signTex, signMat);
+
+    // 停電中でも落ちない独立した明るい蛍光灯ライト
+    const safeLight = new THREE.PointLight(0xfffbeb, 4.6, 14, 1.4);
+    safeLight.position.set(0, roomH - 0.35, 0);
+
+    group.add(
+      pad,
+      ceil,
+      backWall,
+      leftWall,
+      rightWall,
+      frontLeft,
+      frontRight,
+      frontHeader,
+      doorFrameL,
+      doorFrameR,
+      doorFrameTop,
+      exitSignBox,
+      tube1,
+      tube2,
+      crate1,
+      crate2,
+      shelf,
+      doorMesh,
+      signPlane,
+      safeLight,
+    );
+    this.root.add(group);
+
+    if (options.includeSupplies) {
+      const supplyItems: ItemTypeId[] = ['almond_water', 'battery', 'energy_bar'];
+      const localOffsets: Array<[number, number]> = [
+        [-0.55, -0.85],
+        [0, -0.85],
+        [0.55, -0.85],
+      ];
+      supplyItems.forEach((t, idx) => {
+        const [lx, lz] = localOffsets[idx];
+        const worldPos = new THREE.Vector3(lx, 1.05, lz);
+        worldPos.applyAxisAngle(new THREE.Vector3(0, 1, 0), wallDir.rotY);
+        worldPos.x += cx;
+        worldPos.z += cz;
+
+        const tex = getItemSpriteTexture(t);
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+        const sp = new THREE.Sprite(mat);
+        const { sx, sy } = this.getRealisticWorldScale(t);
+        sp.scale.set(sx, sy, 1);
+        sp.position.copy(worldPos);
+        this.root.add(sp);
+        this.pickups.push({
+          id: `l1s4_safe_${idx}`,
+          kind: 'item',
+          typeId: t,
+          position: worldPos.clone(),
+          sprite: sp,
+          baseY: 1.05,
+          phase: idx,
+          cooldown: 0,
+        });
+      });
+    }
+
+    return {
+      center: new THREE.Vector3(cx, 1.6, cz),
+      doorMesh,
+    };
   }
 
   /**
@@ -1088,9 +1446,10 @@ export class LevelManager {
   }
 
   isNearExit(playerPos: THREE.Vector3, radius = 1.95): boolean {
+    const r = this.noclipWallCell ? Math.min(radius, 1.45) : radius;
     const dx = playerPos.x - this.exitPos.x;
     const dz = playerPos.z - this.exitPos.z;
-    return dx * dx + dz * dz <= radius * radius;
+    return dx * dx + dz * dz <= r * r;
   }
 
   resolveCollision(pos: THREE.Vector3, radius = 0.48): void {
@@ -1115,6 +1474,14 @@ export class LevelManager {
     for (let gz = minGz; gz <= maxGz; gz++) {
       for (let gx = minGx; gx <= maxGx; gx++) {
         if (this.grid[gz]?.[gx] !== 1) continue;
+        // Level 0 ノークリップ壁セルは通り抜け可能（奥の隠し部屋にゴールがある）
+        if (
+          this.noclipWallCell &&
+          gx === this.noclipWallCell.gx &&
+          gz === this.noclipWallCell.gz
+        ) {
+          continue;
+        }
         const cx = gx * CELL_SIZE;
         const cz = gz * CELL_SIZE;
         const nearestX = Math.max(cx - half, Math.min(pos.x, cx + half));
@@ -1134,6 +1501,14 @@ export class LevelManager {
           }
         }
       }
+    }
+
+    // ノークリップ先の隠し部屋の3辺からマップ外へ落ちないようにクランプ
+    if (this.noclipWallCell) {
+      const minBound = -half + radius;
+      const maxBound = (this.gridSize - 1) * CELL_SIZE + half - radius;
+      pos.x = Math.max(minBound, Math.min(maxBound, pos.x));
+      pos.z = Math.max(minBound, Math.min(maxBound, pos.z));
     }
   }
 
@@ -1997,6 +2372,7 @@ export class LevelManager {
     this.mountedNotes = [];
     this.exitPortalMesh = null;
     this.exitLight = null;
+    this.noclipWallCell = null;
 
     for (const d of this.disposables) {
       d.dispose();

@@ -1393,29 +1393,23 @@ export class GameApp {
       },
     );
 
-    // Level 0: 壁に向かって走っていくとノークリップして次のレベル（Level 1）へ抜ける！
+    // Level 0: 壁に向かって走っていくとノークリップして壁の裏の隠し空間へ抜け、目の前のゴールへ進める！
     if (
       def.id === 'level-0' &&
       !this.levelTransitionLock &&
       this.player.sprintingIntoWallTimer >= 0.45
     ) {
-      this.levelTransitionLock = true;
       this.player.sprintingIntoWallTimer = 0;
-      this.audio.playLevelClear();
-      const nextStep = this.currentStepIndex + 1;
-      const nextLevelId = this.activeDifficulty.route[nextStep] ?? 'level-1';
-      this.hud.playLevelTransition(
-        '🌀 壁へ走り込み、現実の境界をノークリップした…！',
-        nextLevelId.replace('level-', 'Level '),
-        () => {
-          this.currentStepIndex = nextStep;
-          this.loadCurrentRouteLevel(1);
-        },
-      );
-      window.setTimeout(() => {
-        this.levelTransitionLock = false;
-      }, 1900);
-      return;
+      const pocket = this.levels.getNoclipPocketEntry();
+      if (pocket) {
+        this.player.position.copy(pocket.pos);
+        this.player.yaw = pocket.yaw;
+        this.audio.playUseItem();
+        this.hud.showToast(
+          '🌀 壁をノークリップで突き抜けた！壁の奥にある光のゴールへ進もう！',
+          3200,
+        );
+      }
     }
 
     const sanityDrain =
