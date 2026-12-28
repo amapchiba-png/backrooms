@@ -1,11 +1,13 @@
 export type LevelHintMode = 'full' | 'compact' | 'hidden';
 export type EnemyAppearanceMode = 'escape' | 'classic';
+export type PlushTextureMode = 'normal' | 'realistic' | 'legacy';
 
 export interface GameSettings {
   iconScale: number; // 0.5 to 1.4
   levelInfoScale: number; // 0.5 to 1.4
   hintMode: LevelHintMode;
   enemyAppearance: EnemyAppearanceMode;
+  plushTextureMode: PlushTextureMode;
   masterVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
   /** ヘッドホンの音楽：ゲーム音 = headphoneRatio : 1 (1〜10、デフォルト9で9:1) */
@@ -19,6 +21,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   levelInfoScale: 1.0,
   hintMode: 'full',
   enemyAppearance: 'escape',
+  plushTextureMode: 'normal',
   masterVolume: 0.85,
   sfxVolume: 0.8,
   headphoneRatio: 9,

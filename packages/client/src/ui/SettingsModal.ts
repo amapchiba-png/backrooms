@@ -1,5 +1,10 @@
 import type { MusicPlaylist } from '../audio/MusicPlaylist';
-import type { EnemyAppearanceMode, LevelHintMode, SettingsManager } from '../core/SettingsManager';
+import type {
+  EnemyAppearanceMode,
+  LevelHintMode,
+  PlushTextureMode,
+  SettingsManager,
+} from '../core/SettingsManager';
 
 export class SettingsModal {
   readonly root: HTMLDivElement;
@@ -13,6 +18,7 @@ export class SettingsModal {
   private readonly levelScaleVal: HTMLSpanElement;
   private readonly hintModeSelect: HTMLSelectElement;
   private readonly enemyStyleSelect: HTMLSelectElement;
+  private readonly plushStyleSelect: HTMLSelectElement;
   private readonly masterVolInput: HTMLInputElement;
   private readonly sfxVolInput: HTMLInputElement;
   private readonly hpRatioInput: HTMLInputElement;
@@ -61,6 +67,14 @@ export class SettingsModal {
               <option value="classic">クラシック（以前のシンプルな見た目に戻す）</option>
             </select>
           </div>
+          <div class="setting-row">
+            <label>ぬいぐるみのテクスチャ</label>
+            <select data-plush-style>
+              <option value="normal">普通（ワニぬい風の可愛いイラスト）</option>
+              <option value="realistic">リアル（ふわふわ立体ぬいぐるみ）</option>
+              <option value="legacy">旧（初期の2D手描きアイコン）</option>
+            </select>
+          </div>
         </div>
 
         <div class="settings-section">
@@ -101,6 +115,7 @@ export class SettingsModal {
     this.levelScaleVal = this.root.querySelector('[data-level-scale-val]')!;
     this.hintModeSelect = this.root.querySelector('[data-hint-mode]')!;
     this.enemyStyleSelect = this.root.querySelector('[data-enemy-style]')!;
+    this.plushStyleSelect = this.root.querySelector('[data-plush-style]')!;
     this.masterVolInput = this.root.querySelector('[data-master-vol]')!;
     this.sfxVolInput = this.root.querySelector('[data-sfx-vol]')!;
     this.hpRatioInput = this.root.querySelector('[data-hp-ratio]')!;
@@ -134,6 +149,9 @@ export class SettingsModal {
     });
     this.enemyStyleSelect.addEventListener('change', () => {
       this.settings.update({ enemyAppearance: this.enemyStyleSelect.value as EnemyAppearanceMode });
+    });
+    this.plushStyleSelect.addEventListener('change', () => {
+      this.settings.update({ plushTextureMode: this.plushStyleSelect.value as PlushTextureMode });
     });
     this.masterVolInput.addEventListener('input', () => {
       this.settings.update({ masterVolume: parseFloat(this.masterVolInput.value) });
@@ -172,6 +190,7 @@ export class SettingsModal {
     this.levelScaleVal.textContent = `${Math.round(s.levelInfoScale * 100)}%`;
     this.hintModeSelect.value = s.hintMode;
     this.enemyStyleSelect.value = s.enemyAppearance;
+    this.plushStyleSelect.value = s.plushTextureMode;
     this.masterVolInput.value = String(s.masterVolume);
     this.masterVolVal.textContent = `${Math.round(s.masterVolume * 100)}%`;
     this.sfxVolInput.value = String(s.sfxVolume);

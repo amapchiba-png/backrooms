@@ -12,6 +12,7 @@ import { AmbientAudio } from '../audio/AmbientAudio';
 import { MusicPlaylist } from '../audio/MusicPlaylist';
 import { EnemyManager } from '../entities/EnemyManager';
 import { InventoryManager, type InventoryItem } from '../inventory/InventoryManager';
+import { setPlushTextureMode } from '../inventory/ItemArt';
 import { NetworkClient } from '../network/NetworkClient';
 import { PlayerController } from '../player/PlayerController';
 import { RemotePlayerManager } from '../player/RemotePlayerManager';
@@ -899,6 +900,9 @@ export class GameApp {
     const s = this.settings.current;
     this.hud.setHintMode(s.hintMode);
     this.enemies.setAppearanceMode(s.enemyAppearance);
+    setPlushTextureMode(s.plushTextureMode);
+    this.hud.renderQuickHandBar();
+    if (this.bagModal.opened) this.bagModal.render();
     this.playlist.setAudioMix(s.masterVolume, s.headphoneRatio);
     this.audio.setVolume(s.masterVolume * s.sfxVolume * this.playlist.getGameAudioFactor());
   }

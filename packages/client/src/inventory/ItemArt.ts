@@ -1,9 +1,20 @@
 import { ITEM_DEFINITIONS, type ItemTypeId } from '@backrooms/shared';
 import * as THREE from 'three';
+import type { PlushTextureMode } from '../core/SettingsManager';
 
-const dataUrlCache = new Map<ItemTypeId, string>();
-const textureCache = new Map<ItemTypeId, THREE.Texture>();
+const dataUrlCache = new Map<string, string>();
+const textureCache = new Map<string, THREE.Texture>();
 const imageLoader = new THREE.TextureLoader();
+
+let currentPlushTextureMode: PlushTextureMode = 'normal';
+
+export function setPlushTextureMode(mode: PlushTextureMode): void {
+  currentPlushTextureMode = mode;
+}
+
+export function getPlushTextureMode(): PlushTextureMode {
+  return currentPlushTextureMode;
+}
 
 const HIGH_RES_PLUSH_IMAGES = new Set<ItemTypeId>([
   'axolotl_plush',
@@ -1567,22 +1578,33 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
 
 export function getItemIconDataUrl(itemType: ItemTypeId): string {
   if (HIGH_RES_PLUSH_IMAGES.has(itemType)) {
-    return `./plushies/${itemType}.png?v=2`;
+    if (currentPlushTextureMode === 'normal') {
+      return `./plushies/${itemType}.png?v=3`;
+    }
+    if (currentPlushTextureMode === 'realistic') {
+      return `./plushies/realistic/${itemType}.png?v=3`;
+    }
   }
-  let cached = dataUrlCache.get(itemType);
+  const cacheKey = `${itemType}_${currentPlushTextureMode}`;
+  let cached = dataUrlCache.get(cacheKey);
   if (!cached) {
     const canvas = drawItemToCanvas(itemType, 128);
     cached = canvas.toDataURL('image/png');
-    dataUrlCache.set(itemType, cached);
+    dataUrlCache.set(cacheKey, cached);
   }
   return cached;
 }
 
 export function getItemSpriteTexture(itemType: ItemTypeId): THREE.Texture {
-  let cached = textureCache.get(itemType);
+  const cacheKey = `${itemType}_${currentPlushTextureMode}`;
+  let cached = textureCache.get(cacheKey);
   if (!cached) {
-    if (HIGH_RES_PLUSH_IMAGES.has(itemType)) {
-      cached = imageLoader.load(`./plushies/${itemType}.png?v=2`);
+    if (HIGH_RES_PLUSH_IMAGES.has(itemType) && currentPlushTextureMode !== 'legacy') {
+      const path =
+        currentPlushTextureMode === 'realistic'
+          ? `./plushies/realistic/${itemType}.png?v=3`
+          : `./plushies/${itemType}.png?v=3`;
+      cached = imageLoader.load(path);
       cached.colorSpace = THREE.SRGBColorSpace;
     } else {
       const canvas = drawItemToCanvas(itemType, 128);
@@ -1590,7 +1612,7 @@ export function getItemSpriteTexture(itemType: ItemTypeId): THREE.Texture {
       cached.colorSpace = THREE.SRGBColorSpace;
       cached.needsUpdate = true;
     }
-    textureCache.set(itemType, cached);
+    textureCache.set(cacheKey, cached);
   }
   return cached;
 }
