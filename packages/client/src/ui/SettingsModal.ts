@@ -9,6 +9,8 @@ export class SettingsModal {
 
   private readonly iconScaleInput: HTMLInputElement;
   private readonly iconScaleVal: HTMLSpanElement;
+  private readonly levelScaleInput: HTMLInputElement;
+  private readonly levelScaleVal: HTMLSpanElement;
   private readonly hintModeSelect: HTMLSelectElement;
   private readonly masterVolInput: HTMLInputElement;
   private readonly sfxVolInput: HTMLInputElement;
@@ -37,7 +39,11 @@ export class SettingsModal {
           <h3>🖥️ 表示・攻略ヒント設定</h3>
           <div class="setting-row">
             <label>アイコンの大きさ: <strong data-icon-scale-val>100%</strong></label>
-            <input type="range" min="0.75" max="1.4" step="0.05" data-icon-scale />
+            <input type="range" min="0.5" max="1.4" step="0.05" data-icon-scale />
+          </div>
+          <div class="setting-row">
+            <label>今のレベル内容の大きさ（左上表示）: <strong data-level-scale-val>100%</strong></label>
+            <input type="range" min="0.5" max="1.4" step="0.05" data-level-scale />
           </div>
           <div class="setting-row">
             <label>左上のレベル攻略ヒント表示</label>
@@ -83,6 +89,8 @@ export class SettingsModal {
 
     this.iconScaleInput = this.root.querySelector('[data-icon-scale]')!;
     this.iconScaleVal = this.root.querySelector('[data-icon-scale-val]')!;
+    this.levelScaleInput = this.root.querySelector('[data-level-scale]')!;
+    this.levelScaleVal = this.root.querySelector('[data-level-scale-val]')!;
     this.hintModeSelect = this.root.querySelector('[data-hint-mode]')!;
     this.masterVolInput = this.root.querySelector('[data-master-vol]')!;
     this.sfxVolInput = this.root.querySelector('[data-sfx-vol]')!;
@@ -106,6 +114,10 @@ export class SettingsModal {
 
     this.iconScaleInput.addEventListener('input', () => {
       this.settings.update({ iconScale: parseFloat(this.iconScaleInput.value) });
+      this.syncUi();
+    });
+    this.levelScaleInput.addEventListener('input', () => {
+      this.settings.update({ levelInfoScale: parseFloat(this.levelScaleInput.value) });
       this.syncUi();
     });
     this.hintModeSelect.addEventListener('change', () => {
@@ -144,6 +156,8 @@ export class SettingsModal {
     const s = this.settings.current;
     this.iconScaleInput.value = String(s.iconScale);
     this.iconScaleVal.textContent = `${Math.round(s.iconScale * 100)}%`;
+    this.levelScaleInput.value = String(s.levelInfoScale);
+    this.levelScaleVal.textContent = `${Math.round(s.levelInfoScale * 100)}%`;
     this.hintModeSelect.value = s.hintMode;
     this.masterVolInput.value = String(s.masterVolume);
     this.masterVolVal.textContent = `${Math.round(s.masterVolume * 100)}%`;

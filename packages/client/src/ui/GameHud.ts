@@ -93,6 +93,7 @@ export class GameHud {
 
   private toastTimer: number | null = null;
   private sprintActive = false;
+  private joyAutoSprint = false;
 
   private joyPointerId: number | null = null;
   private joyCenterX = 0;
@@ -317,10 +318,11 @@ export class GameHud {
     this.flashlightBtn.addEventListener('click', () => {
       this.callbacks.onToggleFlashlight();
     });
-    this.sprintBtn.addEventListener('click', () => {
+    this.sprintBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
       this.sprintActive = !this.sprintActive;
-      this.sprintBtn.classList.toggle('active', this.sprintActive);
-      this.callbacks.onSprintChange(this.sprintActive);
+      this.syncSprintState();
     });
     this.equipTargetBtn.addEventListener('click', () => {
       this.equipTargetHand = this.equipTargetHand === 'main' ? 'sub' : 'main';
@@ -763,11 +765,20 @@ export class GameHud {
     const resetJoy = (e: PointerEvent) => {
       if (e.pointerId !== this.joyPointerId) return;
       this.joyPointerId = null;
+      this.joyAutoSprint = false;
+      this.joyBaseEl.classList.remove('joy-sprinting');
       this.joyKnobEl.style.transform = 'translate(0px, 0px)';
       this.callbacks.onMoveVector(0, 0);
+      this.syncSprintState();
     };
     this.joyBaseEl.addEventListener('pointerup', resetJoy);
     this.joyBaseEl.addEventListener('pointercancel', resetJoy);
+  }
+
+  private syncSprintState(): void {
+    const active = this.sprintActive || this.joyAutoSprint;
+    this.sprintBtn.classList.toggle('active', active);
+    this.callbacks.onSprintChange(active);
   }
 
   private updateJoystick(clientX: number, clientY: number, maxRadius: number): void {
@@ -780,12 +791,21 @@ export class GameHud {
     const ky = Math.sin(angle) * clamped;
     this.joyKnobEl.style.transform = `translate(${kx}px, ${ky}px)`;
     this.callbacks.onMoveVector(kx / maxRadius, ky / maxRadius);
+
+    // スティックを外側いっぱい(82%以上)に倒すと移動しながら自動でダッシュできる！
+    const nextAutoSprint = dist >= maxRadius * 0.82;
+    if (nextAutoSprint !== this.joyAutoSprint) {
+      this.joyAutoSprint = nextAutoSprint;
+      this.joyBaseEl.classList.toggle('joy-sprinting', nextAutoSprint);
+      this.syncSprintState();
+    }
   }
 
   private setupTouchLook(): void {
     const zone = this.root.querySelector('[data-look-zone]') as HTMLDivElement;
     zone.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse') return;
+      if (e.pointerId === this.joyPointerId) return;
       this.lookPointerId = e.pointerId;
       this.lookLastX = e.clientX;
       this.lookLastY = e.clientY;

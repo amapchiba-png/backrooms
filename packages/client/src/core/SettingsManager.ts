@@ -1,7 +1,8 @@
 export type LevelHintMode = 'full' | 'compact' | 'hidden';
 
 export interface GameSettings {
-  iconScale: number; // 0.75 to 1.4
+  iconScale: number; // 0.5 to 1.4
+  levelInfoScale: number; // 0.5 to 1.4
   hintMode: LevelHintMode;
   masterVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
@@ -13,6 +14,7 @@ const SETTINGS_STORAGE_KEY = 'backrooms_settings_v1';
 
 const DEFAULT_SETTINGS: GameSettings = {
   iconScale: 1.0,
+  levelInfoScale: 1.0,
   hintMode: 'full',
   masterVolume: 0.85,
   sfxVolume: 0.8,
@@ -44,7 +46,8 @@ export class SettingsManager {
       ...this.settings,
       ...patch,
     };
-    this.settings.iconScale = Math.max(0.75, Math.min(1.4, this.settings.iconScale));
+    this.settings.iconScale = Math.max(0.5, Math.min(1.4, this.settings.iconScale));
+    this.settings.levelInfoScale = Math.max(0.5, Math.min(1.4, this.settings.levelInfoScale));
     this.settings.masterVolume = Math.max(0, Math.min(1, this.settings.masterVolume));
     this.settings.sfxVolume = Math.max(0, Math.min(1, this.settings.sfxVolume));
     this.settings.headphoneRatio = Math.max(1, Math.min(10, Math.round(this.settings.headphoneRatio)));
@@ -58,6 +61,10 @@ export class SettingsManager {
 
   private applyCssVars(): void {
     document.documentElement.style.setProperty('--icon-scale', String(this.settings.iconScale));
+    document.documentElement.style.setProperty(
+      '--level-info-scale',
+      String(this.settings.levelInfoScale),
+    );
   }
 
   private save(): void {
