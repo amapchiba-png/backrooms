@@ -56,6 +56,7 @@ export function createWallTexture(def: LevelDefinition): THREE.CanvasTexture {
     }
 
     case 'concrete': {
+      // 地下・立体駐車場のコンクリート壁（型枠パネル＋下部の黄色＆黒ゼブラ安全帯）
       ctx.strokeStyle = def.wallAccent;
       ctx.lineWidth = 3;
       ctx.strokeRect(4, 4, size - 8, size - 8);
@@ -65,6 +66,24 @@ export function createWallTexture(def: LevelDefinition): THREE.CanvasTexture {
       ctx.moveTo(size / 2, 0);
       ctx.lineTo(size / 2, size);
       ctx.stroke();
+
+      // 駐車場の黄黒ゼブラライン（下部）
+      const bandY = size - 46;
+      const bandH = 26;
+      ctx.fillStyle = '#d9a404';
+      ctx.fillRect(0, bandY, size, bandH);
+      ctx.fillStyle = '#1f2937';
+      for (let x = -bandH; x < size + bandH; x += 32) {
+        ctx.beginPath();
+        ctx.moveTo(x, bandY + bandH);
+        ctx.lineTo(x + 14, bandY + bandH);
+        ctx.lineTo(x + 28, bandY);
+        ctx.lineTo(x + 14, bandY);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = '#374151';
+      ctx.fillRect(0, size - 20, size, 20);
       break;
     }
 
@@ -180,7 +199,15 @@ export function createFloorTexture(def: LevelDefinition): THREE.CanvasTexture {
   ctx.fillStyle = def.floorColor;
   ctx.fillRect(0, 0, size, size);
 
-  if (def.pattern === 'tiles' || def.pattern === 'neon') {
+  if (def.pattern === 'concrete') {
+    // 駐車場のコンクリート床（目地ライン＋うっすらタイヤ痕）
+    ctx.strokeStyle = 'rgba(20, 24, 28, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(2, 2, size - 4, size - 4);
+    ctx.fillStyle = 'rgba(15, 18, 22, 0.12)';
+    ctx.fillRect(size * 0.2, 0, 24, size);
+    ctx.fillRect(size * 0.72, 0, 24, size);
+  } else if (def.pattern === 'tiles' || def.pattern === 'neon') {
     ctx.strokeStyle = 'rgba(255,255,255,0.16)';
     ctx.lineWidth = 2;
     for (let i = 0; i <= size; i += 32) {

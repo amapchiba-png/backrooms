@@ -341,7 +341,9 @@ export class LevelManager {
         ? this.generateTestRoomGrid(size)
         : isOutdoorCity
           ? this.generateOutdoorCityGrid(size, seed)
-          : this.generateRoomyBackroomsMap(size, seed, levelId);
+          : levelId === 'level-1' && (level1Stage === 3 || level1Stage === 4)
+            ? this.generateParkingGarageGrid(size, seed)
+            : this.generateRoomyBackroomsMap(size, seed, levelId);
 
     const openCells: Array<{ gx: number; gz: number }> = [];
     for (let gz = 0; gz < size; gz++) {
@@ -488,11 +490,16 @@ export class LevelManager {
         ? this.generateTestRoomGrid(this.gridSize)
         : isOutdoorCity
           ? this.generateOutdoorCityGrid(this.gridSize, this.hashString(`${levelId}_${seedOffset}`))
-          : this.generateRoomyBackroomsMap(
-              this.gridSize,
-              this.hashString(`${levelId}_${seedOffset}`),
-              levelId,
-            );
+          : levelId === 'level-1' && (level1Stage === 3 || level1Stage === 4)
+            ? this.generateParkingGarageGrid(
+                this.gridSize,
+                this.hashString(`${levelId}_${seedOffset}`),
+              )
+            : this.generateRoomyBackroomsMap(
+                this.gridSize,
+                this.hashString(`${levelId}_${seedOffset}`),
+                levelId,
+              );
 
     const totalSize = this.gridSize * CELL_SIZE;
 
@@ -1016,6 +1023,9 @@ export class LevelManager {
     }
 
     if (levelId === 'level-1') {
+      // 全ステージ共通の駐車場ディテール（白線駐車枠・車止め・天井蛍光灯・三角コーン）
+      this.buildParkingGarageProps(usable, this.level1Stage >= 3);
+
       if (this.level1Stage === 1) {
         // Stage 1: 色紙と番号の紙を4か所に配置（パスワードの順番に色を入力 → エレベーター）
         const colorHex: Record<ColorCodeId, string> = {
@@ -1087,17 +1097,6 @@ export class LevelManager {
         }
       } else {
         // Stage 3 (暗闇の立体駐車場) & Stage 4 (停電する駐車場)
-        const lineMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
-        const lineGeo = new THREE.PlaneGeometry(0.16, 2.8);
-        this.disposables.push(lineMat, lineGeo);
-        for (let i = 0; i < Math.min(10, usable.length); i++) {
-          const cell = usable[Math.floor((i * usable.length) / 10)];
-          const stripe = new THREE.Mesh(lineGeo, lineMat);
-          stripe.rotation.x = -Math.PI / 2;
-          stripe.position.set(cell.gx * CELL_SIZE + 1.1, 0.02, cell.gz * CELL_SIZE);
-          this.root.add(stripe);
-        }
-
         // Stage 4: Escape the Backrooms風のずっと明るい安全地帯（物資・木箱・蛍光灯・スチール扉枠）＋ ランダム当たり扉4つ！
         if (this.level1Stage === 4 && usable.length >= 5) {
           const wallAwareSafe = usable.filter((c) => this.findAdjacentWallDir(c.gx, c.gz) !== null);
@@ -1184,6 +1183,168 @@ export class LevelManager {
         const pillar = new THREE.Mesh(beaconGeo, beaconMat);
         pillar.position.set(c.gx * CELL_SIZE, 0.55, c.gz * CELL_SIZE);
         this.root.add(pillar);
+      }
+    }
+  }
+
+  /**
+   * Level 1 立体駐車場・地下駐車場用の3D建築装飾：
+   * ・白線の駐車枠（ペア）＋ コンクリート車止めブロック
+   * ・通路の黄色センターライン＆オレンジ三角コーン
+   * ・天井の露出コンクリート梁＆蛍光灯バー
+   * ・ステージ3/4（駐車場フロア）では放置された駐車車両も配置！
+   */
+  private buildParkingGarageProps(
+    usable: Array<{ gx: number; gz: number }>,
+    includeParkedCars: boolean,
+  ): void {
+    const whiteLineMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+    const yellowLineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.92 });
+    const coneMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0x9a3412,
+      emissiveIntensity: 0.25,
+      roughness: 0.5,
+    });
+    const coneStripeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const beamMat = new THREE.MeshStandardMaterial({ color: 0x52525b, roughness: 0.9 });
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      emissive: 0xe0f2fe,
+      emissiveIntensity: this.level1Stage === 3 ? 0.12 : 0.75,
+    });
+
+    const stallLineGeo = new THREE.PlaneGeometry(0.14, 3.2);
+    const dashLineGeo = new THREE.PlaneGeometry(0.16, 1.5);
+    const curbGeo = new THREE.BoxGeometry(1.85, 0.16, 0.24);
+    const coneGeo = new THREE.ConeGeometry(0.22, 0.62, 10);
+    const coneBandGeo = new THREE.CylinderGeometry(0.11, 0.15, 0.12, 10);
+    const beamGeo = new THREE.BoxGeometry(3.8, 0.24, 0.34);
+    const tubeGeo = new THREE.BoxGeometry(1.5, 0.08, 0.16);
+    this.disposables.push(
+      whiteLineMat,
+      yellowLineMat,
+      curbMat,
+      coneMat,
+      coneStripeMat,
+      beamMat,
+      lampMat,
+      stallLineGeo,
+      dashLineGeo,
+      curbGeo,
+      coneGeo,
+      coneBandGeo,
+      beamGeo,
+      tubeGeo,
+    );
+
+    const bayCount = Math.min(includeParkedCars ? 42 : 20, usable.length);
+    for (let i = 0; i < bayCount; i++) {
+      const cell = usable[Math.floor((i * usable.length) / bayCount)];
+      const cx = cell.gx * CELL_SIZE;
+      const cz = cell.gz * CELL_SIZE;
+
+      // 白線の駐車枠（左右ペア）
+      const leftLine = new THREE.Mesh(stallLineGeo, whiteLineMat);
+      leftLine.rotation.x = -Math.PI / 2;
+      leftLine.position.set(cx - 1.35, 0.025, cz);
+      const rightLine = new THREE.Mesh(stallLineGeo, whiteLineMat);
+      rightLine.rotation.x = -Math.PI / 2;
+      rightLine.position.set(cx + 1.35, 0.025, cz);
+      this.root.add(leftLine, rightLine);
+
+      // 車止めブロック（コンクリート輪止め）
+      if (i % 2 === 0) {
+        const curb = new THREE.Mesh(curbGeo, curbMat);
+        curb.position.set(cx, 0.08, cz - 1.35);
+        this.root.add(curb);
+      }
+
+      // 黄色センターライン＆天井梁＋蛍光灯
+      if (i % 3 === 0) {
+        const dash = new THREE.Mesh(dashLineGeo, yellowLineMat);
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(cx, 0.028, cz + 1.1);
+        const beam = new THREE.Mesh(beamGeo, beamMat);
+        beam.position.set(cx, WALL_HEIGHT - 0.12, cz);
+        const tube = new THREE.Mesh(tubeGeo, lampMat);
+        tube.position.set(cx, WALL_HEIGHT - 0.28, cz);
+        this.root.add(dash, beam, tube);
+      }
+
+      // オレンジの三角コーン
+      if (i % 5 === 1) {
+        const cone = new THREE.Mesh(coneGeo, coneMat);
+        cone.position.set(cx + 1.25, 0.31, cz + 1.2);
+        const band = new THREE.Mesh(coneBandGeo, coneStripeMat);
+        band.position.set(cx + 1.25, 0.36, cz + 1.2);
+        this.root.add(cone, band);
+      }
+    }
+
+    // 立体駐車場フロア（Stage 3 & 4）：駐車枠に放置された乗用車を数台配置
+    if (includeParkedCars && usable.length >= 16) {
+      const carColors = [0x334155, 0x7f1d1d, 0x1e3a8a, 0x3f3f46, 0xd4d4d8];
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        metalness: 0.7,
+        roughness: 0.2,
+      });
+      const tailMat = new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0x991b1b,
+        emissiveIntensity: 0.5,
+      });
+      const bodyGeo = new THREE.BoxGeometry(1.75, 0.62, 3.2);
+      const cabinGeo = new THREE.BoxGeometry(1.52, 0.52, 1.75);
+      const wheelGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.22, 10);
+      const tailGeo = new THREE.BoxGeometry(0.32, 0.14, 0.06);
+      this.disposables.push(wheelMat, glassMat, tailMat, bodyGeo, cabinGeo, wheelGeo, tailGeo);
+
+      const carSlots = Math.min(8, Math.floor(usable.length / 24));
+      for (let i = 0; i < carSlots; i++) {
+        const cell = usable[Math.floor(((i + 0.5) * usable.length) / carSlots)];
+        if (!cell) continue;
+        // 安全地帯やスタート周辺を避ける
+        if (Math.hypot(cell.gx - 1, cell.gz - 1) < 3.5) continue;
+
+        const paintMat = new THREE.MeshStandardMaterial({
+          color: carColors[i % carColors.length],
+          metalness: 0.45,
+          roughness: 0.4,
+        });
+        this.disposables.push(paintMat);
+
+        const car = new THREE.Group();
+        const body = new THREE.Mesh(bodyGeo, paintMat);
+        body.position.y = 0.55;
+        const cabin = new THREE.Mesh(cabinGeo, glassMat);
+        cabin.position.set(0, 1.08, -0.1);
+        car.add(body, cabin);
+
+        for (const [wx, wz] of [
+          [-0.86, 1.0],
+          [0.86, 1.0],
+          [-0.86, -1.0],
+          [0.86, -1.0],
+        ]) {
+          const w = new THREE.Mesh(wheelGeo, wheelMat);
+          w.rotation.z = Math.PI / 2;
+          w.position.set(wx, 0.28, wz);
+          car.add(w);
+        }
+
+        const tl = new THREE.Mesh(tailGeo, tailMat);
+        tl.position.set(-0.56, 0.62, 1.61);
+        const tr = new THREE.Mesh(tailGeo, tailMat);
+        tr.position.set(0.56, 0.62, 1.61);
+        car.add(tl, tr);
+
+        car.position.set(cell.gx * CELL_SIZE, 0, cell.gz * CELL_SIZE);
+        car.rotation.y = (i % 2) * Math.PI;
+        this.root.add(car);
       }
     }
   }
@@ -2408,6 +2569,44 @@ export class LevelManager {
     }
 
     // Ensure spawn (1,1) and exit corner area stay wide open
+    grid[1][1] = 0;
+    grid[1][2] = 0;
+    grid[2][1] = 0;
+    grid[size - 2][size - 2] = 0;
+    return grid;
+  }
+
+  /**
+   * Level 1 立体駐車場専用：見通しの良い広い車路と等間隔のコンクリート柱・仕切り壁が並ぶ駐車場レイアウト
+   */
+  private generateParkingGarageGrid(size: number, seed: number): number[][] {
+    let s = seed || 1010;
+    const rand = (): number => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 0xffffffff;
+    };
+
+    // 外周のみコンクリート壁、内部は広い駐車場デッキ
+    const grid: number[][] = Array.from({ length: size }, (_, z) =>
+      Array.from({ length: size }, (__, x) =>
+        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+      ),
+    );
+
+    // 等間隔に並ぶ立体駐車場の構造柱（3マス間隔の柱グリッド）
+    for (let z = 3; z < size - 2; z += 3) {
+      for (let x = 3; x < size - 2; x += 3) {
+        grid[z][x] = 1;
+        // ところどころ仕切り壁（コア壁）を作って駐車場区画を演出
+        if (rand() < 0.28 && x + 1 < size - 2) {
+          grid[z][x + 1] = 1;
+        } else if (rand() < 0.22 && z + 1 < size - 2) {
+          grid[z + 1][x] = 1;
+        }
+      }
+    }
+
+    // スタート周辺と出口周辺は必ず広く確保
     grid[1][1] = 0;
     grid[1][2] = 0;
     grid[2][1] = 0;
