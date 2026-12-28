@@ -11,11 +11,12 @@ export interface PlayerState {
   name: string;
   position: Vec3;
   rotationY: number;
+  levelKey?: string;
 }
 
 export type ClientMessage =
   | { type: 'join'; roomId: string; playerName: string }
-  | { type: 'state'; position: Vec3; rotationY: number }
+  | { type: 'state'; position: Vec3; rotationY: number; levelKey?: string }
   | { type: 'ping'; timestamp: number }
   | { type: 'transceiver'; mode: 'direct' | 'group'; target: string; sender: string; text: string };
 

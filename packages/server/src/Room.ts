@@ -42,6 +42,7 @@ export class Room {
       name: playerName,
       position: { x: 4, y: 1.6, z: 4 },
       rotationY: 0,
+      levelKey: 'menu',
     };
 
     this.clients.set(playerId, { socket, state });
@@ -71,7 +72,12 @@ export class Room {
     }
   }
 
-  updatePlayerState(playerId: string, position: Vec3, rotationY: number): void {
+  updatePlayerState(
+    playerId: string,
+    position: Vec3,
+    rotationY: number,
+    levelKey?: string,
+  ): void {
     const client = this.clients.get(playerId);
     if (!client) {
       return;
@@ -79,6 +85,9 @@ export class Room {
 
     client.state.position = position;
     client.state.rotationY = rotationY;
+    if (typeof levelKey === 'string') {
+      client.state.levelKey = levelKey;
+    }
   }
 
   getPlayerStates(): PlayerState[] {

@@ -53,7 +53,7 @@ export class RemotePlayerManager {
     this.currentRoomId = roomId;
     this.currentLevelId = levelId;
     for (const av of this.avatars.values()) {
-      av.group.visible = av.levelId === levelId;
+      av.group.visible = levelId !== 'menu' && av.levelId === levelId;
     }
   }
 
@@ -65,7 +65,7 @@ export class RemotePlayerManager {
       this.upsertAvatar(
         p.id,
         p.name,
-        this.currentLevelId,
+        p.levelKey ?? 'menu',
         p.position.x,
         p.position.y,
         p.position.z,
@@ -168,7 +168,7 @@ export class RemotePlayerManager {
     }
     av.levelId = levelId;
     av.lastSeen = performance.now();
-    av.group.visible = levelId === this.currentLevelId;
+    av.group.visible = this.currentLevelId !== 'menu' && levelId === this.currentLevelId;
     av.targetPos.set(safeX, safeY, safeZ);
     av.targetYaw = safeYaw;
   }

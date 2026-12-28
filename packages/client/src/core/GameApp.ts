@@ -401,8 +401,8 @@ export class GameApp {
       this.applyAudioSettings();
     });
 
-    this.levels.load('level-0', 0);
-    this.remotePlayers.setContext(this.inventory.roomId, 'level-0');
+    this.levels.load('level-0', 1);
+    this.remotePlayers.setContext(this.inventory.roomId, 'menu');
 
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('keydown', this.handleKeyDown);
@@ -426,7 +426,7 @@ export class GameApp {
       if (msg.type === 'welcome') {
         this.myServerPlayerId = msg.playerId;
         this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
-        // Send our actual position immediately upon joining
+        // Send our actual position & level immediately upon joining
         this.network.send({
           type: 'state',
           position: {
@@ -435,6 +435,7 @@ export class GameApp {
             z: this.player.position.z,
           },
           rotationY: this.player.yaw,
+          levelKey: this.getCurrentLevelKey(),
         });
       } else if (msg.type === 'state_snapshot') {
         this.remotePlayers.syncFromServerSnapshot(msg.players, this.myServerPlayerId);
@@ -533,7 +534,8 @@ export class GameApp {
       this.levels.load(levelId, level1Stage, level1Stage);
       const def = this.levels.definition!;
       this.player.resetForLevel(this.levels.getSpawnPosition());
-      this.remotePlayers.setContext(this.inventory.roomId, levelId);
+      this.remotePlayers.setContext(this.inventory.roomId, this.getCurrentLevelKey());
+      this.pushNetworkStateNow();
       const enemyCount =
         def.isGoal || def.isSafeLevel || levelId === 'level-7' || levelId === 'test-room'
           ? 0
@@ -564,7 +566,8 @@ export class GameApp {
 
     this.inventory.setBasketDropped(false);
     this.player.resetForLevel(this.levels.getSpawnPosition());
-    this.remotePlayers.setContext(this.inventory.roomId, levelId);
+    this.remotePlayers.setContext(this.inventory.roomId, this.getCurrentLevelKey());
+    this.pushNetworkStateNow();
 
     // Level 1 Stage 1（パスワードのところ）は敵がわかない！
     const enemyCount =
@@ -652,8 +655,30 @@ export class GameApp {
     this.hud.hide();
     this.bagModal.close();
     this.enemies.clear();
-    this.levels.load('level-0', 0);
+    this.levels.load('level-0', 1);
+    this.remotePlayers.setContext(this.inventory.roomId, 'menu');
+    this.pushNetworkStateNow();
     this.mainMenu.show();
+  }
+
+  private getCurrentLevelKey(): string {
+    if (this.mode !== 'playing') return 'menu';
+    const id = this.levels.levelId ?? 'level-0';
+    return id === 'level-1' ? `level-1:${this.levels.level1Stage}` : id;
+  }
+
+  private pushNetworkStateNow(): void {
+    if (!this.network.isConnected) return;
+    this.network.send({
+      type: 'state',
+      position: {
+        x: this.player.position.x,
+        y: this.player.position.y,
+        z: this.player.position.z,
+      },
+      rotationY: this.player.yaw,
+      levelKey: this.getCurrentLevelKey(),
+    });
   }
 
   private openBag(): void {
@@ -1472,15 +1497,7 @@ export class GameApp {
     this.netSyncAccum += dt;
     if (this.netSyncAccum >= 0.1 && this.network.isConnected) {
       this.netSyncAccum = 0;
-      this.network.send({
-        type: 'state',
-        position: {
-          x: this.player.position.x,
-          y: this.player.position.y,
-          z: this.player.position.z,
-        },
-        rotationY: this.player.yaw,
-      });
+      this.pushNetworkStateNow();
     }
 
     // Check pickups (items, coins, Level 1 key)

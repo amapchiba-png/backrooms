@@ -65,7 +65,7 @@ wss.on('connection', (socket) => {
           return;
         }
         const room = roomManager.getRoom(currentRoomId);
-        room?.updatePlayerState(playerId, message.position, message.rotationY);
+        room?.updatePlayerState(playerId, message.position, message.rotationY, message.levelKey);
         break;
       }
 
