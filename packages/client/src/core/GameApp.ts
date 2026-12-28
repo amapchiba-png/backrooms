@@ -355,7 +355,17 @@ export class GameApp {
       }
     });
 
-    this.mainMenu.setOnlineStatus(`🌐 オンライン準備完了 (${this.inventory.roomId})`);
+    this.mainMenu.setOnlineStatus(`🌐 サーバー接続中... (${this.inventory.roomId})`);
+    if (
+      this.inventory.serverUrl &&
+      (this.inventory.serverUrl.startsWith('ws://') || this.inventory.serverUrl.startsWith('wss://'))
+    ) {
+      try {
+        this.network.connect(this.inventory.serverUrl);
+      } catch {
+        // Ignore
+      }
+    }
   }
 
   start(): void {

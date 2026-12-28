@@ -77,6 +77,22 @@ wss.on('connection', (socket) => {
         });
         break;
       }
+
+      case 'transceiver': {
+        if (!currentRoomId) return;
+        const room = roomManager.getRoom(currentRoomId);
+        room?.broadcast(
+          {
+            type: 'transceiver_msg',
+            mode: message.mode,
+            target: message.target,
+            sender: message.sender,
+            text: message.text,
+          },
+          playerId,
+        );
+        break;
+      }
     }
   });
 

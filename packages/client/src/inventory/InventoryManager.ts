@@ -66,6 +66,8 @@ const STORAGE_KEY = 'backrooms_inventory_v1';
 
 type ChangeListener = () => void;
 
+export const DEFAULT_ONLINE_SERVER_URL = 'wss://bk-j2jr.onrender.com/ws';
+
 export class InventoryManager {
   items: InventoryItem[] = [];
   mainHand: InventoryItem | null = null;
@@ -82,7 +84,7 @@ export class InventoryManager {
   bestClearedDifficulty: string | null = null;
   playerName = 'Wanderer';
   roomId = 'default';
-  serverUrl = '';
+  serverUrl = DEFAULT_ONLINE_SERVER_URL;
 
   private readonly listeners = new Set<ChangeListener>();
   private readonly sharedBasketChannel: BroadcastChannel | null;
@@ -855,8 +857,10 @@ export class InventoryManager {
         if (data.unlockedMaps && typeof data.unlockedMaps === 'object') {
           this.unlockedMaps = { ...data.unlockedMaps };
         }
-        if (typeof data.serverUrl === 'string') {
+        if (typeof data.serverUrl === 'string' && data.serverUrl.trim()) {
           this.serverUrl = data.serverUrl.trim().slice(0, 120);
+        } else {
+          this.serverUrl = DEFAULT_ONLINE_SERVER_URL;
         }
         if (typeof data.craneCredits === 'number' && Number.isFinite(data.craneCredits)) {
           this.craneCredits = Math.max(0, Math.floor(data.craneCredits));
