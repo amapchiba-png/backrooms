@@ -18,6 +18,7 @@ import {
   createCityBuildingTexture,
   createCityRoadTexture,
   createFloorTexture,
+  createRoughNoclipWallTexture,
   createWallNoteTexture,
   createWallTexture,
 } from './ProceduralTextures';
@@ -827,22 +828,24 @@ export class LevelManager {
       const faceX = nc.fromGx * CELL_SIZE + nc.dx * (CELL_SIZE / 2);
       const faceZ = nc.fromGz * CELL_SIZE + nc.dz * (CELL_SIZE / 2);
 
-      // 1. 当たり判定のない「偽の壁」（通常の壁紙ベースに分かりやすい歪み発光・グリッチ枠＋床の裂け目ライン付き！）
+      // 1. 当たり判定のない「偽の壁」（他の壁より明らかに解像度が粗くザラザラ・歪んだノークリップ壁！）
+      const roughNoclipTex = createRoughNoclipWallTexture(def);
       const fakeWallMat = new THREE.MeshStandardMaterial({
-        map: wallTex,
-        color: 0xfef08a,
-        emissive: 0x84cc16,
-        emissiveIntensity: 0.48,
-        roughness: 0.85,
+        map: roughNoclipTex,
+        color: 0xd6c870,
+        emissive: 0x3b3510,
+        emissiveIntensity: 0.35,
+        roughness: 1.0,
+        metalness: 0.0,
         side: THREE.DoubleSide,
       });
       const fakeWallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, 0.08);
       const glitchBorderMat = new THREE.MeshBasicMaterial({
-        color: 0x4ade80,
+        color: 0xa3e635,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.52,
       });
-      this.disposables.push(fakeWallMat, fakeWallGeo, glitchBorderMat);
+      this.disposables.push(roughNoclipTex, fakeWallMat, fakeWallGeo, glitchBorderMat);
 
       const fakeGroup = new THREE.Group();
       fakeGroup.position.set(faceX, 0, faceZ);
@@ -850,27 +853,18 @@ export class LevelManager {
 
       const fakeWall = new THREE.Mesh(fakeWallGeo, fakeWallMat);
       fakeWall.position.y = WALL_HEIGHT / 2;
-      // 遠目からでも気づける縦のグリッチ発光ライン＆床の歪みガイド
-      const edgeL = new THREE.Mesh(new THREE.BoxGeometry(0.1, WALL_HEIGHT, 0.14), glitchBorderMat);
-      edgeL.position.set(-1.35, WALL_HEIGHT / 2, 0.04);
-      const edgeR = new THREE.Mesh(new THREE.BoxGeometry(0.1, WALL_HEIGHT, 0.14), glitchBorderMat);
-      edgeR.position.set(1.35, WALL_HEIGHT / 2, 0.04);
-      const floorCrack = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 0.35), glitchBorderMat);
+      // 荒いテクスチャの継ぎ目＆うっすら光る床の歪みガイド
+      const edgeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, WALL_HEIGHT, 0.12), glitchBorderMat);
+      edgeL.position.set(-1.95, WALL_HEIGHT / 2, 0.03);
+      const edgeR = new THREE.Mesh(new THREE.BoxGeometry(0.08, WALL_HEIGHT, 0.12), glitchBorderMat);
+      edgeR.position.set(1.95, WALL_HEIGHT / 2, 0.03);
+      const floorCrack = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.28), glitchBorderMat);
       floorCrack.rotation.x = -Math.PI / 2;
-      floorCrack.position.set(0, 0.04, 0.45);
-      const ncSignTex = createWallNoteTexture('🌀 NOCLIP WALL（壁を突き抜ける）');
-      const ncSignMat = new THREE.MeshBasicMaterial({
-        map: ncSignTex,
-        transparent: true,
-        side: THREE.DoubleSide,
-      });
-      const ncSign = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 0.62), ncSignMat);
-      ncSign.position.set(0, 1.9, 0.08);
-      const corridorBeacon = new THREE.PointLight(0x4ade80, 2.8, 16);
-      corridorBeacon.position.set(0, 2.1, 1.1);
-      this.disposables.push(ncSignTex, ncSignMat);
+      floorCrack.position.set(0, 0.04, 0.38);
+      const corridorBeacon = new THREE.PointLight(0xd9f99d, 1.8, 12);
+      corridorBeacon.position.set(0, 2.1, 1.0);
 
-      fakeGroup.add(fakeWall, edgeL, edgeR, floorCrack, ncSign, corridorBeacon);
+      fakeGroup.add(fakeWall, edgeL, edgeR, floorCrack, corridorBeacon);
       this.root.add(fakeGroup);
 
       // 2. 壁の奥（隠し部屋）の3方向を囲う暗い壁（マップ外へ落ちないようにする）
