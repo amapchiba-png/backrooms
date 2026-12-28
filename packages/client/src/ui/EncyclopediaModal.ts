@@ -19,16 +19,14 @@ function getEntityPortraitDataUrl(entityId: string): string {
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  const bg = ctx.createRadialGradient(64, 60, 8, 64, 64, 62);
-  bg.addColorStop(0, '#1e293b');
-  bg.addColorStop(1, '#020617');
-  ctx.fillStyle = bg;
+  // 敵アイコン自体の背景を真っ白にして、どのエンティティもくっきり見やすくする
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, size, size);
 
   if (entityId === 'smiler') {
     ctx.fillStyle = '#030306';
     ctx.beginPath();
-    ctx.arc(64, 64, 42, 0, Math.PI * 2);
+    ctx.arc(64, 64, 46, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
@@ -67,9 +65,12 @@ function getEntityPortraitDataUrl(entityId: string): string {
     ctx.fill();
   } else if (entityId === 'skin_stealer') {
     ctx.fillStyle = '#d6c7b2';
+    ctx.strokeStyle = '#57534e';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.ellipse(64, 58, 28, 36, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#090505';
     ctx.beginPath();
     ctx.arc(52, 48, 8, 0, Math.PI * 2);
@@ -84,9 +85,12 @@ function getEntityPortraitDataUrl(entityId: string): string {
     ctx.fillRect(46, 68, 36, 16);
   } else if (entityId === 'hound') {
     ctx.fillStyle = '#9ca3af';
+    ctx.strokeStyle = '#374151';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.ellipse(64, 68, 34, 28, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#09090b';
     ctx.beginPath();
     ctx.moveTo(26, 56);
@@ -102,9 +106,12 @@ function getEntityPortraitDataUrl(entityId: string): string {
     ctx.fill();
   } else if (entityId === 'partygoer') {
     ctx.fillStyle = '#d9b83c';
+    ctx.strokeStyle = '#854d0e';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(64, 58, 34, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#dc2626';
     ctx.beginPath();
     ctx.arc(50, 48, 5, 0, Math.PI * 2);
@@ -117,10 +124,13 @@ function getEntityPortraitDataUrl(entityId: string): string {
     ctx.stroke();
   } else if (entityId === 'deathmoth') {
     ctx.fillStyle = '#9c7a4c';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.ellipse(34, 62, 28, 36, -0.3, 0, Math.PI * 2);
     ctx.ellipse(94, 62, 28, 36, 0.3, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.fillStyle = '#4a3b2c';
     ctx.beginPath();
     ctx.ellipse(64, 64, 14, 34, 0, 0, Math.PI * 2);
@@ -172,10 +182,14 @@ function getEntityPortraitDataUrl(entityId: string): string {
     const col =
       entityId === 'wretch' ? '#7a1c1c' : entityId === 'faceling' ? '#d8c8b8' : '#1e1b4b';
     ctx.fillStyle = col;
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(64, 52, 28, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
     ctx.fillRect(42, 78, 44, 42);
+    ctx.strokeRect(42, 78, 44, 42);
     if (entityId !== 'faceling') {
       ctx.fillStyle = entityId === 'wretch' ? '#ff2a2a' : '#ffe066';
       ctx.beginPath();

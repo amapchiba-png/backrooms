@@ -19,6 +19,8 @@ export class PlayerController {
   chasedInfiniteStamina = false;
   staminaExhausted = false;
   sprintingIntoWallTimer = 0;
+  inPool = false;
+  private poolBobTime = 0;
 
   private readonly keys = new Set<string>();
   private touchMoveX = 0;
@@ -81,6 +83,7 @@ export class PlayerController {
     this.yaw = 0;
     this.pitch = 0;
     this.invincibleTimer = 2.0;
+    this.inPool = false;
     this.syncCamera();
   }
 
@@ -326,6 +329,17 @@ export class PlayerController {
       }
     } else {
       this.sprintingIntoWallTimer = 0;
+    }
+
+    if (levels.poolBasins.length > 0 && !levels.level7) {
+      this.inPool = levels.isPositionInPool(this.position);
+      this.poolBobTime += dt;
+      const targetY = this.inPool
+        ? 1.04 + Math.sin(this.poolBobTime * 3.2) * 0.045
+        : 1.6;
+      this.position.y += (targetY - this.position.y) * Math.min(1, dt * 8);
+    } else {
+      this.inPool = false;
     }
 
     this.syncCamera();

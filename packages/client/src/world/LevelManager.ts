@@ -168,6 +168,7 @@ export class LevelManager {
   randomDoors: RandomGoalDoor[] = [];
   cardboardBoxes: CardboardLootBox[] = [];
   breakerPanels: ElectricalBreakerPanel[] = [];
+  poolBasins: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; waterY: number }> = [];
   level3BreakersFixed = 0;
   extraExitPositions: THREE.Vector3[] = [];
   private extraExitMeshes: THREE.Mesh[] = [];
@@ -218,6 +219,15 @@ export class LevelManager {
 
   get definition(): LevelDefinition | null {
     return this.currentDef;
+  }
+
+  isPositionInPool(pos: THREE.Vector3): boolean {
+    for (const b of this.poolBasins) {
+      if (pos.x >= b.minX && pos.x <= b.maxX && pos.z >= b.minZ && pos.z <= b.maxZ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   isDarkPhysicsLevel(): boolean {
@@ -1702,34 +1712,67 @@ export class LevelManager {
     }
 
     if (levelId === 'level-37') {
-      // Level 37: The Poolrooms — 光るエメラルド水盤・ステンレス製プールはしご・白いタイル柱
+      // Level 37: The Poolrooms — 中に入って泳げるエメラルド水盤・巨大中央プール・ステンレスはしご
       const waterMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x0284c7,
-        emissiveIntensity: 0.35,
+        emissiveIntensity: 0.42,
         transparent: true,
-        opacity: 0.72,
-        roughness: 0.12,
+        opacity: 0.62,
+        roughness: 0.08,
+        side: THREE.DoubleSide,
+      });
+      const deepFloorMat = new THREE.MeshStandardMaterial({
+        color: 0x0e7490,
+        emissive: 0x0891b2,
+        emissiveIntensity: 0.25,
+        roughness: 0.35,
       });
       const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.18 });
-      const tileRimMat = new THREE.MeshStandardMaterial({ color: 0xe0f7fa, roughness: 0.3 });
-      const poolGeo = new THREE.PlaneGeometry(2.8, 2.8);
+      const tileRimMat = new THREE.MeshStandardMaterial({ color: 0xe0f7fa, roughness: 0.28 });
       const railGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.5, 8);
       const rungGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.56, 8);
-      const rimGeo = new THREE.BoxGeometry(3.1, 0.18, 0.2);
-      this.disposables.push(waterMat, chromeMat, tileRimMat, poolGeo, railGeo, rungGeo, rimGeo);
+      this.disposables.push(waterMat, deepFloorMat, chromeMat, tileRimMat, railGeo, rungGeo);
 
-      const poolCount = Math.min(20, usable.length);
-      for (let i = 0; i < poolCount; i++) {
-        const cell = usable[Math.floor((i * usable.length) / poolCount)];
-        const cx = cell.gx * CELL_SIZE;
-        const cz = cell.gz * CELL_SIZE;
-        const water = new THREE.Mesh(poolGeo, waterMat);
-        water.rotation.x = -Math.PI / 2;
-        water.position.set(cx, 0.04, cz);
-        this.root.add(water);
+      const addEnterablePool = (cx: number, cz: number, width: number, depth: number, withLadder: boolean) => {
+        const waterY = 0.78;
+        const surfaceGeo = new THREE.PlaneGeometry(width, depth);
+        const surface = new THREE.Mesh(surfaceGeo, waterMat);
+        surface.rotation.x = -Math.PI / 2;
+        surface.position.set(cx, waterY, cz);
+        this.root.add(surface);
 
-        if (i % 3 === 0) {
+        const bottomGeo = new THREE.PlaneGeometry(width, depth);
+        const bottom = new THREE.Mesh(bottomGeo, deepFloorMat);
+        bottom.rotation.x = -Math.PI / 2;
+        bottom.position.set(cx, 0.02, cz);
+        this.root.add(bottom);
+
+        // Low decorative tile rim (no collision — player walks straight into the pool!)
+        const rimH = 0.12;
+        const rimT = 0.22;
+        const rimNGeo = new THREE.BoxGeometry(width + rimT * 2, rimH, rimT);
+        const rimEGeo = new THREE.BoxGeometry(rimT, rimH, depth);
+        const rimN = new THREE.Mesh(rimNGeo, tileRimMat);
+        rimN.position.set(cx, rimH / 2, cz - depth / 2 - rimT / 2);
+        const rimS = new THREE.Mesh(rimNGeo, tileRimMat);
+        rimS.position.set(cx, rimH / 2, cz + depth / 2 + rimT / 2);
+        const rimW = new THREE.Mesh(rimEGeo, tileRimMat);
+        rimW.position.set(cx - width / 2 - rimT / 2, rimH / 2, cz);
+        const rimE = new THREE.Mesh(rimEGeo, tileRimMat);
+        rimE.position.set(cx + width / 2 + rimT / 2, rimH / 2, cz);
+        this.root.add(rimN, rimS, rimW, rimE);
+        this.disposables.push(surfaceGeo, bottomGeo, rimNGeo, rimEGeo);
+
+        this.poolBasins.push({
+          minX: cx - width / 2,
+          maxX: cx + width / 2,
+          minZ: cz - depth / 2,
+          maxZ: cz + depth / 2,
+          waterY,
+        });
+
+        if (withLadder) {
           const ladder = new THREE.Group();
           const rL = new THREE.Mesh(railGeo, chromeMat);
           rL.position.set(-0.28, 0.75, 0);
@@ -1737,14 +1780,30 @@ export class LevelManager {
           rR.position.set(0.28, 0.75, 0);
           const rung1 = new THREE.Mesh(rungGeo, chromeMat);
           rung1.rotation.z = Math.PI / 2;
-          rung1.position.set(0, 0.5, 0);
+          rung1.position.set(0, 0.45, 0);
           const rung2 = new THREE.Mesh(rungGeo, chromeMat);
           rung2.rotation.z = Math.PI / 2;
-          rung2.position.set(0, 1.0, 0);
+          rung2.position.set(0, 0.95, 0);
           ladder.add(rL, rR, rung1, rung2);
-          ladder.position.set(cx + 1.35, 0, cz + 1.35);
+          ladder.position.set(cx + width / 2 - 0.12, 0, cz);
           this.root.add(ladder);
         }
+      };
+
+      // 大中央プール（吹き抜けの中央に大きな遊泳プール！）
+      const midWorld = ((this.gridSize - 1) / 2) * CELL_SIZE;
+      addEnterablePool(midWorld, midWorld, CELL_SIZE * 4.2, CELL_SIZE * 4.2, true);
+
+      // さらに通路沿いにも入れるプールを複数配置
+      const poolCount = Math.min(14, usable.length);
+      for (let i = 0; i < poolCount; i++) {
+        const cell = usable[Math.floor((i * usable.length) / poolCount)];
+        const cx = cell.gx * CELL_SIZE;
+        const cz = cell.gz * CELL_SIZE;
+        if (Math.abs(cx - midWorld) < CELL_SIZE * 3 && Math.abs(cz - midWorld) < CELL_SIZE * 3) {
+          continue;
+        }
+        addEnterablePool(cx, cz, 3.3, 3.3, i % 2 === 0);
       }
       return;
     }
@@ -5466,6 +5525,7 @@ export class LevelManager {
     this.randomDoors = [];
     this.cardboardBoxes = [];
     this.breakerPanels = [];
+    this.poolBasins = [];
     this.level3BreakersFixed = 0;
     this.extraExitPositions = [];
     this.extraExitMeshes = [];

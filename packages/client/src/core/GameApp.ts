@@ -157,6 +157,7 @@ export class GameApp {
   private readonly updateNotesModal: UpdateNotesModal;
   private readonly birdMailChannel: BroadcastChannel | null;
   private isTestRoomMode = false;
+  private wasInPool = false;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -2900,6 +2901,15 @@ export class GameApp {
         this.triggerGameOver();
         return;
       }
+    }
+
+    // Level 37 などのプール入水検知＆トースト案内
+    if (this.player.inPool && !this.wasInPool) {
+      this.wasInPool = true;
+      this.audio.playUseItem();
+      this.hud.showToast('💧 プールに入りました！泳いで移動できます（イルカのぬいぐるみで超高速！）', 2800);
+    } else if (!this.player.inPool && this.wasInPool) {
+      this.wasInPool = false;
     }
 
     // Level 7（Thalassophobia）専用のボート・濃霧・巨大魚・潜水用ヘルメット・水中洞窟更新
