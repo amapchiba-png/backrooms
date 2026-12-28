@@ -63,9 +63,6 @@ export class GameHud {
   private readonly headphoneRowEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
   private readonly dangerVignetteEl: HTMLDivElement;
-  private readonly noiseCanvasEl: HTMLCanvasElement;
-  private readonly noiseCtx: CanvasRenderingContext2D | null;
-  private noiseFrameAccum = 0;
   private readonly flashlightBtn: HTMLButtonElement;
   private readonly sprintBtn: HTMLButtonElement;
   private readonly worldBasketBtn: HTMLButtonElement;
@@ -117,7 +114,6 @@ export class GameHud {
     this.root = document.createElement('div');
     this.root.className = 'game-hud hidden';
     this.root.innerHTML = `
-      <canvas class="vhs-noise-overlay" width="96" height="96" data-noise-canvas></canvas>
       <div class="danger-vignette" data-danger></div>
       <div class="underwater-overlay hidden" data-underwater-overlay></div>
       <div class="diving-helmet-overlay hidden" data-diving-helmet-overlay>
@@ -253,8 +249,6 @@ export class GameHud {
     this.headphoneRowEl = this.root.querySelector('[data-headphone-row]')!;
     this.toastEl = this.root.querySelector('[data-toast]')!;
     this.dangerVignetteEl = this.root.querySelector('[data-danger]')!;
-    this.noiseCanvasEl = this.root.querySelector('[data-noise-canvas]')!;
-    this.noiseCtx = this.noiseCanvasEl.getContext('2d');
     this.flashlightBtn = this.root.querySelector('[data-action="flashlight"]')!;
     this.sprintBtn = this.root.querySelector('[data-action="sprint"]')!;
     this.worldBasketBtn = this.root.querySelector('[data-action="inspect-basket"]')!;
@@ -501,41 +495,6 @@ export class GameHud {
     const dangerAlpha =
       params.nearestEnemyDist < 10 ? Math.max(0, (10 - params.nearestEnemyDist) / 10) * 0.65 : 0;
     this.dangerVignetteEl.style.opacity = dangerAlpha.toFixed(2);
-  }
-
-  /**
-   * 画面全体のVHS砂嵐ノイズ＆グリッチ横線を描画・更新する（intensity: 0〜1）
-   */
-  updateStaticNoise(dt: number, intensity: number): void {
-    const clamped = Math.max(0.06, Math.min(0.65, intensity));
-    this.noiseCanvasEl.style.opacity = clamped.toFixed(2);
-
-    this.noiseFrameAccum += dt;
-    if (this.noiseFrameAccum < 0.065 || !this.noiseCtx) return;
-    this.noiseFrameAccum = 0;
-
-    const w = this.noiseCanvasEl.width;
-    const h = this.noiseCanvasEl.height;
-    const imgData = this.noiseCtx.createImageData(w, h);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const v = (Math.random() * 255) | 0;
-      data[i] = v;
-      data[i + 1] = v;
-      data[i + 2] = v;
-      data[i + 3] = 255;
-    }
-    this.noiseCtx.putImageData(imgData, 0, 0);
-
-    // 強いノイズ時（ノークリップ壁の近く・敵接近時）にグリッチ横線を入れる
-    if (intensity > 0.25) {
-      const bars = intensity > 0.45 ? 4 : 2;
-      for (let b = 0; b < bars; b++) {
-        const y = Math.floor(Math.random() * h);
-        this.noiseCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.85)' : 'rgba(0,0,0,0.85)';
-        this.noiseCtx.fillRect(0, y, w, 1 + Math.floor(Math.random() * 2));
-      }
-    }
   }
 
   private getItemSizeClass(typeId: ItemTypeId): 'small' | 'medium' | 'large' {

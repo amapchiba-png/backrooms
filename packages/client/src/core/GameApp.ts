@@ -2204,15 +2204,10 @@ export class GameApp {
       }
     }
 
-    // 画面VHSノイズ＆音声ノイズ（常時うっすら＋ノークリップ壁の近く／敵接近／低正気度で強く発生！）
+    // ノークリップ壁の近くにいる時だけノイズ音を鳴らす（プレイ画面全体にはノイズを被せず、ノークリップ壁自体が荒いノイズ表示になる）
     const noclipDist = this.levels.getDistanceToNoclipWall(this.player.position);
-    const noclipNoise = noclipDist < 9 ? (1 - noclipDist / 9) * 0.52 : 0;
-    const enemyNoise = nearestDist < 10 ? (1 - nearestDist / 10) * 0.35 : 0;
-    const sanityNoise = this.player.sanity < 40 ? ((40 - this.player.sanity) / 40) * 0.28 : 0;
-    const visualNoise = Math.min(0.62, 0.1 + noclipNoise + enemyNoise + sanityNoise);
-    const audioNoise = Math.min(1, noclipNoise * 1.4 + enemyNoise * 0.9 + sanityNoise * 0.6);
-    this.hud.updateStaticNoise(dt, visualNoise);
-    this.audio.setStaticNoiseLevel(audioNoise);
+    const noclipAudioNoise = noclipDist < 9 ? (1 - noclipDist / 9) * 0.85 : 0;
+    this.audio.setStaticNoiseLevel(noclipAudioNoise);
 
     this.hud.updateStats({
       sanity: this.player.sanity,
