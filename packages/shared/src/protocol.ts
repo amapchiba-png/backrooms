@@ -68,7 +68,8 @@ export type ClientMessage =
         | 'blackout_state'
         | 'level2_pursuer'
         | 'map_unlocked'
-        | 'level7_boat';
+        | 'level7_boat'
+        | 'breaker_fixed';
       targetId?: string;
       value?: number | boolean;
       x?: number;
@@ -164,7 +165,8 @@ export type ServerMessage =
         | 'blackout_state'
         | 'level2_pursuer'
         | 'map_unlocked'
-        | 'level7_boat';
+        | 'level7_boat'
+        | 'breaker_fixed';
       targetId?: string;
       value?: number | boolean;
       x?: number;

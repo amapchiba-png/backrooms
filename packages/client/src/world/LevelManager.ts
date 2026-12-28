@@ -56,6 +56,14 @@ export interface CardboardLootBox {
   isRareWarpBox?: boolean;
 }
 
+export interface ElectricalBreakerPanel {
+  id: string;
+  position: THREE.Vector3;
+  lampMesh: THREE.Mesh;
+  light: THREE.PointLight;
+  fixed: boolean;
+}
+
 interface SolidWallBox {
   minX: number;
   maxX: number;
@@ -158,6 +166,11 @@ export class LevelManager {
   shelterRooms: ShelterRoom[] = [];
   randomDoors: RandomGoalDoor[] = [];
   cardboardBoxes: CardboardLootBox[] = [];
+  breakerPanels: ElectricalBreakerPanel[] = [];
+  level3BreakersFixed = 0;
+  extraExitPositions: THREE.Vector3[] = [];
+  private extraExitMeshes: THREE.Mesh[] = [];
+  private extraExitLights: THREE.PointLight[] = [];
   level1KeysHeld = 0;
   level1KeyholesInserted = 0;
   exitLocked = false;
@@ -266,14 +279,42 @@ export class LevelManager {
       'energy_bar',
       'juice_small',
       'juice_small',
+      'juice_medium',
       'juice',
       'plush_light',
       'eraser',
+      'pen',
       'cloth',
       'needle',
       'small_bag',
+      'pencil_case',
     ];
     return { itemId: pool[Math.floor(Math.random() * pool.length)], isRareWarp: false };
+  }
+
+  getNearestBrokenBreaker(playerPos: THREE.Vector3, radius = 2.8): ElectricalBreakerPanel | null {
+    for (const b of this.breakerPanels) {
+      if (b.fixed) continue;
+      if (Math.hypot(playerPos.x - b.position.x, playerPos.z - b.position.z) <= radius) {
+        return b;
+      }
+    }
+    return null;
+  }
+
+  fixBreakerPanel(panel: ElectricalBreakerPanel): boolean {
+    if (panel.fixed) return false;
+    panel.fixed = true;
+    const mat = panel.lampMesh.material as THREE.MeshStandardMaterial;
+    mat.color.setHex(0x4ade80);
+    mat.emissive.setHex(0x22c55e);
+    panel.light.color.setHex(0x4ade80);
+    this.level3BreakersFixed = this.breakerPanels.filter((b) => b.fixed).length;
+    if (this.level3BreakersFixed >= 9) {
+      this.unlockExit();
+      return true;
+    }
+    return false;
   }
 
   private addLocalWallBox(
@@ -670,6 +711,14 @@ export class LevelManager {
     if (this.exitLight) {
       this.exitLight.color.setHex(0x4ade80);
     }
+    for (const m of this.extraExitMeshes) {
+      const mat = m.material as THREE.MeshStandardMaterial;
+      mat.color.setHex(0x4ade80);
+      mat.emissive.setHex(0x4ade80);
+    }
+    for (const l of this.extraExitLights) {
+      l.color.setHex(0x4ade80);
+    }
   }
 
   closeElevatorDoors(): void {
@@ -912,6 +961,10 @@ export class LevelManager {
         [colors[i], colors[j]] = [colors[j], colors[i]];
       }
       this.colorPassword = colors;
+    } else if (levelId === 'level-3') {
+      // Level 3: 9つの配電盤をすべて修理するとエレベーターが直る！
+      this.exitLocked = true;
+      this.hasLevelKey = false;
     } else {
       this.exitLocked = false;
       this.hasLevelKey = false;
@@ -1229,6 +1282,53 @@ export class LevelManager {
     this.root.add(exitLight);
     this.exitLight = exitLight;
 
+    // ステージサイズに応じた複数出口を配置（小さい=1、中くらい=2〜3、通常30×30=5つ！）
+    const targetExits =
+      levelId === 'test-room' || this.gridSize <= 10
+        ? 1
+        : this.gridSize <= 20
+          ? 3
+          : 5;
+    if (targetExits > 1) {
+      const usedPositions: THREE.Vector3[] = [this.spawnPos.clone(), this.exitPos.clone()];
+      const extraCandidates = openCells.filter(
+        (c) => Math.hypot(c.gx - 1, c.gz - 1) >= 6,
+      );
+      const randEx = this.createSeededRand('extra_exits');
+      for (let i = extraCandidates.length - 1; i > 0; i--) {
+        const j = Math.floor(randEx() * (i + 1));
+        [extraCandidates[i], extraCandidates[j]] = [extraCandidates[j], extraCandidates[i]];
+      }
+      for (const cand of extraCandidates) {
+        if (this.extraExitPositions.length >= targetExits - 1) break;
+        const wx = cand.gx * CELL_SIZE;
+        const wz = cand.gz * CELL_SIZE;
+        if (usedPositions.some((p) => Math.hypot(p.x - wx, p.z - wz) < 18)) continue;
+        usedPositions.push(new THREE.Vector3(wx, 1.5, wz));
+
+        const exPos = new THREE.Vector3(wx, 1.5, wz);
+        this.extraExitPositions.push(exPos);
+
+        const exMat = new THREE.MeshStandardMaterial({
+          color: doorColor,
+          emissive: doorColor,
+          emissiveIntensity: 0.78,
+          roughness: 0.25,
+        });
+        const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.55, roughness: 0.4 });
+        const exFrame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.95, 0.26), frameMat);
+        exFrame.position.set(wx, 1.48, wz);
+        const exDoor = new THREE.Mesh(new THREE.BoxGeometry(1.56, 2.65, 0.3), exMat);
+        exDoor.position.set(wx, 1.48, wz);
+        const exLight = new THREE.PointLight(doorColor, isDark ? 1.5 : 2.1, 12, 1.8);
+        exLight.position.set(wx, 2.3, wz);
+        this.disposables.push(exMat, frameMat);
+        this.root.add(exFrame, exDoor, exLight);
+        this.extraExitMeshes.push(exDoor);
+        this.extraExitLights.push(exLight);
+      }
+    }
+
     // Level-specific 3D architectural props & decor!
     this.buildLevelDecorations(levelId, openCells, bestCell, def);
 
@@ -1354,6 +1454,41 @@ export class LevelManager {
           g.rotation.y = (i % 4) * (Math.PI / 2);
           this.root.add(g);
         }
+      }
+
+      // Level 3: 修理可能な「9つの配電盤」をマップ各地に配置（9つすべて直すとエレベーターが直る！）
+      const breakerCount = Math.min(9, usable.length);
+      for (let b = 0; b < breakerCount; b++) {
+        const cell = usable[Math.floor(((b + 0.5) * usable.length) / breakerCount)];
+        const bx = cell.gx * CELL_SIZE;
+        const bz = cell.gz * CELL_SIZE;
+
+        const panelGroup = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.65, 0.52), darkSteelMat);
+        body.position.y = 0.95;
+        const lampMat = new THREE.MeshStandardMaterial({
+          color: 0xff3b3b,
+          emissive: 0xef4444,
+          emissiveIntensity: 1.0,
+        });
+        this.disposables.push(lampMat);
+        const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.12), lampMat);
+        lamp.position.set(0, 1.52, 0.28);
+        const lever = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.36, 0.18), warnYellowMat);
+        lever.position.set(0, 1.05, 0.28);
+        const pt = new THREE.PointLight(0xef4444, 2.2, 8);
+        pt.position.set(0, 1.6, 0.5);
+        panelGroup.add(body, lamp, lever, pt);
+        panelGroup.position.set(bx, 0, bz);
+        this.root.add(panelGroup);
+
+        this.breakerPanels.push({
+          id: `l3_breaker_${b}`,
+          position: new THREE.Vector3(bx, 1.2, bz),
+          lampMesh: lamp,
+          light: pt,
+          fixed: false,
+        });
       }
       return;
     }
@@ -2661,12 +2796,19 @@ export class LevelManager {
 
   isNearExit(playerPos: THREE.Vector3, radius = 1.95): boolean {
     const r = this.noclipWallCell ? Math.min(radius, 1.45) : radius;
-    const dx = playerPos.x - this.exitPos.x;
-    const dz = playerPos.z - this.exitPos.z;
-    if (this.isLevel1MultiStoryParking && Math.abs(playerPos.y - this.exitPos.y) > 2.2) {
-      return false;
+    const checkOne = (target: THREE.Vector3): boolean => {
+      if (this.isLevel1MultiStoryParking && Math.abs(playerPos.y - target.y) > 2.2) {
+        return false;
+      }
+      const dx = playerPos.x - target.x;
+      const dz = playerPos.z - target.z;
+      return dx * dx + dz * dz <= r * r;
+    };
+    if (checkOne(this.exitPos)) return true;
+    for (const ex of this.extraExitPositions) {
+      if (checkOne(ex)) return true;
     }
-    return dx * dx + dz * dz <= r * r;
+    return false;
   }
 
   resolveCollision(pos: THREE.Vector3, radius = 0.48): void {
@@ -3119,31 +3261,37 @@ export class LevelManager {
       }
     }
 
-    const extraItems = this.gridSize >= 20 ? 10 : 0;
+    // 道中のアイテムは「段ボール箱」から手に入るように配置！
+    const extraItems = this.gridSize >= 20 ? 12 : 0;
     const itemCount = Math.min(6 + extraItems + (def.bonusPickups ?? 0), filtered.length - cursor);
+    const boxMat = new THREE.MeshStandardMaterial({ color: 0xb47b44, roughness: 0.9 });
+    const tapeMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6 });
+    const boxGeo = new THREE.BoxGeometry(0.84, 0.68, 0.84);
+    const tapeGeo = new THREE.BoxGeometry(0.86, 0.08, 0.18);
+    this.disposables.push(boxMat, tapeMat, boxGeo, tapeGeo);
+
     for (let i = 0; i < itemCount && cursor < filtered.length; i++, cursor++) {
       const cell = filtered[cursor];
-      const typeId = pool[i % pool.length];
-      const tex = getItemSpriteTexture(typeId);
-      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
-      const sprite = new THREE.Sprite(mat);
-      const { sx, sy } = this.getRealisticWorldScale(typeId);
-      sprite.scale.set(sx, sy, 1);
-      const baseY = 0.6 + sy * 0.25;
-      sprite.position.set(cell.gx * CELL_SIZE, baseY, cell.gz * CELL_SIZE);
-      this.root.add(sprite);
+      const bx = cell.gx * CELL_SIZE;
+      const bz = cell.gz * CELL_SIZE;
+      const boxGroup = new THREE.Group();
+      const body = new THREE.Mesh(boxGeo, boxMat);
+      body.position.y = 0.34;
+      const tape = new THREE.Mesh(tapeGeo, tapeMat);
+      tape.position.y = 0.69;
+      boxGroup.add(body, tape);
+      boxGroup.position.set(bx, 0, bz);
+      boxGroup.rotation.y = (i % 4) * 0.4;
+      this.root.add(boxGroup);
 
-      this.pickups.push({
-        id: `pickup_item_${i}`,
-        kind: 'item',
-        typeId,
-        position: new THREE.Vector3(cell.gx * CELL_SIZE, baseY, cell.gz * CELL_SIZE),
-        sprite,
-        baseY,
-        phase: i * 1.1,
-        cooldown: 0,
+      this.cardboardBoxes.push({
+        id: `road_box_${def.id}_${this.level1Stage}_${i}`,
+        position: new THREE.Vector3(bx, 0.8, bz),
+        mesh: boxGroup,
+        opened: false,
       });
     }
+    void pool;
 
     const extraCoins = this.gridSize >= 20 ? 4 : 0;
     const coinCount = Math.min(3 + extraCoins + (def.bonusCoins ?? 0), filtered.length - cursor);
@@ -4593,6 +4741,11 @@ export class LevelManager {
     this.shelterRooms = [];
     this.randomDoors = [];
     this.cardboardBoxes = [];
+    this.breakerPanels = [];
+    this.level3BreakersFixed = 0;
+    this.extraExitPositions = [];
+    this.extraExitMeshes = [];
+    this.extraExitLights = [];
     this.pickups = [];
     this.wallMeshes.length = 0;
     this.mountedNotes = [];

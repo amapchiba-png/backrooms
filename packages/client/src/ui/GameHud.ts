@@ -30,6 +30,7 @@ export interface GameHudCallbacks {
   onInsertKeyhole: () => void;
   onTryRandomDoor: () => void;
   onOpenCardboardBox: () => void;
+  onFixBreaker: () => void;
   onToggleBoat: () => void;
   onToggleDiveHelmet: () => void;
   onDiveUnderwater: () => void;
@@ -77,6 +78,7 @@ export class GameHud {
   private readonly keyholeBtn: HTMLButtonElement;
   private readonly randomDoorBtn: HTMLButtonElement;
   private readonly cardboardBtn: HTMLButtonElement;
+  private readonly breakerBtn: HTMLButtonElement;
   private readonly boatBtn: HTMLButtonElement;
   private readonly helmetBtn: HTMLButtonElement;
   private readonly diveBtn: HTMLButtonElement;
@@ -188,6 +190,7 @@ export class GameHud {
         <button class="btn btn-primary hidden" data-action="insert-keyhole">🔑 鍵穴に鍵を差す</button>
         <button class="btn btn-primary hidden" data-action="try-random-door">🚪 この扉を開ける</button>
         <button class="btn btn-accent hidden" data-action="open-cardboard">📦 段ボールを開ける（ランダムアイテム）</button>
+        <button class="btn btn-primary hidden" data-action="fix-breaker">⚡ 配電盤を修理する (0/9)</button>
         <button class="btn btn-primary hidden" data-action="toggle-boat">🚣 ボートに乗る</button>
         <button class="btn btn-accent hidden" data-action="toggle-helmet">🤿 潜水用ヘルメットを着ける</button>
         <button class="btn btn-primary hidden" data-action="dive-underwater">⬇ 海に潜る（水中洞窟へ）</button>
@@ -274,6 +277,7 @@ export class GameHud {
     this.keyholeBtn = this.root.querySelector('[data-action="insert-keyhole"]')!;
     this.randomDoorBtn = this.root.querySelector('[data-action="try-random-door"]')!;
     this.cardboardBtn = this.root.querySelector('[data-action="open-cardboard"]')!;
+    this.breakerBtn = this.root.querySelector('[data-action="fix-breaker"]')!;
     this.boatBtn = this.root.querySelector('[data-action="toggle-boat"]')!;
     this.helmetBtn = this.root.querySelector('[data-action="toggle-helmet"]')!;
     this.diveBtn = this.root.querySelector('[data-action="dive-underwater"]')!;
@@ -347,6 +351,9 @@ export class GameHud {
     });
     this.cardboardBtn.addEventListener('click', () => {
       this.callbacks.onOpenCardboardBox();
+    });
+    this.breakerBtn.addEventListener('click', () => {
+      this.callbacks.onFixBreaker();
     });
     this.boatBtn.addEventListener('click', () => {
       this.callbacks.onToggleBoat();
@@ -460,6 +467,8 @@ export class GameHud {
     keysOwned: number;
     showRandomDoorBtn: boolean;
     showCardboardBtn?: boolean;
+    showBreakerBtn?: boolean;
+    breakersFixed?: number;
   }): void {
     this.elevatorBtn.classList.toggle('hidden', !opts.showElevatorBtn);
     this.shelterDoorBtn.classList.toggle('hidden', !opts.showShelterDoorBtn);
@@ -470,6 +479,10 @@ export class GameHud {
     this.keyholeBtn.textContent = `🔑 鍵穴に鍵を差す (${opts.keyholesInserted}/4 ｜ 所持鍵:${opts.keysOwned})`;
     this.randomDoorBtn.classList.toggle('hidden', !opts.showRandomDoorBtn);
     this.cardboardBtn.classList.toggle('hidden', !opts.showCardboardBtn);
+    this.breakerBtn.classList.toggle('hidden', !opts.showBreakerBtn);
+    if (opts.showBreakerBtn) {
+      this.breakerBtn.textContent = `⚡ 配電盤を修理する (${opts.breakersFixed ?? 0}/9)`;
+    }
   }
 
   setWorldInteractPrompts(opts: {

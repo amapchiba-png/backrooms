@@ -61,7 +61,7 @@ const LEVEL_MAP_VERSIONS: Record<string, number> = {
   'level-1:3': 2,
   'level-1:4': 3,
   'level-2': 2,
-  'level-3': 2,
+  'level-3': 3,
   'level-5': 2,
   'level-7': 2,
   'level-8': 2,
@@ -232,6 +232,7 @@ export class GameApp {
       onInsertKeyhole: () => this.handleInsertKeyhole(),
       onTryRandomDoor: () => this.handleTryRandomDoor(),
       onOpenCardboardBox: () => this.handleOpenCardboardBox(),
+      onFixBreaker: () => this.handleFixBreaker(),
       onToggleBoat: () => this.handleToggleBoat(),
       onToggleDiveHelmet: () => this.handleToggleDiveHelmet(),
       onDiveUnderwater: () => this.handleDiveUnderwater(),
@@ -747,6 +748,7 @@ export class GameApp {
       this.remotePlayers.setContext(this.inventory.roomId, this.getCurrentLevelKey());
       this.pushNetworkStateNow();
       const isL1S4 = levelId === 'level-1' && level1Stage === 4;
+      const isL3HoundOnly = levelId === 'level-3';
       const enemyCount =
         def.isGoal ||
         def.isSafeLevel ||
@@ -762,8 +764,8 @@ export class GameApp {
         this.levels,
         enemyCount,
         def.enemySpeed,
-        isL1S4 ? 'smiler' : def.enemyStyle,
-        isL1S4,
+        isL1S4 ? 'smiler' : isL3HoundOnly ? 'hound' : def.enemyStyle,
+        isL1S4 || isL3HoundOnly,
       );
       this.hud.setLevelInfo(def, 0, 1);
       this.playlist.startLevelMusic(levelId === 'test-room' ? 'level-37' : levelId);
@@ -797,6 +799,7 @@ export class GameApp {
     // Level 1 Stage 1（パスワード）と Level 2（暗闇を抜けるまで）は初期敵 0！
     // Level 1 Stage 4（停電する2階建て駐車場）はスマイラーのみを多数出現させる！
     const isL1S4 = levelId === 'level-1' && level1Stage === 4;
+    const isL3HoundOnly = levelId === 'level-3';
     const enemyCount =
       def.isGoal ||
       def.isSafeLevel ||
@@ -815,8 +818,16 @@ export class GameApp {
         ? level1Stage === 4
           ? 'smiler'
           : 'skin_stealer'
-        : def.enemyStyle;
-    this.enemies.spawnForLevel(this.levels, enemyCount, enemySpeed, enemyStyle, isL1S4);
+        : isL3HoundOnly
+          ? 'hound'
+          : def.enemyStyle;
+    this.enemies.spawnForLevel(
+      this.levels,
+      enemyCount,
+      enemySpeed,
+      enemyStyle,
+      isL1S4 || isL3HoundOnly,
+    );
 
     this.hud.setLevelInfo(def, this.currentStepIndex, this.activeDifficulty.route.length);
     this.hud.setLevel7Ui({
@@ -842,6 +853,11 @@ export class GameApp {
       this.hud.showToast(
         '🌀 Level 0: 出口を探すか、ダッシュで壁に走り込むとノークリップして Level 1 へ抜けられます！',
         4500,
+      );
+    } else if (levelId === 'level-3') {
+      this.hud.showToast(
+        '⚡ Level 3: 9つの配電盤をすべて修理するとエレベーターが直る！ハウンドは光（懐中電灯）を3回当てると逃げます！',
+        5200,
       );
     } else if (levelId === 'level-7') {
       this.hud.showToast(
@@ -1332,6 +1348,26 @@ export class GameApp {
     }
   }
 
+  private handleFixBreaker(): void {
+    const breaker = this.levels.getNearestBrokenBreaker(this.player.position, 2.8);
+    if (!breaker) return;
+    const allFixed = this.levels.fixBreakerPanel(breaker);
+    this.broadcastWorldEvent('breaker_fixed', breaker.id);
+    if (allFixed) {
+      this.audio.playLevelClear();
+      this.hud.showToast(
+        '⚡🔓 9つの配電盤をすべて修理完了！エレベーターが直った！',
+        4200,
+      );
+    } else {
+      this.audio.playPickup();
+      this.hud.showToast(
+        `⚡ 配電盤を修理した！（${this.levels.level3BreakersFixed} / 9）残り ${9 - this.levels.level3BreakersFixed} 個`,
+        2600,
+      );
+    }
+  }
+
   private handleOpenCardboardBox(): void {
     const box = this.levels.getNearestUnopenedCardboardBox(this.player.position, 2.8);
     if (!box) return;
@@ -1385,7 +1421,8 @@ export class GameApp {
       | 'blackout_state'
       | 'level2_pursuer'
       | 'map_unlocked'
-      | 'level7_boat',
+      | 'level7_boat'
+      | 'breaker_fixed',
     targetId?: string,
     value?: number | boolean,
     pos?: { x: number; y: number; z: number },
@@ -1419,7 +1456,8 @@ export class GameApp {
       | 'blackout_state'
       | 'level2_pursuer'
       | 'map_unlocked'
-      | 'level7_boat';
+      | 'level7_boat'
+      | 'breaker_fixed';
     targetId?: string;
     value?: number | boolean;
     x?: number;
@@ -1504,6 +1542,20 @@ export class GameApp {
         this.enemies.spawnLevel2Pursuer(41, 4.35);
         this.audio.playDanger();
         this.hud.showToast('⚠ 仲間が暗闇ゾーンを突破！背後から敵が迫ってくる！！', 3400);
+      }
+    } else if (msg.event === 'breaker_fixed' && msg.targetId) {
+      const panel = this.levels.breakerPanels.find((b) => b.id === msg.targetId);
+      if (panel && !panel.fixed) {
+        const allFixed = this.levels.fixBreakerPanel(panel);
+        if (allFixed) {
+          this.audio.playLevelClear();
+          this.hud.showToast('⚡🔓 仲間が最後の配電盤を修理！エレベーターが直った！', 4000);
+        } else {
+          this.hud.showToast(
+            `⚡ 仲間が配電盤を修理した！（${this.levels.level3BreakersFixed} / 9）`,
+            2400,
+          );
+        }
       }
     } else if (
       msg.event === 'level7_boat' &&
@@ -2814,6 +2866,7 @@ export class GameApp {
     const nearShelter = this.levels.getNearestShelter(this.player.position, 4.4);
     const nearRandomDoor = this.levels.getNearestUntriedRandomDoor(this.player.position, 2.6);
     const nearCardboard = this.levels.getNearestUnopenedCardboardBox(this.player.position, 2.8);
+    const nearBreaker = this.levels.getNearestBrokenBreaker(this.player.position, 2.8);
 
     const isL1 = def.id === 'level-1';
     const hasWalkInElev = this.levels.hasWalkInElevator();
@@ -2833,6 +2886,8 @@ export class GameApp {
       keysOwned: this.levels.level1KeysHeld,
       showRandomDoorBtn: Boolean(nearRandomDoor),
       showCardboardBtn: Boolean(nearCardboard),
+      showBreakerBtn: Boolean(nearBreaker),
+      breakersFixed: this.levels.level3BreakersFixed,
     });
 
     if (!this.levelTransitionLock && nearExit) {
