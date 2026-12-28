@@ -71,6 +71,9 @@ export class GameHud {
   private readonly boatBowEl: HTMLDivElement;
   private readonly fpStageEl: HTMLDivElement;
   private readonly paperOverlayEl: HTMLDivElement;
+  private readonly transitionOverlayEl: HTMLDivElement;
+  private readonly transitionTitleEl: HTMLDivElement;
+  private readonly transitionNarrativeEl: HTMLDivElement;
   private readonly resultOverlayEl: HTMLDivElement;
 
   private hintMode: LevelHintMode = 'full';
@@ -193,6 +196,10 @@ export class GameHud {
       </div>
 
       <div class="result-overlay hidden" data-result-overlay></div>
+      <div class="level-transition-overlay hidden" data-level-transition>
+        <div class="lt-narrative" data-lt-narrative></div>
+        <div class="lt-title" data-lt-title></div>
+      </div>
     `;
 
     this.topLeftEl = this.root.querySelector('[data-hud-top-left]')!;
@@ -239,6 +246,9 @@ export class GameHud {
     this.boatBowEl = this.root.querySelector('[data-boat-bow]')!;
     this.fpStageEl = this.root.querySelector('[data-fp-stage]')!;
     this.paperOverlayEl = this.root.querySelector('[data-paper-overlay]')!;
+    this.transitionOverlayEl = this.root.querySelector('[data-level-transition]')!;
+    this.transitionTitleEl = this.root.querySelector('[data-lt-title]')!;
+    this.transitionNarrativeEl = this.root.querySelector('[data-lt-narrative]')!;
     this.resultOverlayEl = this.root.querySelector('[data-result-overlay]')!;
     this.joyBaseEl = this.root.querySelector('[data-joy-base]')!;
     this.joyKnobEl = this.root.querySelector('[data-joy-knob]')!;
@@ -627,6 +637,30 @@ export class GameHud {
       );
       this.quickBarEl.appendChild(btn);
     }
+  }
+
+  /**
+   * 次のレベルへの自然なフェード遷移演出
+   */
+  playLevelTransition(narrative: string, nextTitle: string, onSwitch: () => void): void {
+    this.transitionNarrativeEl.textContent = narrative;
+    this.transitionTitleEl.textContent = nextTitle;
+    this.transitionOverlayEl.classList.remove('hidden');
+    // Force reflow for fade-in
+    void this.transitionOverlayEl.offsetWidth;
+    this.transitionOverlayEl.classList.add('visible');
+
+    window.setTimeout(() => {
+      onSwitch();
+    }, 520);
+
+    window.setTimeout(() => {
+      this.transitionOverlayEl.classList.remove('visible');
+    }, 1350);
+
+    window.setTimeout(() => {
+      this.transitionOverlayEl.classList.add('hidden');
+    }, 1850);
   }
 
   showToast(message: string, durationMs = 2800): void {

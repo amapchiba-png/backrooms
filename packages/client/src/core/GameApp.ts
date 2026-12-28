@@ -1363,25 +1363,33 @@ export class GameApp {
 
         // Level 1 は 3 段階（倉庫 → 暗闇の立体駐車場 → 停電する駐車場 → Level 2）
         if (def.id === 'level-1' && this.currentLevel1Stage < 3) {
-          this.loadCurrentRouteLevel((this.currentLevel1Stage + 1) as 1 | 2 | 3);
+          const nextStage = (this.currentLevel1Stage + 1) as 1 | 2 | 3;
+          const narrative =
+            nextStage === 2
+              ? '🚪 倉庫の扉を抜け、暗い立体駐車場へ降りていく…'
+              : '🛗 エレベーターが軋みながら止まり、停電する駐車場へ出た…';
+          const title =
+            nextStage === 2 ? 'Level 1 — 暗闇の立体駐車場' : 'Level 1 — 停電する駐車場';
+          this.hud.playLevelTransition(narrative, title, () => {
+            this.loadCurrentRouteLevel(nextStage);
+          });
           window.setTimeout(() => {
             this.levelTransitionLock = false;
-          }, 900);
+          }, 1900);
           return;
         }
 
-        this.currentStepIndex += 1;
-        this.loadCurrentRouteLevel(1);
-        const nextDef = this.levels.definition!;
-        if (!nextDef.isSafeLevel && nextDef.id !== 'level-1') {
-          this.hud.showToast(
-            `🚪 ${nextDef.levelNumber}「${nextDef.name}」へ到達！ (${this.currentStepIndex + 1}/${this.activeDifficulty.route.length})`,
-            3200,
-          );
-        }
+        const nextStep = this.currentStepIndex + 1;
+        const nextLevelId = this.activeDifficulty.route[nextStep];
+        const narrative = this.getTransitionNarrative(def.id, nextLevelId);
+        const nextLabel = nextLevelId.replace('level-', 'Level ');
+        this.hud.playLevelTransition(narrative, nextLabel, () => {
+          this.currentStepIndex = nextStep;
+          this.loadCurrentRouteLevel(1);
+        });
         window.setTimeout(() => {
           this.levelTransitionLock = false;
-        }, 900);
+        }, 1900);
       }
     }
 
@@ -1396,6 +1404,34 @@ export class GameApp {
       staminaExhausted: this.player.staminaExhausted,
       onlinePeers,
     });
+  }
+
+  private getTransitionNarrative(fromId: string, toId: string): string {
+    if (fromId === 'level-0' && toId === 'level-1') {
+      return '🌀 壁の裂け目を抜けると、湿ったコンクリート倉庫へ辿り着いた…';
+    }
+    if (fromId === 'level-1' && toId === 'level-2') {
+      return '🚪 駐車場の奥の非常扉を開けると、熱い蒸気が漂う長い配管通路が続いていた…';
+    }
+    if (fromId === 'level-2') {
+      return '🚪 配管通路の非常扉をくぐり、次の階層へ足を踏み入れた…';
+    }
+    if (fromId === 'level-6' && toId === 'level-7') {
+      return '🌊 漆黒の階段を降りると、冷たい海と廃屋が広がっていた…';
+    }
+    if (fromId === 'level-7' && toId === 'level-8') {
+      return '🪨 水に満たされていない乾いた洞窟の奥へ進むと、暗い地下洞窟網へ繋がっていた…';
+    }
+    if (toId === 'level-11') {
+      return '🏙️ 扉を開けると、曇り空の下に無限の無人大都市が広がっていた…';
+    }
+    if (toId === 'level-37') {
+      return '💧 水音の響く白いタイルの階段を降り、穏やかなプールルームへ出た…';
+    }
+    if (toId === 'level-3999') {
+      return '✨ まばゆい紫のガラス扉を抜けると、約束の最終階層が広がっていた…';
+    }
+    return '🚪 扉の向こうへ進み、新たな階層へ移動した…';
   }
 
   private triggerGameOver(): void {

@@ -90,6 +90,7 @@ export class LevelManager {
   worldBasket: WorldBasketEntity | null = null;
   arrivedBird: ArrivedBirdMail | null = null;
   level7: Level7State | null = null;
+  isLevel2Corridor = false;
 
   // Escape the Backrooms Level 1 3-stage gimmick
   // Stage 1: 倉庫（パスワード＆鍵） / Stage 2: 暗闇の立体駐車場（エレベーター探し） / Stage 3: 停電する駐車場（明るい避難場所＆停電時スマイラー → Level 2扉）
@@ -216,6 +217,11 @@ export class LevelManager {
 
     if (levelId === 'level-7') {
       this.buildLevel7Thalassophobia(def);
+      return;
+    }
+
+    if (levelId === 'level-2') {
+      this.buildLevel2PipeDreams(def);
       return;
     }
 
@@ -354,18 +360,29 @@ export class LevelManager {
       this.hasLevelKey = false;
     }
 
-    const doorGeo = new THREE.BoxGeometry(1.6, 2.75, 0.28);
+    // 3D Architectural Doorway (natural exit door instead of spinning cube)
+    const doorGroup = new THREE.Group();
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 });
     const doorColor = this.exitLocked ? 0xf59e0b : def.isGoal ? 0x67e8f9 : 0x4ade80;
     const doorMat = new THREE.MeshStandardMaterial({
       color: doorColor,
       emissive: doorColor,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.72,
       roughness: 0.25,
     });
-    this.disposables.push(doorGeo, doorMat);
+    const frameGeo = new THREE.BoxGeometry(1.9, 2.95, 0.36);
+    const doorGeo = new THREE.BoxGeometry(1.5, 2.65, 0.4);
+    const handleGeo = new THREE.SphereGeometry(0.08, 8, 8);
+    const handleMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, metalness: 0.8, roughness: 0.2 });
+    this.disposables.push(frameMat, doorMat, frameGeo, doorGeo, handleGeo, handleMat);
+
+    const frame = new THREE.Mesh(frameGeo, frameMat);
     const door = new THREE.Mesh(doorGeo, doorMat);
-    door.position.set(this.exitPos.x, 1.38, this.exitPos.z);
-    this.root.add(door);
+    const handle = new THREE.Mesh(handleGeo, handleMat);
+    handle.position.set(0.55, -0.05, 0.24);
+    doorGroup.add(frame, door, handle);
+    doorGroup.position.set(this.exitPos.x, 1.48, this.exitPos.z);
+    this.root.add(doorGroup);
     this.exitPortalMesh = door;
 
     const exitLight = new THREE.PointLight(doorColor, isDark ? 1.8 : 2.6, 14, 1.8);
@@ -747,7 +764,8 @@ export class LevelManager {
       }
     }
     if (this.exitPortalMesh) {
-      this.exitPortalMesh.rotation.y += dt * 0.7;
+      const mat = this.exitPortalMesh.material as THREE.MeshStandardMaterial;
+      mat.emissiveIntensity = 0.65 + Math.sin(elapsed * 2.6) * 0.2;
     }
   }
 
@@ -778,6 +796,11 @@ export class LevelManager {
   }
 
   resolveCollision(pos: THREE.Vector3, radius = 0.48): void {
+    if (this.isLevel2Corridor) {
+      pos.x = Math.max(-2.1, Math.min(2.1, pos.x));
+      pos.z = Math.max(-1.2, Math.min(89.2, pos.z));
+      return;
+    }
     if (this.level7) {
       // Open ocean bounds: X in [-24, 24], Z in [-6, 84]
       pos.x = Math.max(-23, Math.min(23, pos.x));
@@ -833,6 +856,7 @@ export class LevelManager {
   }
 
   hasLineOfSight(from: THREE.Vector3, to: THREE.Vector3): boolean {
+    if (this.isLevel2Corridor || this.level7) return true;
     const dir = new THREE.Vector3().subVectors(to, from);
     const dist = dir.length();
     if (dist < 0.01) return true;
@@ -850,6 +874,9 @@ export class LevelManager {
   }
 
   getRandomWalkableCells(count: number, minDistFromSpawn = 4): Array<{ gx: number; gz: number }> {
+    if (this.isLevel2Corridor) {
+      return Array.from({ length: count }, (_, i) => ({ gx: 0, gz: 7 + i * 5 }));
+    }
     const candidates: Array<{ gx: number; gz: number }> = [];
     for (let gz = 1; gz < this.gridSize - 1; gz++) {
       for (let gx = 1; gx < this.gridSize - 1; gx++) {
@@ -1131,6 +1158,163 @@ export class LevelManager {
         sprite,
         baseY,
         phase: 2.2,
+        cooldown: 0,
+      });
+    }
+  }
+
+  /**
+   * Level 2（Pipe Dreams — Escape the Backrooms 再現）：
+   * 両壁と天井に太い配管がズラリと並ぶ、蒸し暑く細長い一直線の保守通路！
+   */
+  private buildLevel2PipeDreams(def: LevelDefinition): void {
+    this.isLevel2Corridor = true;
+    const length = 92;
+    const width = 5.4;
+    const height = 3.5;
+
+    this.scene.background = new THREE.Color('#1a120e');
+    this.scene.fog = new THREE.FogExp2('#1a120e', 0.055);
+
+    const hemi = new THREE.HemisphereLight('#ffb885', '#291c15', 0.36);
+    this.root.add(hemi);
+
+    const wallTex = createWallTexture(def);
+    wallTex.repeat.set(22, 1);
+    const floorTex = createFloorTexture(def);
+    floorTex.repeat.set(2, 24);
+    const ceilTex = createCeilingTexture(def);
+    ceilTex.repeat.set(2, 24);
+    this.disposables.push(wallTex, floorTex, ceilTex);
+
+    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 });
+    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.88 });
+    const ceilMat = new THREE.MeshStandardMaterial({ map: ceilTex, roughness: 0.9 });
+    const pipeMat = new THREE.MeshStandardMaterial({
+      color: 0x52525b,
+      metalness: 0.65,
+      roughness: 0.38,
+    });
+    const rustPipeMat = new THREE.MeshStandardMaterial({
+      color: 0x7c4a32,
+      metalness: 0.45,
+      roughness: 0.65,
+    });
+    this.disposables.push(wallMat, floorMat, ceilMat, pipeMat, rustPipeMat);
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, length), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, length / 2 - 2);
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(width, length), ceilMat);
+    ceil.rotation.x = Math.PI / 2;
+    ceil.position.set(0, height, length / 2 - 2);
+    this.root.add(floor, ceil);
+
+    const sideGeo = new THREE.PlaneGeometry(length, height);
+    const leftWall = new THREE.Mesh(sideGeo, wallMat);
+    leftWall.rotation.y = Math.PI / 2;
+    leftWall.position.set(-width / 2, height / 2, length / 2 - 2);
+    const rightWall = new THREE.Mesh(sideGeo, wallMat);
+    rightWall.rotation.y = -Math.PI / 2;
+    rightWall.position.set(width / 2, height / 2, length / 2 - 2);
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(width, height), wallMat);
+    backWall.position.set(0, height / 2, -2);
+    const endWall = new THREE.Mesh(new THREE.PlaneGeometry(width, height), wallMat);
+    endWall.rotation.y = Math.PI;
+    endWall.position.set(0, height / 2, length - 2);
+    this.root.add(leftWall, rightWall, backWall, endWall);
+    this.wallMeshes.push(leftWall, rightWall, backWall, endWall);
+
+    const pipeGeo = new THREE.CylinderGeometry(0.16, 0.16, length, 10);
+    const bigPipeGeo = new THREE.CylinderGeometry(0.24, 0.24, length, 10);
+    this.disposables.push(pipeGeo, bigPipeGeo);
+
+    const pipeSpecs: Array<[number, number, boolean]> = [
+      [-width / 2 + 0.22, 0.75, false],
+      [-width / 2 + 0.22, 1.55, true],
+      [-width / 2 + 0.22, 2.45, false],
+      [width / 2 - 0.22, 0.85, true],
+      [width / 2 - 0.22, 1.85, false],
+      [width / 2 - 0.22, 2.75, false],
+      [-1.1, height - 0.22, true],
+      [1.1, height - 0.22, false],
+    ];
+    for (const [px, py, isBig] of pipeSpecs) {
+      const pipe = new THREE.Mesh(isBig ? bigPipeGeo : pipeGeo, isBig ? rustPipeMat : pipeMat);
+      pipe.rotation.x = Math.PI / 2;
+      pipe.position.set(px, py, length / 2 - 2);
+      this.root.add(pipe);
+    }
+
+    for (let z = 6; z < length - 4; z += 12) {
+      const isRed = z % 24 === 18;
+      const pt = new THREE.PointLight(isRed ? 0xff4d4d : 0xffcc99, isRed ? 2.0 : 1.4, 15, 1.6);
+      pt.position.set(0, height - 0.4, z);
+      this.root.add(pt);
+    }
+
+    this.spawnPos.set(0, 1.6, 1.5);
+    this.exitPos.set(0, 1.5, 88.5);
+    this.exitLocked = false;
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
+    const doorMat = new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
+      emissive: 0x22c55e,
+      emissiveIntensity: 0.85,
+    });
+    this.disposables.push(frameMat, doorMat);
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.9, 0.35), frameMat);
+    doorFrame.position.set(0, 1.45, 89.2);
+    const exitDoor = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.6, 0.4), doorMat);
+    exitDoor.position.set(0, 1.45, 89.1);
+    const exitLight = new THREE.PointLight(0x4ade80, 3.0, 16);
+    exitLight.position.set(0, 2.4, 87.5);
+    this.root.add(doorFrame, exitDoor, exitLight);
+    this.exitPortalMesh = exitDoor;
+
+    const hallwayDrops: Array<[number, number, ItemTypeId]> = [
+      [-1.1, 14, 'energy_bar'],
+      [1.2, 28, 'almond_water'],
+      [-1.0, 44, 'juice'],
+      [1.1, 60, 'battery'],
+      [-0.8, 74, 'almond_water'],
+    ];
+    hallwayDrops.forEach(([x, z, typeId], idx) => {
+      const tex = getItemSpriteTexture(typeId);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+      const sprite = new THREE.Sprite(mat);
+      const { sx, sy } = this.getRealisticWorldScale(typeId);
+      sprite.scale.set(sx, sy, 1);
+      const baseY = 0.65 + sy * 0.25;
+      sprite.position.set(x, baseY, z);
+      this.root.add(sprite);
+      this.pickups.push({
+        id: `l2_item_${idx}`,
+        kind: 'item',
+        typeId,
+        position: new THREE.Vector3(x, baseY, z),
+        sprite,
+        baseY,
+        phase: idx,
+        cooldown: 0,
+      });
+    });
+
+    const coinTex = getCoinSpriteTexture();
+    for (const z of [20, 40, 68]) {
+      const mat = new THREE.SpriteMaterial({ map: coinTex, transparent: true });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.8, 0.8, 1);
+      sprite.position.set(0, 0.72, z);
+      this.root.add(sprite);
+      this.pickups.push({
+        id: `l2_coin_${z}`,
+        kind: 'coin',
+        position: new THREE.Vector3(0, 0.72, z),
+        sprite,
+        baseY: 0.72,
+        phase: z * 0.1,
         cooldown: 0,
       });
     }
@@ -1501,6 +1685,7 @@ export class LevelManager {
     this.removeWorldBasket();
     this.clearArrivedBird();
     this.level7 = null;
+    this.isLevel2Corridor = false;
     this.level1Lights = [];
     this.level1HemiLight = null;
     this.safeRefugePositions = [];
