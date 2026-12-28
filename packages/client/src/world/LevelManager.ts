@@ -993,15 +993,15 @@ export class LevelManager {
           });
         }
       } else if (this.level1Stage === 2) {
-        // Stage 2: Escape the Backrooms風の避難部屋（3面コンクリート囲い＋蛍光灯＋スチール扉を閉めて敵を締出せる！）
+        // Stage 2: Escape the Backrooms風の安全地帯・避難部屋を4か所設置（各部屋の中に鍵が1つずつ配置される！）
         const wallAwareCells = usable.filter((c) => this.findAdjacentWallDir(c.gx, c.gz) !== null);
-        const pool = wallAwareCells.length >= 2 ? wallAwareCells : usable;
+        const pool = wallAwareCells.length >= 4 ? wallAwareCells : usable;
 
-        for (let i = 0; i < Math.min(2, pool.length); i++) {
-          const cell = pool[Math.floor(((i + 1) * pool.length) / 3)];
+        for (let i = 0; i < Math.min(4, pool.length); i++) {
+          const cell = pool[Math.floor(((i + 1) * pool.length) / 5)];
           const wallDir = this.findAdjacentWallDir(cell.gx, cell.gz) ?? { dx: 0, dz: -1, rotY: 0 };
           const { center, doorMesh } = this.buildEscapeSafeRoom(cell, wallDir, {
-            signText: 'SAFE ROOM — 避難部屋',
+            signText: `SAFE ZONE ${i + 1} — 安全地帯`,
             closableDoor: true,
             includeSupplies: false,
           });
@@ -1806,21 +1806,34 @@ export class LevelManager {
 
     let cursor = 0;
 
-    // Level 1 Stage 2: 4つの鍵を部屋のどこかに配置！
+    // Level 1 Stage 2: 4つの鍵をすべて安全地帯（避難部屋）の中に配置！
     if (def.id === 'level-1' && this.level1Stage === 2) {
       const keyTex = getKeySpriteTexture();
-      for (let k = 0; k < 4 && cursor < filtered.length; k++, cursor++) {
-        const keyCell = filtered[cursor];
+      for (let k = 0; k < 4; k++) {
+        let kx: number;
+        let kz: number;
+        if (this.shelterRooms.length > 0) {
+          const room = this.shelterRooms[k % this.shelterRooms.length];
+          const offset = this.shelterRooms.length < 4 ? (k - 1.5) * 0.45 : 0;
+          kx = room.center.x + offset;
+          kz = room.center.z;
+        } else if (cursor < filtered.length) {
+          const keyCell = filtered[cursor++];
+          kx = keyCell.gx * CELL_SIZE;
+          kz = keyCell.gz * CELL_SIZE;
+        } else {
+          break;
+        }
         const mat = new THREE.SpriteMaterial({ map: keyTex, transparent: true });
         const sprite = new THREE.Sprite(mat);
         sprite.scale.set(0.95, 0.95, 1);
-        const baseY = 0.85;
-        sprite.position.set(keyCell.gx * CELL_SIZE, baseY, keyCell.gz * CELL_SIZE);
+        const baseY = 0.95;
+        sprite.position.set(kx, baseY, kz);
         this.root.add(sprite);
         this.pickups.push({
           id: `level1_key_${k}_${Date.now().toString(36)}`,
           kind: 'key',
-          position: new THREE.Vector3(keyCell.gx * CELL_SIZE, baseY, keyCell.gz * CELL_SIZE),
+          position: new THREE.Vector3(kx, baseY, kz),
           sprite,
           baseY,
           phase: k * 0.8,
