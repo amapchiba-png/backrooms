@@ -14,6 +14,7 @@ export const MAX_SMALL_BAGS = 3;
 export const SMALL_BAG_KINDS: BagKind[] = ['small-1', 'small-2', 'small-3'];
 export const BASKET_MAX_TYPES = 3;
 export const BASKET_MAX_PER_TYPE = 2;
+export const BATTERY_CASE_CAPACITY = 20;
 
 export interface LetterMetadata {
   recipient: string;
@@ -53,7 +54,9 @@ export interface SerializedInventoryState {
   smallBagCount?: number;
   headphonesOwned: boolean;
   flashlightSeconds: number;
+  batteryCaseCount?: number;
   plushChargeSeconds?: Record<string, number>;
+  plushInsertedBatteries?: Record<string, number>;
   unlockedMaps?: Record<string, DiscoveredLevelMap>;
   craneCredits: number;
   bestClearedDifficulty: string | null;
@@ -77,8 +80,12 @@ export class InventoryManager {
   smallBagCount = 0; // 0 〜 3 個まで解放可能
   headphonesOwned = false;
   flashlightSeconds = FLASHLIGHT_MAX_SECONDS;
-  /** モーター内蔵ぬいぐるみ（イルカ30分/ライオン20分/ワニ15分）の残り稼働秒数 */
+  /** 電池ケース（4×10）内にしまわれている電池の数（最大20個） */
+  batteryCaseCount = 0;
+  /** モーター内蔵ぬいぐるみ（イルカ30分/ライオン20分/ワニ15分/鳥30分）の残り稼働秒数 */
   plushChargeSeconds: Record<string, number> = {};
+  /** 各ぬいぐるみに現在入れている電池の個数（必要数に達すると稼働可能！） */
+  plushInsertedBatteries: Record<string, number> = {};
   unlockedMaps: Record<string, DiscoveredLevelMap> = {};
   craneCredits = 10;
   bestClearedDifficulty: string | null = null;
@@ -671,6 +678,102 @@ export class InventoryManager {
     return this.plushChargeSeconds[typeId] ?? 0;
   }
 
+  getPlushInsertedBatteries(typeId: ItemTypeId): number {
+    return this.plushInsertedBatteries[typeId] ?? 0;
+  }
+
+  /**
+   * ぬいぐるみが動くまでに「あと何個の電池が必要か」を返す（稼働中なら 0）
+   */
+  getPlushRemainingBatteriesNeeded(typeId: ItemTypeId): number {
+    const def = ITEM_DEFINITIONS[typeId];
+    const req = def.batteriesRequired ?? 0;
+    if (req <= 0) return 0;
+    if (this.getPlushChargeSeconds(typeId) > 0) return 0;
+    return Math.max(0, req - this.getPlushInsertedBatteries(typeId));
+  }
+
+  /**
+   * 電池を1個、指定したぬいぐるみに投入する（必要数に達すると稼働開始！）
+   */
+  insertOneBatteryIntoPlush(
+    plushTypeId: ItemTypeId,
+    batteryInstanceId?: string,
+  ): { ok: boolean; activated: boolean; remaining: number; reason?: string } {
+    const def = ITEM_DEFINITIONS[plushTypeId];
+    const req = def.batteriesRequired ?? 0;
+    const duration = def.motorDurationSeconds ?? 0;
+    if (req <= 0 || duration <= 0) {
+      return { ok: false, activated: false, remaining: 0, reason: 'このぬいぐるみは電池不要です' };
+    }
+    if (this.getPlushChargeSeconds(plushTypeId) > 0) {
+      return {
+        ok: false,
+        activated: false,
+        remaining: 0,
+        reason: `${def.name}はすでに電池満タンで稼働可能です！`,
+      };
+    }
+
+    // Consume 1 battery from specified instance, bag, or battery case
+    if (batteryInstanceId && this.getItemById(batteryInstanceId)?.typeId === 'battery') {
+      this.removeItem(batteryInstanceId);
+    } else if (this.countItemType('battery') > 0) {
+      this.removeMultipleOfType('battery', 1);
+    } else if (this.batteryCaseCount > 0) {
+      this.batteryCaseCount -= 1;
+    } else {
+      return {
+        ok: false,
+        activated: false,
+        remaining: this.getPlushRemainingBatteriesNeeded(plushTypeId),
+        reason: '電池がありません！',
+      };
+    }
+
+    const nextInserted = this.getPlushInsertedBatteries(plushTypeId) + 1;
+    if (nextInserted >= req) {
+      this.plushInsertedBatteries[plushTypeId] = 0;
+      this.plushChargeSeconds[plushTypeId] = duration;
+      this.emit();
+      return { ok: true, activated: true, remaining: 0 };
+    }
+
+    this.plushInsertedBatteries[plushTypeId] = nextInserted;
+    this.emit();
+    return { ok: true, activated: false, remaining: req - nextInserted };
+  }
+
+  /**
+   * 電池ケースにカバンの電池をしまう（最大20個）
+   */
+  storeBatteriesInCase(count: number): number {
+    const space = BATTERY_CASE_CAPACITY - this.batteryCaseCount;
+    const owned = this.countItemType('battery');
+    const toStore = Math.min(space, owned, Math.max(0, count));
+    if (toStore <= 0) return 0;
+    this.removeMultipleOfType('battery', toStore);
+    this.batteryCaseCount += toStore;
+    this.emit();
+    return toStore;
+  }
+
+  /**
+   * 電池ケースから電池をカバンへ取り出す
+   */
+  withdrawBatteriesFromCase(count: number): number {
+    const available = Math.min(this.batteryCaseCount, Math.max(0, count));
+    let moved = 0;
+    for (let i = 0; i < available; i++) {
+      const added = this.addItem('battery');
+      if (!added) break;
+      this.batteryCaseCount -= 1;
+      moved += 1;
+    }
+    if (moved > 0) this.emit();
+    return moved;
+  }
+
   /**
    * 電池を消費してモーター内蔵ぬいぐるみ（イルカ2個/30分・ライオン3個/20分・ワニ4個/15分）を起動する
    */
@@ -799,7 +902,9 @@ export class InventoryManager {
         smallBagCount: this.smallBagCount,
         headphonesOwned: this.headphonesOwned,
         flashlightSeconds: this.flashlightSeconds,
+        batteryCaseCount: this.batteryCaseCount,
         plushChargeSeconds: this.plushChargeSeconds,
+        plushInsertedBatteries: this.plushInsertedBatteries,
         unlockedMaps: this.unlockedMaps,
         craneCredits: this.craneCredits,
         bestClearedDifficulty: this.bestClearedDifficulty,
@@ -851,8 +956,17 @@ export class InventoryManager {
         if (typeof data.flashlightSeconds === 'number' && Number.isFinite(data.flashlightSeconds)) {
           this.flashlightSeconds = Math.max(0, Math.min(FLASHLIGHT_MAX_SECONDS, data.flashlightSeconds));
         }
+        if (typeof data.batteryCaseCount === 'number' && Number.isFinite(data.batteryCaseCount)) {
+          this.batteryCaseCount = Math.max(
+            0,
+            Math.min(BATTERY_CASE_CAPACITY, Math.floor(data.batteryCaseCount)),
+          );
+        }
         if (data.plushChargeSeconds && typeof data.plushChargeSeconds === 'object') {
           this.plushChargeSeconds = { ...data.plushChargeSeconds };
+        }
+        if (data.plushInsertedBatteries && typeof data.plushInsertedBatteries === 'object') {
+          this.plushInsertedBatteries = { ...data.plushInsertedBatteries };
         }
         if (data.unlockedMaps && typeof data.unlockedMaps === 'object') {
           this.unlockedMaps = { ...data.unlockedMaps };

@@ -1,6 +1,7 @@
 export type ItemTypeId =
   | 'almond_water'
   | 'battery'
+  | 'battery_case'
   | 'juice'
   | 'energy_bar'
   | 'small_bag'
@@ -48,6 +49,7 @@ export interface ItemDefinition {
     speedDuration?: number;
     isJuice?: boolean;
     rechargeFlashlight?: boolean;
+    isBatteryCase?: boolean;
     unlockSmallBag?: boolean;
     preventDeathInMainHand?: boolean;
     turtleSaveChance?: number;
@@ -91,7 +93,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     width: 1,
     height: 2,
     category: 'battery',
-    description: '懐中電灯を満タン（1時間）にするほか、イルカ/ライオン/ワニのぬいぐるみの動力にも使う。',
+    description: '使用すると「懐中電灯に使う」か「ぬいぐるみに使う」を選べる！電池ケースに20個まで収納可。',
     cranePrize: true,
     craneWeight: 22,
     accentColor: '#facc15',
@@ -99,6 +101,23 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     shopPrice: 1,
     effects: {
       rechargeFlashlight: true,
+    },
+  },
+  battery_case: {
+    id: 'battery_case',
+    name: '電池ケース',
+    shortName: '電池ケース',
+    width: 4,
+    height: 10,
+    category: 'helper',
+    description: '電池を最大20個までまとめてしまっておける専用ケース（サイズ 4×10）。',
+    cranePrize: true,
+    craneWeight: 8,
+    accentColor: '#eab308',
+    bgColor: '#362c0d',
+    shopPrice: 4,
+    effects: {
+      isBatteryCase: true,
     },
   },
   juice: {

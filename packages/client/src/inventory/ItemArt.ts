@@ -101,6 +101,29 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       break;
     }
 
+    case 'battery_case': {
+      // Tactical yellow-and-black battery storage box (holds 20 batteries)
+      ctx.fillStyle = '#1e293b';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.6 * s;
+      ctx.beginPath();
+      ctx.roundRect(12 * s, 10 * s, 40 * s, 44 * s, 6 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner grid of miniature batteries
+      for (let row = 0; row < 4; row++) {
+        for (let col = 0; col < 3; col++) {
+          ctx.fillStyle = '#facc15';
+          ctx.fillRect((17 + col * 11) * s, (15 + row * 9) * s, 7 * s, 6 * s);
+        }
+      }
+      // Latch
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(26 * s, 50 * s, 12 * s, 4 * s);
+      break;
+    }
+
     case 'juice': {
       // Juice carton + straw
       ctx.strokeStyle = '#f8fafc';

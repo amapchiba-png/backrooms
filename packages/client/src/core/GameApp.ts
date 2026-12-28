@@ -14,6 +14,11 @@ import { PlayerController } from '../player/PlayerController';
 import { RemotePlayerManager } from '../player/RemotePlayerManager';
 import { BagModal } from '../ui/BagModal';
 import { BasketQuickModal } from '../ui/BasketQuickModal';
+import {
+  AdminWarpModal,
+  BatteryCaseModal,
+  BatteryUseModal,
+} from '../ui/BatteryAndAdminModals';
 import { CraneGameModal } from '../ui/CraneGameModal';
 import { GameHud } from '../ui/GameHud';
 import {
@@ -72,6 +77,9 @@ export class GameApp {
   private readonly craneModal: CraneGameModal;
   private readonly shopModal: ShopModal;
   private readonly mapViewerModal: MapViewerModal;
+  private readonly batteryUseModal: BatteryUseModal;
+  private readonly batteryCaseModal: BatteryCaseModal;
+  private readonly adminWarpModal: AdminWarpModal;
   private readonly sewingModal: SewingModal;
   private readonly headphoneModal: HeadphoneModal;
   private readonly settingsModal: SettingsModal;
@@ -117,6 +125,7 @@ export class GameApp {
       onOpenCrane: () => this.openCrane(),
       onOpenShop: () => this.openShop(),
       onOpenMaps: () => this.mapViewerModal.open(),
+      onOpenAdminWarp: () => this.adminWarpModal.open(),
       onOpenSettings: () => this.openSettings(),
       onProfileChange: (playerName, roomId, serverUrl) => {
         this.remotePlayers.setContext(roomId, this.levels.levelId ?? 'level-0');
@@ -208,6 +217,49 @@ export class GameApp {
       // Returns to Main Menu
     });
 
+    this.batteryUseModal = new BatteryUseModal(this.inventory, {
+      onUseForFlashlight: (batteryItem) => {
+        this.inventory.rechargeFlashlight();
+        this.inventory.removeItem(batteryItem.instanceId);
+        this.audio.playUseItem();
+        this.hud.showToast('🔋 懐中電灯に電池を使用！満タン（1時間分）になりました！', 2800);
+      },
+      onInsertedIntoPlush: (plushId, activated, remaining) => {
+        const pDef = ITEM_DEFINITIONS[plushId];
+        this.audio.playPickup();
+        if (activated) {
+          this.audio.playLevelClear();
+          this.hud.showToast(
+            `⚡ 「${pDef.name}」の電池が溜まりました！今すぐ使えます！`,
+            3400,
+          );
+        } else {
+          this.hud.showToast(
+            `🔋 「${pDef.name}」に電池を入れました！（あと ${remaining}個 で動きます）`,
+            2800,
+          );
+        }
+      },
+      onClose: () => {
+        if (this.mode === 'playing' && !this.bagModal.opened) {
+          this.player.setActive(true);
+        }
+      },
+    });
+
+    this.batteryCaseModal = new BatteryCaseModal(this.inventory, () => {
+      if (this.mode === 'playing' && !this.bagModal.opened) {
+        this.player.setActive(true);
+      }
+    });
+
+    this.adminWarpModal = new AdminWarpModal(
+      (levelId, stage) => this.startAdminWarp(levelId, stage ?? 1),
+      () => {
+        // Closed
+      },
+    );
+
     this.sewingModal = new SewingModal(this.inventory, () => {
       if (this.mode === 'playing') {
         this.player.setActive(true);
@@ -291,6 +343,9 @@ export class GameApp {
     this.container.appendChild(this.craneModal.root);
     this.container.appendChild(this.shopModal.root);
     this.container.appendChild(this.mapViewerModal.root);
+    this.container.appendChild(this.batteryUseModal.root);
+    this.container.appendChild(this.batteryCaseModal.root);
+    this.container.appendChild(this.adminWarpModal.root);
     this.container.appendChild(this.sewingModal.root);
     this.container.appendChild(this.headphoneModal.root);
     this.container.appendChild(this.settingsModal.root);
@@ -417,8 +472,14 @@ export class GameApp {
   }
 
   private startTestRoom(): void {
-    this.isTestRoomMode = true;
-    this.currentStepIndex = 0;
+    this.startAdminWarp('test-room', 1);
+  }
+
+  private startAdminWarp(levelId: string, level1Stage: 1 | 2 | 3 | 4 = 1): void {
+    this.isTestRoomMode = levelId === 'test-room';
+    this.activeDifficulty = DIFFICULTIES.brutal;
+    const idxInRoute = this.activeDifficulty.route.indexOf(levelId);
+    this.currentStepIndex = idxInRoute >= 0 ? idxInRoute : 0;
     this.mode = 'playing';
     this.levelTransitionLock = false;
     this.lastIsChased = false;
@@ -427,18 +488,32 @@ export class GameApp {
     this.mainMenu.hide();
     this.hud.show();
     this.player.resetRunStats();
-    this.levels.load('test-room', 0);
-    const def = this.levels.definition!;
-    this.player.resetForLevel(this.levels.getSpawnPosition());
-    this.remotePlayers.setContext(this.inventory.roomId, 'test-room');
-    this.enemies.clear();
-    this.hud.setLevelInfo(def, 0, 1);
-    this.playlist.startLevelMusic('level-37');
+
+    if (idxInRoute >= 0) {
+      this.loadCurrentRouteLevel(level1Stage);
+    } else {
+      this.levels.load(levelId, 0, level1Stage);
+      const def = this.levels.definition!;
+      this.player.resetForLevel(this.levels.getSpawnPosition());
+      this.remotePlayers.setContext(this.inventory.roomId, levelId);
+      const enemyCount =
+        def.isGoal || def.isSafeLevel || levelId === 'level-7' || levelId === 'test-room'
+          ? 0
+          : def.enemyCount;
+      this.enemies.spawnForLevel(this.levels, enemyCount, def.enemySpeed, def.enemyStyle);
+      this.hud.setLevelInfo(def, 0, 1);
+      this.playlist.startLevelMusic(levelId === 'test-room' ? 'level-37' : levelId);
+    }
+
     this.player.setActive(true);
-    this.hud.showToast(
-      '🧪 お試しルームへようこそ！アイテム・ぬいぐるみ・壁イラスト・鳥の手紙を自由に試せます',
-      3800,
-    );
+    if (levelId === 'test-room') {
+      this.hud.showToast(
+        '🧪 お試しルームへようこそ！アイテム・ぬいぐるみ・壁イラスト・鳥の手紙を自由に試せます',
+        3800,
+      );
+    } else {
+      this.hud.showToast(`🔐 管理者ワープで ${levelId.replace('level-', 'Level ')} へ移動しました！`, 3000);
+    }
   }
 
   private loadCurrentRouteLevel(level1Stage: 1 | 2 | 3 | 4 = 1): void {
@@ -933,10 +1008,15 @@ export class GameApp {
     }
 
     if (eff.rechargeFlashlight) {
-      this.inventory.rechargeFlashlight();
-      this.inventory.removeItem(item.instanceId);
-      this.audio.playUseItem();
-      this.hud.showToast('🔋 電池を使用！懐中電灯が満タン（1時間分）になりました！');
+      // 電池に触れて「懐中電灯に使う」と「ぬいぐるみに使う」に分ける！
+      if (this.mode === 'playing') this.player.setActive(false);
+      this.batteryUseModal.open(item);
+      return;
+    }
+
+    if (eff.isBatteryCase) {
+      if (this.mode === 'playing') this.player.setActive(false);
+      this.batteryCaseModal.open();
       return;
     }
 
@@ -992,17 +1072,31 @@ export class GameApp {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      const rem = this.inventory.getPlushChargeSeconds('dolphin_plush');
-      if (rem <= 0) {
-        const res = this.inventory.chargePlushWithBatteries('dolphin_plush');
-        if (!res.ok) {
-          this.hud.showToast(res.reason ?? '電池が足りません', 3000);
-          return;
-        }
-        this.audio.playLevelClear();
-        this.hud.showToast('🐬 電池2個でイルカのモーター起動！30分間、水中でも高速移動できます！', 3400);
+      const remCharge = this.inventory.getPlushChargeSeconds('dolphin_plush');
+      if (remCharge <= 0) {
+        const needed = this.inventory.getPlushRemainingBatteriesNeeded('dolphin_plush');
+        this.hud.showToast(
+          `🐬 イルカのぬいぐるみは電池があと ${needed}個 必要です！電池の「ぬいぐるみに使う」から入れてください。`,
+          3400,
+        );
+        return;
+      }
+      if (this.levels.levelId === 'level-37') {
+        this.audio.playUseItem();
+        this.hud.showToast(
+          `🐬 Level 37 のプールでイルカのぬいぐるみが高速稼働中！（残り約${Math.ceil(remCharge / 60)}分）`,
+          3200,
+        );
+      } else if (this.levels.levelId === 'level-7' || this.levels.levelId === 'level-66') {
+        this.hud.showToast(
+          `🐬 水中でイルカのぬいぐるみが高速稼働中！（残り約${Math.ceil(remCharge / 60)}分）`,
+          3000,
+        );
       } else {
-        this.hud.showToast(`🐬 イルカモーター稼働中（残り約${Math.ceil(rem / 60)}分）！水中高速移動！`);
+        this.hud.showToast(
+          `🐬 電池満タン（残り約${Math.ceil(remCharge / 60)}分）！Level 37 のプールや Level 7 の海で超高速移動できます！`,
+          3200,
+        );
       }
       return;
     }
@@ -1011,21 +1105,23 @@ export class GameApp {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      let rem = this.inventory.getPlushChargeSeconds('lion_plush');
+      const rem = this.inventory.getPlushChargeSeconds('lion_plush');
       if (rem <= 0) {
-        const res = this.inventory.chargePlushWithBatteries('lion_plush');
-        if (!res.ok) {
-          this.hud.showToast(res.reason ?? '電池が足りません', 3000);
-          return;
-        }
-        rem = this.inventory.getPlushChargeSeconds('lion_plush');
-        this.hud.showToast('🦁 電池3個でライオン起動（20分使用可能）！');
+        const needed = this.inventory.getPlushRemainingBatteriesNeeded('lion_plush');
+        this.hud.showToast(
+          `🦁 ライオンのぬいぐるみは電池があと ${needed}個 必要です！電池の「ぬいぐるみに使う」から入れてください。`,
+          3400,
+        );
+        return;
       }
       if (this.mode === 'playing') {
         const hit = this.enemies.slowNearestEnemy(this.player.position, 11, 15);
         if (hit) {
           this.audio.playDanger();
-          this.hud.showToast(`🦁 ライオンが敵を攻撃！15秒間 敵の速度を下げた！（残り${Math.ceil(rem / 60)}分）`, 3000);
+          this.hud.showToast(
+            `🦁 ライオンが敵を攻撃！15秒間 敵の速度を下げた！（残り${Math.ceil(rem / 60)}分）`,
+            3000,
+          );
         } else {
           this.hud.showToast('🦁 近くに攻撃できる敵がいません（11m以内で使用）');
         }
@@ -1037,15 +1133,14 @@ export class GameApp {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      let rem = this.inventory.getPlushChargeSeconds('crocodile_plush');
+      const rem = this.inventory.getPlushChargeSeconds('crocodile_plush');
       if (rem <= 0) {
-        const res = this.inventory.chargePlushWithBatteries('crocodile_plush');
-        if (!res.ok) {
-          this.hud.showToast(res.reason ?? '電池が足りません', 3000);
-          return;
-        }
-        rem = this.inventory.getPlushChargeSeconds('crocodile_plush');
-        this.hud.showToast('🐊 電池4個でワニ起動（15分使用可能）！');
+        const needed = this.inventory.getPlushRemainingBatteriesNeeded('crocodile_plush');
+        this.hud.showToast(
+          `🐊 ワニのぬいぐるみは電池があと ${needed}個 必要です！電池の「ぬいぐるみに使う」から入れてください。`,
+          3400,
+        );
+        return;
       }
       if (this.mode === 'playing') {
         const eaten = this.enemies.devourNearestEnemy(this.player.position, 9);
@@ -1063,16 +1158,14 @@ export class GameApp {
       if (this.inventory.mainHand?.instanceId !== item.instanceId) {
         this.inventory.equipToMainHand(item.instanceId);
       }
-      let rem = this.inventory.getPlushChargeSeconds('bird_plush');
+      const rem = this.inventory.getPlushChargeSeconds('bird_plush');
       if (rem <= 0) {
-        const res = this.inventory.chargePlushWithBatteries('bird_plush');
-        if (!res.ok) {
-          this.hud.showToast(res.reason ?? '電池が6個必要です', 3200);
-          return;
-        }
-        rem = this.inventory.getPlushChargeSeconds('bird_plush');
-        this.audio.playLevelClear();
-        this.hud.showToast('🐦 電池6個で鳥のぬいぐるみを起動（30分使用可能）！');
+        const needed = this.inventory.getPlushRemainingBatteriesNeeded('bird_plush');
+        this.hud.showToast(
+          `🐦 鳥のぬいぐるみは電池があと ${needed}個 必要です！電池の「ぬいぐるみに使う」から入れてください。`,
+          3400,
+        );
+        return;
       }
 
       const letters = this.inventory.getItemsOfType('letter');

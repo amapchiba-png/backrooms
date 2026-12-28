@@ -12,6 +12,7 @@ export interface MainMenuCallbacks {
   onOpenCrane: () => void;
   onOpenShop: () => void;
   onOpenMaps: () => void;
+  onOpenAdminWarp: () => void;
   onOpenSettings: () => void;
   onProfileChange: (playerName: string, roomId: string, serverUrl: string) => void;
 }
@@ -74,6 +75,7 @@ export class MainMenu {
           <button class="btn btn-secondary btn-lg" data-action="maps">🗺️ 地図を見る</button>
           <button class="btn btn-secondary btn-lg" data-action="crane">🕹️ クレーンゲーム</button>
           <button class="btn btn-secondary btn-lg" data-action="settings">⚙️ 設定・音楽</button>
+          <button class="btn btn-secondary btn-lg" data-action="admin-warp">🔐 管理者ワープ</button>
           <button class="btn btn-secondary btn-lg" data-action="check-update">🔄 更新確認</button>
         </div>
 
@@ -144,6 +146,9 @@ export class MainMenu {
     });
     this.root.querySelector('[data-action="settings"]')?.addEventListener('click', () => {
       this.callbacks.onOpenSettings();
+    });
+    this.root.querySelector('[data-action="admin-warp"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenAdminWarp();
     });
 
     this.inventory.onChange(() => this.renderSummary());

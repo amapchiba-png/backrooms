@@ -7,6 +7,7 @@ const SHOP_ITEM_IDS: ItemTypeId[] = [
   'juice',
   'energy_bar',
   'battery',
+  'battery_case',
   'axolotl_plush',
   'dog_plush',
   'cat_plush',
