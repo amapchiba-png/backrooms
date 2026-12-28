@@ -247,11 +247,17 @@ export class BagModal {
     const mins = Math.floor(secs / 60);
     const rem = secs % 60;
     const pct = Math.round((this.inventory.flashlightSeconds / FLASHLIGHT_MAX_SECONDS) * 100);
-    const handEmpty = this.inventory.mainHand === null;
+    const canUseFl = this.inventory.canUseFlashlight();
+    const flNote =
+      this.inventory.mainHand === null
+        ? '✅ メインハンドが空のため使用可能'
+        : this.inventory.mainHand.hasLightAttached
+          ? '✅ ライト装着済みぬいぐるみのため使用可能！'
+          : '⚠ メインハンドに所持品があるため使用不可（ぬいぐるみにライト装着で使用可）';
     this.flashlightStatusEl.innerHTML = `
       <div class="fl-time">${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')} / 60:00 (${pct}%)</div>
       <div class="fl-bar"><div class="fl-bar-fill" style="width:${pct}%"></div></div>
-      <div class="fl-note">${handEmpty ? '✅ メインハンドが空のため使用可能' : '⚠ メインハンドに所持品があるため使用不可'}</div>
+      <div class="fl-note">${canUseFl ? flNote : flNote}</div>
     `;
 
     // Main Hand
@@ -263,10 +269,12 @@ export class BagModal {
       chip.className = `hand-item-chip ${this.selectedId === mh.instanceId ? 'selected' : ''}`;
       chip.style.borderColor = def.accentColor;
       chip.style.background = def.bgColor;
+      chip.dataset.typeId = mh.typeId;
+      chip.dataset.instanceId = mh.instanceId;
       chip.innerHTML = `
         <img src="${getItemIconDataUrl(mh.typeId)}" alt="${def.name}" draggable="false" />
         <div>
-          <div class="chip-name">${def.name}</div>
+          <div class="chip-name">${def.name}${mh.hasLightAttached ? ' 🔦' : ''}</div>
           <div class="chip-size">${def.width}×${def.height}（長押しで移動）</div>
         </div>
       `;
@@ -528,7 +536,9 @@ export class BagModal {
       const labelText =
         item.typeId === 'battery_case'
           ? `${def.shortName} (${this.inventory.batteryCaseCount}/20)`
-          : def.shortName;
+          : item.hasLightAttached
+            ? `${def.shortName} 🔦`
+            : def.shortName;
 
       el.innerHTML = `
         <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" />
@@ -614,7 +624,7 @@ export class BagModal {
       <div class="info-header">
         <img class="info-icon" src="${getItemIconDataUrl(selected.typeId)}" alt="${def.name}" />
         <div>
-          <h3>${def.name}</h3>
+          <h3>${def.name}${selected.hasLightAttached ? ' 🔦ライト装着済' : ''}</h3>
           <div class="info-meta">サイズ: ${w}×${h} ${def.twoHanded ? '（両手持ち）' : ''} ｜ ${locLabel} ｜ 所持: ${maxQty}個</div>
         </div>
       </div>
@@ -859,6 +869,23 @@ export class BagModal {
     return null;
   }
 
+  private findPlushTargetElementAt(clientX: number, clientY: number): HTMLElement | null {
+    const candidates = this.root.querySelectorAll<HTMLElement>('[data-instance-id][data-type-id]');
+    for (const el of candidates) {
+      const typeId = el.dataset.typeId as keyof typeof ITEM_DEFINITIONS | undefined;
+      const instId = el.dataset.instanceId;
+      if (!typeId || !instId) continue;
+      if (ITEM_DEFINITIONS[typeId]?.category !== 'plush') continue;
+      const item = this.inventory.getItemById(instId);
+      if (!item || item.hasLightAttached) continue;
+      const r = el.getBoundingClientRect();
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return el;
+      }
+    }
+    return null;
+  }
+
   private clearBatteryCaseHighlight(): void {
     this.root
       .querySelectorAll('.battery-case-drop-target')
@@ -877,6 +904,13 @@ export class BagModal {
       const targetCase = this.findBatteryCaseElementAt(clientX, clientY);
       if (targetCase) {
         targetCase.classList.add('battery-case-drop-target');
+        return;
+      }
+    }
+    if (item.typeId === 'plush_light') {
+      const targetPlush = this.findPlushTargetElementAt(clientX, clientY);
+      if (targetPlush) {
+        targetPlush.classList.add('battery-case-drop-target');
         return;
       }
     }
@@ -954,6 +988,8 @@ export class BagModal {
     const rotated = this.dragRotated;
     const droppedCase =
       item.typeId === 'battery' ? this.findBatteryCaseElementAt(e.clientX, e.clientY) : null;
+    const droppedPlush =
+      item.typeId === 'plush_light' ? this.findPlushTargetElementAt(e.clientX, e.clientY) : null;
     this.cancelDrag();
 
     // 電池を電池ケースへドラッグ＆ドロップするとそのまま収納！
@@ -962,6 +998,16 @@ export class BagModal {
         alert('🔋 電池ケースがいっぱいです（最大20個まで）！');
       } else if (this.selectedId === item.instanceId) {
         this.selectedId = null;
+      }
+      this.render();
+      return;
+    }
+
+    // ライトをぬいぐるみへドラッグ＆ドロップすると装着！持ったまま懐中電灯が使えるようになる！
+    if (droppedPlush && droppedPlush.dataset.instanceId) {
+      if (this.inventory.attachLightToPlush(item.instanceId, droppedPlush.dataset.instanceId)) {
+        if (this.selectedId === item.instanceId) this.selectedId = null;
+        alert('🔦 ぬいぐるみにライトを装着しました！このぬいぐるみを持ったまま懐中電灯が使えます！');
       }
       this.render();
       return;

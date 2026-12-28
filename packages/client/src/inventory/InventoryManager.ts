@@ -31,6 +31,8 @@ export interface InventoryItem {
   y: number;
   rotated: boolean;
   letterMeta?: LetterMetadata;
+  /** ぬいぐるみにライトを装着済み（持ったまま懐中電灯が使える！） */
+  hasLightAttached?: boolean;
 }
 
 export interface DiscoveredLevelMap {
@@ -871,6 +873,30 @@ export class InventoryManager {
     this.plushInsertedBatteries[plushTypeId] = nextInserted;
     this.emit();
     return { ok: true, activated: false, remaining: req - nextInserted };
+  }
+
+  /**
+   * 懐中電灯が使える状態か（メインハンドが空、またはライト装着済みのぬいぐるみを持っている時）
+   */
+  canUseFlashlight(): boolean {
+    return this.mainHand === null || Boolean(this.mainHand.hasLightAttached);
+  }
+
+  /**
+   * 「ライト」をぬいぐるみにドラッグ＆ドロップで装着する
+   */
+  attachLightToPlush(lightInstanceId: string, plushInstanceId: string): boolean {
+    const lightItem = this.getItemById(lightInstanceId);
+    const plushItem = this.getItemById(plushInstanceId);
+    if (!lightItem || !plushItem) return false;
+    if (lightItem.typeId !== 'plush_light') return false;
+    if (ITEM_DEFINITIONS[plushItem.typeId].category !== 'plush') return false;
+    if (plushItem.hasLightAttached) return false;
+
+    plushItem.hasLightAttached = true;
+    this.removeItem(lightInstanceId);
+    this.emit();
+    return true;
   }
 
   /**

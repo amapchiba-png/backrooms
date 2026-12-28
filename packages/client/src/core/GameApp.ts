@@ -1355,7 +1355,7 @@ export class GameApp {
       const equipped = hand === 'main' ? this.inventory.mainHand : this.inventory.subHand;
       if (equipped) {
         const def = ITEM_DEFINITIONS[equipped.typeId];
-        if (hand === 'main') this.player.flashlightOn = false;
+        if (hand === 'main' && !equipped.hasLightAttached) this.player.flashlightOn = false;
         this.hud.showToast(
           `「${def.name}」を${hand === 'main' ? 'メインハンド' : 'サブハンド'}に持ちました`,
           1800,
@@ -1484,6 +1484,14 @@ export class GameApp {
     if (eff.isBatteryCase) {
       if (this.mode === 'playing') this.player.setActive(false);
       this.batteryCaseModal.open();
+      return;
+    }
+
+    if (eff.isPlushLight) {
+      this.hud.showToast(
+        '🔦 カバン整理で「ライト」をぬいぐるみにドラッグ＆ドロップすると装着でき、持ったまま懐中電灯が使えます！',
+        3600,
+      );
       return;
     }
 

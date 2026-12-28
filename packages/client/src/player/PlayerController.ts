@@ -113,11 +113,11 @@ export class PlayerController {
   }
 
   toggleFlashlight(inventory: InventoryManager): { ok: boolean; reason?: string } {
-    if (inventory.mainHand !== null) {
+    if (!inventory.canUseFlashlight()) {
       this.flashlightOn = false;
       return {
         ok: false,
-        reason: 'メインハンドにアイテムを持っているため懐中電灯は使えません（手を空にしてください）',
+        reason: 'メインハンドにアイテムを持っているため懐中電灯は使えません（手を空にするか、ぬいぐるみにライトを装着してください）',
       };
     }
     if (inventory.flashlightSeconds <= 0) {
@@ -191,7 +191,7 @@ export class PlayerController {
       inventory.consumePlushCharge('bird_plush', dt);
     }
 
-    if (inventory.mainHand !== null || inventory.flashlightSeconds <= 0) {
+    if (!inventory.canUseFlashlight() || inventory.flashlightSeconds <= 0) {
       this.flashlightOn = false;
     }
 

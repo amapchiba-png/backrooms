@@ -490,7 +490,7 @@ export class GameHud {
     const pct = Math.round((this.inventory.flashlightSeconds / FLASHLIGHT_MAX_SECONDS) * 100);
     this.flashlightBadgeEl.textContent = `🔦 ${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')} (${pct}%)`;
     this.flashlightBtn.classList.toggle('active', params.flashlightOn);
-    this.flashlightBtn.disabled = this.inventory.mainHand !== null;
+    this.flashlightBtn.disabled = !this.inventory.canUseFlashlight();
 
     const dangerAlpha =
       params.nearestEnemyDist < 10 ? Math.max(0, (10 - params.nearestEnemyDist) / 10) * 0.65 : 0;
@@ -543,7 +543,9 @@ export class GameHud {
     this.paperOverlayEl.classList.toggle('hidden', !isPaperPen);
 
     // 1. Hand Summary Preview
-    const mhText = mh ? ITEM_DEFINITIONS[mh.typeId].shortName : '空(ライト)';
+    const mhText = mh
+      ? `${ITEM_DEFINITIONS[mh.typeId].shortName}${mh.hasLightAttached ? ' 🔦' : ''}`
+      : '空(ライト)';
     const shText = isTwoHanded ? '両手持ち' : sh ? ITEM_DEFINITIONS[sh.typeId].shortName : '空';
     this.handPreviewEl.innerHTML = `
       <div class="hp-dual">

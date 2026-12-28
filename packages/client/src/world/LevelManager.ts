@@ -261,6 +261,7 @@ export class LevelManager {
       'juice_small',
       'juice_small',
       'juice',
+      'plush_light',
       'eraser',
       'cloth',
       'needle',

@@ -217,6 +217,54 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       break;
     }
 
+    case 'plush_light': {
+      // Realistic compact clip-on LED light for plushies
+      ctx.save();
+      // Glowing light beam cone
+      const beamGrad = ctx.createRadialGradient(48 * s, 24 * s, 2 * s, 50 * s, 24 * s, 18 * s);
+      beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.9)');
+      beamGrad.addColorStop(0.5, 'rgba(250, 204, 21, 0.35)');
+      beamGrad.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.beginPath();
+      ctx.arc(48 * s, 24 * s, 18 * s, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Metallic flashlight barrel
+      ctx.translate(28 * s, 36 * s);
+      ctx.rotate(-0.55);
+      const metalGrad = ctx.createLinearGradient(0, -8 * s, 0, 8 * s);
+      metalGrad.addColorStop(0, '#94a3b8');
+      metalGrad.addColorStop(0.4, '#e2e8f0');
+      metalGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = metalGrad;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1.8 * s;
+      ctx.beginPath();
+      ctx.roundRect(-18 * s, -6.5 * s, 28 * s, 13 * s, 3 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      // Flared LED lens head
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.roundRect(9 * s, -9.5 * s, 10 * s, 19 * s, 2.5 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      // Bright yellow LED lens
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.ellipse(18.5 * s, 0, 2.5 * s, 7.5 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Red power switch
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-4 * s, -8.2 * s, 6 * s, 2.5 * s);
+      ctx.restore();
+      break;
+    }
+
     case 'battery_case': {
       // Rugged hard-shell yellow & charcoal battery case with shaded cells inside
       ctx.save();

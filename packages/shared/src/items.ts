@@ -2,6 +2,7 @@ export type ItemTypeId =
   | 'almond_water'
   | 'battery'
   | 'battery_case'
+  | 'plush_light'
   | 'juice'
   | 'juice_small'
   | 'energy_bar'
@@ -51,6 +52,7 @@ export interface ItemDefinition {
     isJuice?: boolean;
     rechargeFlashlight?: boolean;
     isBatteryCase?: boolean;
+    isPlushLight?: boolean;
     unlockSmallBag?: boolean;
     preventDeathInMainHand?: boolean;
     turtleSaveChance?: number;
@@ -119,6 +121,23 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     shopPrice: 4,
     effects: {
       isBatteryCase: true,
+    },
+  },
+  plush_light: {
+    id: 'plush_light',
+    name: 'ライト',
+    shortName: 'ライト',
+    width: 1,
+    height: 2,
+    category: 'helper',
+    description: 'カバン整理でぬいぐるみにドラッグ＆ドロップすると装着！ぬいぐるみを持ったまま懐中電灯が使えるようになる（サイズ 1×2）。',
+    cranePrize: true,
+    craneWeight: 12,
+    accentColor: '#fde047',
+    bgColor: '#423811',
+    shopPrice: 2,
+    effects: {
+      isPlushLight: true,
     },
   },
   juice: {
