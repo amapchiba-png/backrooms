@@ -14,6 +14,7 @@ export interface GameHudCallbacks {
   onOpenShop: () => void;
   onOpenCrane: () => void;
   onOpenMaps: () => void;
+  onOpenEncyclopedia: () => void;
   onCheckUpdate: () => void;
   onOpenSettings: () => void;
   onExitToMenu: () => void;
@@ -176,6 +177,7 @@ export class GameHud {
         <button class="btn btn-secondary hud-btn" data-action="shop">🏪 売店</button>
         <button class="btn btn-secondary hud-btn" data-action="crane">🕹️ クレーン</button>
         <button class="btn btn-secondary hud-btn" data-action="maps">🗺️ 地図</button>
+        <button class="btn btn-secondary hud-btn" data-action="encyclopedia">📖 図鑑</button>
         <button class="btn btn-secondary hud-btn" data-action="update">🔄 更新</button>
         <button class="btn btn-secondary hud-btn" data-action="settings">⚙️</button>
         <button class="btn btn-secondary hud-btn" data-action="exit">🚪 退出</button>
@@ -311,6 +313,9 @@ export class GameHud {
     });
     this.root.querySelector('[data-action="maps"]')?.addEventListener('click', () => {
       this.callbacks.onOpenMaps();
+    });
+    this.root.querySelector('[data-action="encyclopedia"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenEncyclopedia();
     });
     this.root.querySelector('[data-action="update"]')?.addEventListener('click', () => {
       this.callbacks.onCheckUpdate();

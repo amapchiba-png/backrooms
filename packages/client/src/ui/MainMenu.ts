@@ -13,6 +13,7 @@ export interface MainMenuCallbacks {
   onOpenCrane: () => void;
   onOpenShop: () => void;
   onOpenMaps: () => void;
+  onOpenEncyclopedia: () => void;
   onOpenAdminWarp: () => void;
   onOpenSettings: () => void;
   onShowUpdateModal: (hasUpdate: boolean, changelog: UpdateChangelog | null) => void;
@@ -80,6 +81,7 @@ export class MainMenu {
           <button class="btn btn-accent btn-lg" data-action="bag">🎒 カバン＆かご整理</button>
           <button class="btn btn-secondary btn-lg" data-action="shop">🏪 売店</button>
           <button class="btn btn-secondary btn-lg" data-action="maps">🗺️ 地図を見る</button>
+          <button class="btn btn-secondary btn-lg" data-action="encyclopedia">📖 図鑑（敵・アイテム）</button>
           <button class="btn btn-secondary btn-lg" data-action="crane">🕹️ クレーンゲーム</button>
           <button class="btn btn-secondary btn-lg" data-action="settings">⚙️ 設定・音楽</button>
           <button class="btn btn-secondary btn-lg" data-action="admin-warp">🔐 管理者ワープ</button>
@@ -151,6 +153,9 @@ export class MainMenu {
     });
     this.root.querySelector('[data-action="maps"]')?.addEventListener('click', () => {
       this.callbacks.onOpenMaps();
+    });
+    this.root.querySelector('[data-action="encyclopedia"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenEncyclopedia();
     });
     this.root.querySelector('[data-action="crane"]')?.addEventListener('click', () => {
       this.callbacks.onOpenCrane();

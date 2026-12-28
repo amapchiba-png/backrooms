@@ -27,6 +27,7 @@ import {
   PencilCaseModal,
 } from '../ui/BatteryAndAdminModals';
 import { CraneGameModal } from '../ui/CraneGameModal';
+import { EncyclopediaModal } from '../ui/EncyclopediaModal';
 import { GameHud } from '../ui/GameHud';
 import {
   BirdMessageModal,
@@ -135,6 +136,7 @@ export class GameApp {
   private readonly craneModal: CraneGameModal;
   private readonly shopModal: ShopModal;
   private readonly mapViewerModal: MapViewerModal;
+  private readonly encyclopediaModal: EncyclopediaModal;
   private readonly batteryUseModal: BatteryUseModal;
   private readonly batteryCaseModal: BatteryCaseModal;
   private readonly lightCaseModal: LightCaseModal;
@@ -189,6 +191,7 @@ export class GameApp {
       onOpenCrane: () => this.openCrane(),
       onOpenShop: () => this.openShop(),
       onOpenMaps: () => this.openMaps(),
+      onOpenEncyclopedia: () => this.openEncyclopedia(),
       onOpenAdminWarp: () => this.adminWarpModal.open(),
       onOpenSettings: () => this.openSettings(),
       onShowUpdateModal: (hasUpdate, changelog) => {
@@ -225,6 +228,7 @@ export class GameApp {
       onOpenShop: () => this.openShop(),
       onOpenCrane: () => this.openCrane(),
       onOpenMaps: () => this.openMaps(),
+      onOpenEncyclopedia: () => this.openEncyclopedia(),
       onCheckUpdate: () => void this.handleInGameUpdateCheck(),
       onOpenSettings: () => this.openSettings(),
       onExitToMenu: () => this.exitToMenuMidRun(),
@@ -301,6 +305,12 @@ export class GameApp {
     });
 
     this.mapViewerModal = new MapViewerModal(this.inventory, () => {
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
+    });
+
+    this.encyclopediaModal = new EncyclopediaModal(() => {
       if (this.mode === 'playing') {
         this.player.setActive(true);
       }
@@ -511,6 +521,7 @@ export class GameApp {
     this.container.appendChild(this.craneModal.root);
     this.container.appendChild(this.shopModal.root);
     this.container.appendChild(this.mapViewerModal.root);
+    this.container.appendChild(this.encyclopediaModal.root);
     this.container.appendChild(this.batteryUseModal.root);
     this.container.appendChild(this.batteryCaseModal.root);
     this.container.appendChild(this.lightCaseModal.root);
@@ -1189,6 +1200,13 @@ export class GameApp {
     } catch {
       // Fallback to menu
     }
+  }
+
+  private openEncyclopedia(): void {
+    if (this.mode === 'playing') {
+      this.player.setActive(false);
+    }
+    this.encyclopediaModal.open();
   }
 
   private openSettings(): void {
