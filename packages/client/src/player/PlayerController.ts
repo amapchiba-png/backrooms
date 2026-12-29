@@ -282,11 +282,11 @@ export class PlayerController {
       this.stamina = Math.min(100, this.stamina + staminaRegenRate * dt);
     }
 
-    // Sanity drain or recovery
+    // Sanity drain or recovery (正気度の減りを約1/3に緩和し、ライト点灯中はさらに抑える)
     if (sanityDrainPerSec < 0) {
       this.sanity = Math.min(100, this.sanity - sanityDrainPerSec * dt);
     } else {
-      const sanityFactor = this.flashlightOn ? 0.55 : 1.0;
+      const sanityFactor = this.flashlightOn ? 0.2 : 0.35;
       this.sanity = Math.max(0, this.sanity - sanityDrainPerSec * sanityFactor * dt);
     }
 
