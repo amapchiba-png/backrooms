@@ -803,30 +803,71 @@ export class GameHud {
     const cellW = W / cols;
     const cellH = H / rows;
 
-    // 静的な迷路地形（最大900マス）はオフスクリーンCanvasに1回だけキャッシュ描画し、毎回1回のdrawImageで済ませる！
-    const cacheKey = `${map.levelId}:${flIdx}:${rows}x${cols}:${W}x${H}`;
+    // 静的な迷路地形（最大900マス）は手書きメモ紙風でオフスクリーンCanvasに1回だけキャッシュ描画！
+    const cacheKey = `hand:${map.levelId}:${flIdx}:${rows}x${cols}:${W}x${H}`;
     if (!this.miniMapCacheCanvas || this.miniMapCacheKey !== cacheKey) {
       const c = this.miniMapCacheCanvas ?? document.createElement('canvas');
       c.width = W;
       c.height = H;
       const cctx = c.getContext('2d');
       if (cctx) {
-        cctx.fillStyle = '#090f1d';
+        cctx.fillStyle = '#f3e7c9';
         cctx.fillRect(0, 0, W, H);
+        // 薄い紙の方眼
+        cctx.strokeStyle = 'rgba(110, 92, 64, 0.14)';
+        cctx.lineWidth = 0.8;
+        for (let i = 16; i < W; i += 16) {
+          cctx.beginPath();
+          cctx.moveTo(i, 0);
+          cctx.lineTo(i, H);
+          cctx.moveTo(0, i);
+          cctx.lineTo(W, i);
+          cctx.stroke();
+        }
         for (let z = 0; z < rows; z++) {
           for (let x = 0; x < cols; x++) {
             const cell = activeGrid[z][x];
-            cctx.fillStyle =
-              cell === 1
-                ? '#334155'
-                : cell === 2
-                  ? '#38bdf8'
-                  : cell === 3
-                    ? '#f59e0b'
-                    : cell === 4
-                      ? '#991b1b'
-                      : '#cbd5e1';
-            cctx.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+            if (cell === 1) {
+              cctx.fillStyle = 'rgba(56, 46, 36, 0.34)';
+              cctx.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+            } else if (cell === 2) {
+              cctx.fillStyle = 'rgba(56, 189, 248, 0.4)';
+              cctx.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+            } else if (cell === 3) {
+              cctx.fillStyle = 'rgba(245, 158, 11, 0.38)';
+              cctx.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+            } else if (cell === 4) {
+              cctx.fillStyle = 'rgba(185, 28, 28, 0.38)';
+              cctx.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+            }
+          }
+        }
+        // 手書きインクの壁境界線
+        cctx.strokeStyle = '#2c2219';
+        cctx.lineWidth = 1.1;
+        for (let z = 0; z < rows; z++) {
+          for (let x = 0; x < cols; x++) {
+            if (activeGrid[z][x] !== 1) continue;
+            const px = x * cellW;
+            const py = z * cellH;
+            cctx.beginPath();
+            if (z > 0 && activeGrid[z - 1][x] !== 1) {
+              cctx.moveTo(px, py);
+              cctx.lineTo(px + cellW, py);
+            }
+            if (z < rows - 1 && activeGrid[z + 1][x] !== 1) {
+              cctx.moveTo(px, py + cellH);
+              cctx.lineTo(px + cellW, py + cellH);
+            }
+            if (x > 0 && activeGrid[z][x - 1] !== 1) {
+              cctx.moveTo(px, py);
+              cctx.lineTo(px, py + cellH);
+            }
+            if (x < cols - 1 && activeGrid[z][x + 1] !== 1) {
+              cctx.moveTo(px + cellW, py);
+              cctx.lineTo(px + cellW, py + cellH);
+            }
+            cctx.stroke();
           }
         }
       }

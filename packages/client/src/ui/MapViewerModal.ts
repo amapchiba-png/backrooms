@@ -149,8 +149,36 @@ export class MapViewerModal {
     const W = this.canvas.width;
     const H = this.canvas.height;
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#090f1d';
+
+    // 手書きメモ風：少し古びたクリーム色のノート用紙＋薄い方眼線＋折り目
+    const paperGrad = ctx.createRadialGradient(W * 0.5, H * 0.48, W * 0.08, W * 0.5, H * 0.5, W * 0.72);
+    paperGrad.addColorStop(0, '#faf3e0');
+    paperGrad.addColorStop(0.75, '#efe2c2');
+    paperGrad.addColorStop(1, '#dcc89c');
+    ctx.fillStyle = paperGrad;
     ctx.fillRect(0, 0, W, H);
+
+    // 薄い鉛筆方眼グリッド
+    ctx.strokeStyle = 'rgba(120, 102, 74, 0.14)';
+    ctx.lineWidth = 1;
+    for (let i = 18; i < W; i += 18) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, H);
+      ctx.moveTo(0, i);
+      ctx.lineTo(W, i);
+      ctx.stroke();
+    }
+
+    // 紙の折り目（十字）
+    ctx.strokeStyle = 'rgba(92, 70, 42, 0.18)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(W / 2, 0);
+    ctx.lineTo(W / 2, H);
+    ctx.moveTo(0, H / 2);
+    ctx.lineTo(W, H / 2);
+    ctx.stroke();
 
     const floorLayer =
       map.floors && map.floors.length > 0
@@ -158,65 +186,143 @@ export class MapViewerModal {
         : null;
     const grid = floorLayer ? floorLayer.grid : map.grid;
     if (!grid || grid.length === 0) {
-      ctx.fillStyle = '#7dd3fc';
-      ctx.font = 'bold 16px sans-serif';
+      ctx.fillStyle = '#3b2f21';
+      ctx.font = 'bold 16px "Comic Sans MS", "Yu Gothic", cursive, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('外洋 / 特殊マップエリア', W / 2, H / 2);
+      ctx.fillText('〜 外洋 / 特殊エリア 〜', W / 2, H / 2);
       return;
     }
 
+    const pad = 12;
+    const drawW = W - pad * 2;
+    const drawH = H - pad * 2;
     const rows = grid.length;
     const cols = grid[0].length;
-    const cellW = W / cols;
-    const cellH = H / rows;
+    const cellW = drawW / cols;
+    const cellH = drawH / rows;
 
+    // 決定論的ジッター（手書きの線のゆらぎ）
+    const jitter = (a: number, b: number, amp = 0.85) => {
+      const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+      return ((s - Math.floor(s)) - 0.5) * 2 * amp;
+    };
+
+    const sketchLine = (x1: number, y1: number, x2: number, y2: number, seed: number) => {
+      const mx = (x1 + x2) * 0.5 + jitter(seed, x1, 0.9);
+      const my = (y1 + y2) * 0.5 + jitter(y2, seed, 0.9);
+      ctx.beginPath();
+      ctx.moveTo(x1 + jitter(x1, y1, 0.5), y1 + jitter(y1, x1, 0.5));
+      ctx.quadraticCurveTo(mx, my, x2 + jitter(x2, y2, 0.5), y2 + jitter(y2, x2, 0.5));
+      ctx.stroke();
+    };
+
+    // 1. セルの色鉛筆・水彩風塗り（壁は鉛筆ハッチング、特殊エリアは淡い色ペン）
     for (let z = 0; z < rows; z++) {
       for (let x = 0; x < cols; x++) {
         const cell = grid[z][x];
-        ctx.fillStyle =
-          cell === 1
-            ? '#334155'
-            : cell === 2
-              ? '#38bdf8'
-              : cell === 3
-                ? '#f59e0b'
-                : cell === 4
-                  ? '#991b1b'
-                  : '#cbd5e1';
-        ctx.fillRect(x * cellW, z * cellH, cellW - 0.5, cellH - 0.5);
+        const px = pad + x * cellW;
+        const py = pad + z * cellH;
+        if (cell === 1) {
+          // 鉛筆でざっくり塗りつぶした壁＋斜線ハッチング
+          ctx.fillStyle = 'rgba(58, 49, 39, 0.28)';
+          ctx.fillRect(px, py, cellW + 0.4, cellH + 0.4);
+          ctx.strokeStyle = 'rgba(46, 38, 30, 0.52)';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(px + 1, py + cellH - 1);
+          ctx.lineTo(px + cellW - 1, py + 1);
+          ctx.stroke();
+        } else if (cell === 2) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.36)';
+          ctx.fillRect(px, py, cellW, cellH);
+        } else if (cell === 3) {
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.34)';
+          ctx.fillRect(px, py, cellW, cellH);
+        } else if (cell === 4) {
+          ctx.fillStyle = 'rgba(185, 28, 28, 0.35)';
+          ctx.fillRect(px, py, cellW, cellH);
+        }
       }
     }
 
-    // Spawn marker (blue with white ring)
+    // 2. 通路と壁の境界を手書きの黒インクペン線で輪郭描き！
+    ctx.strokeStyle = '#292018';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    for (let z = 0; z < rows; z++) {
+      for (let x = 0; x < cols; x++) {
+        if (grid[z][x] !== 1) continue;
+        const px = pad + x * cellW;
+        const py = pad + z * cellH;
+        if (z > 0 && grid[z - 1][x] !== 1) sketchLine(px, py, px + cellW, py, x * 31 + z);
+        if (z < rows - 1 && grid[z + 1][x] !== 1) sketchLine(px, py + cellH, px + cellW, py + cellH, x * 17 + z);
+        if (x > 0 && grid[z][x - 1] !== 1) sketchLine(px, py, px, py + cellH, x + z * 23);
+        if (x < cols - 1 && grid[z][x + 1] !== 1) sketchLine(px + cellW, py, px + cellW, py + cellH, x + z * 41);
+      }
+    }
+
+    // 外枠の手書き囲い線
+    ctx.strokeStyle = 'rgba(41, 32, 24, 0.72)';
+    ctx.lineWidth = 2;
+    sketchLine(pad, pad, W - pad, pad, 1);
+    sketchLine(W - pad, pad, W - pad, H - pad, 2);
+    sketchLine(W - pad, H - pad, pad, H - pad, 3);
+    sketchLine(pad, H - pad, pad, pad, 4);
+
+    // 手書き風の方位記号（N）
+    ctx.save();
+    ctx.translate(W - 26, 26);
+    ctx.strokeStyle = '#3b2f21';
+    ctx.fillStyle = '#3b2f21';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 10);
+    ctx.lineTo(0, -10);
+    ctx.moveTo(-4, -5);
+    ctx.lineTo(0, -10);
+    ctx.lineTo(4, -5);
+    ctx.stroke();
+    ctx.font = 'bold 10px serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', 0, -12);
+    ctx.restore();
+
+    const cxOf = (gx: number) => pad + (gx + 0.5) * cellW;
+    const cyOf = (gz: number) => pad + (gz + 0.5) * cellH;
+
+    // スタート地点（青ペン丸印＋S）
     const sGx = floorLayer ? floorLayer.spawnGx : map.spawnGx;
     const sGz = floorLayer ? floorLayer.spawnGz : map.spawnGz;
     if (sGx !== undefined && sGz !== undefined) {
-      ctx.fillStyle = '#2563eb';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.8;
+      const cx = cxOf(sGx);
+      const cy = cyOf(sGz);
+      ctx.strokeStyle = '#1d4ed8';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc((sGx + 0.5) * cellW, (sGz + 0.5) * cellH, Math.max(4, cellW * 0.36), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(cx, cy, Math.max(5.5, cellW * 0.45), 0.1, Math.PI * 2.15);
       ctx.stroke();
+      ctx.fillStyle = '#1d4ed8';
+      ctx.font = 'bold 10px serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('S', cx, cy + 0.5);
     }
 
-    // Primary & extra exit markers (glowing emerald green with white ring + G badge!)
+    // 出口（緑ペンの二重手書き丸＋G）
     const drawGoalPin = (gx: number, gz: number) => {
-      const cx = (gx + 0.5) * cellW;
-      const cy = (gz + 0.5) * cellH;
-      ctx.fillStyle = 'rgba(34, 197, 94, 0.35)';
+      const cx = cxOf(gx);
+      const cy = cyOf(gz);
+      ctx.fillStyle = 'rgba(22, 163, 74, 0.22)';
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(7.5, cellW * 0.65), 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(7.5, cellW * 0.62), 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#22c55e';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#15803d';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(4.8, cellW * 0.42), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(cx, cy, Math.max(6, cellW * 0.5), 0.2, Math.PI * 2.25);
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 9px sans-serif';
+      ctx.fillStyle = '#14532d';
+      ctx.font = 'bold 11px serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('G', cx, cy + 0.5);
@@ -233,48 +339,44 @@ export class MapViewerModal {
       }
     }
 
-    // Level 3 breakers (yellow = broken, lime = fixed)
+    // Level 3 配電盤（手書き印）
     if (map.breakers) {
       for (const b of map.breakers) {
-        ctx.fillStyle = b.fixed ? '#4ade80' : '#facc15';
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.5;
+        const cx = cxOf(b.gx);
+        const cy = cyOf(b.gz);
+        ctx.fillStyle = b.fixed ? '#16a34a' : '#d97706';
+        ctx.strokeStyle = '#292018';
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.arc((b.gx + 0.5) * cellW, (b.gz + 0.5) * cellH, Math.max(3.2, cellW * 0.3), 0, Math.PI * 2);
+        ctx.arc(cx, cy, Math.max(3.5, cellW * 0.32), 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
     }
 
-    // Teammate / ally markers (bright cyan dot + white ring + name label)
+    // 味方マーカー（青緑ペン丸＋手書き風名前）
     for (const ally of this.allyMarkers) {
       if (ally.levelKey !== map.levelId) continue;
       if (floorLayer && (ally.floorIndex ?? 0) !== this.selectedFloorIndex) continue;
       const ax = Math.max(0, Math.min(cols - 1, ally.gx));
       const az = Math.max(0, Math.min(rows - 1, ally.gz));
-      const cx = (ax + 0.5) * cellW;
-      const cy = (az + 0.5) * cellH;
-      ctx.fillStyle = 'rgba(6, 182, 212, 0.35)';
+      const cx = cxOf(ax);
+      const cy = cyOf(az);
+      ctx.fillStyle = '#0284c7';
+      ctx.strokeStyle = '#faf3e0';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(7, cellW * 0.62), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#06b6d4';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(4.2, cellW * 0.38), 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(4.5, cellW * 0.38), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
       ctx.font = 'bold 10px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#0f172a';
-      ctx.fillText(ally.name.slice(0, 10), cx + 1, cy - 8);
-      ctx.fillStyle = '#e0f2fe';
+      ctx.fillStyle = '#0c4a6e';
       ctx.fillText(ally.name.slice(0, 10), cx, cy - 9);
     }
 
-    // Current player position marker (pulsing red dot with crisp white ring)
+    // 自分の現在地（赤ペンの手書き二重丸＋✕）
     if (
       this.currentPlayerPos &&
       this.currentPlayerPos.levelKey === map.levelId &&
@@ -282,19 +384,17 @@ export class MapViewerModal {
     ) {
       const px = Math.max(0, Math.min(cols - 1, this.currentPlayerPos.gx));
       const pz = Math.max(0, Math.min(rows - 1, this.currentPlayerPos.gz));
-      const cx = (px + 0.5) * cellW;
-      const cy = (pz + 0.5) * cellH;
-      ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(8, cellW * 0.7), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ef4444';
-      ctx.strokeStyle = '#ffffff';
+      const cx = cxOf(px);
+      const cy = cyOf(pz);
+      ctx.strokeStyle = '#dc2626';
       ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(4.5, cellW * 0.42), 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(cx, cy, Math.max(6.5, cellW * 0.56), 0.1, Math.PI * 2.18);
       ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(3.6, cellW * 0.3), 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 }

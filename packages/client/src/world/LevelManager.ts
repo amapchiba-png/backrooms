@@ -1095,6 +1095,21 @@ export class LevelManager {
   }
 
   /**
+   * 固定ワープ用のノークリップ壁（北・西のバグ壁）の中に入ったか判定する
+   */
+  isInsideWarpNoclipPocket(pos: THREE.Vector3): boolean {
+    const half = CELL_SIZE / 2;
+    for (const ww of this.noclipWarpWalls) {
+      const cx = ww.gx * CELL_SIZE;
+      const cz = ww.gz * CELL_SIZE;
+      if (Math.abs(pos.x - cx) < half - 0.15 && Math.abs(pos.z - cz) < half - 0.15) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * 固定されたノークリップ用の「荒くバグった壁」のすぐ前にいるか判定する
    */
   isNearNoclipWall(pos: THREE.Vector3, maxDist = 2.75): boolean {
@@ -1484,9 +1499,10 @@ export class LevelManager {
             (this.noclipWallCell &&
               gx === this.noclipWallCell.gx &&
               gz === this.noclipWallCell.gz) ||
+            this.noclipWarpWalls.some((w) => w.gx === gx && w.gz === gz) ||
             this.elevatorShaftCells.some((s) => s.gx === gx && s.gz === gz)
           ) {
-            // ノークリップ先の隠し空間／中に入れるエレベーターかごにするため、通常壁は生成しない
+            // ノークリップ先の隠し空間／ワープ壁の奥／中に入れるエレベーターかごにするため、通常壁は生成しない
             continue;
           }
           if (isOutdoorCity) {
@@ -1672,11 +1688,33 @@ export class LevelManager {
 
       buildCorruptedNoclipFace(faceX, faceZ, nc.rotY, 0);
 
-      // 固定ワープ用ノークリップ壁（北・西の2ヶ所）にも同じ「荒くバグった壁」を貼る！
+      // 固定ワープ用ノークリップ壁（北・西の2ヶ所）にも同じ「荒くバグった壁」＋奥の暗い空間を貼って中に入れるようにする！
+      const warpPocketMat = new THREE.MeshStandardMaterial({
+        color: 0x0b0a08,
+        roughness: 0.96,
+        side: THREE.DoubleSide,
+      });
+      const warpPocketGeo = new THREE.PlaneGeometry(CELL_SIZE, WALL_HEIGHT);
+      this.disposables.push(warpPocketMat, warpPocketGeo);
+
       for (const ww of this.noclipWarpWalls) {
         const wfx = ww.fromGx * CELL_SIZE + ww.dx * (CELL_SIZE / 2);
         const wfz = ww.fromGz * CELL_SIZE + ww.dz * (CELL_SIZE / 2);
-        buildCorruptedNoclipFace(wfx, wfz, ww.rotY, 0.06);
+        buildCorruptedNoclipFace(wfx, wfz, ww.rotY, 0);
+
+        const wp = new THREE.Group();
+        wp.position.set(ww.gx * CELL_SIZE, 0, ww.gz * CELL_SIZE);
+        wp.rotation.y = ww.rotY;
+        const wb = new THREE.Mesh(warpPocketGeo, warpPocketMat);
+        wb.position.set(0, WALL_HEIGHT / 2, -CELL_SIZE / 2 + 0.04);
+        const wl = new THREE.Mesh(warpPocketGeo, warpPocketMat);
+        wl.rotation.y = Math.PI / 2;
+        wl.position.set(-CELL_SIZE / 2 + 0.04, WALL_HEIGHT / 2, 0);
+        const wr = new THREE.Mesh(warpPocketGeo, warpPocketMat);
+        wr.rotation.y = -Math.PI / 2;
+        wr.position.set(CELL_SIZE / 2 - 0.04, WALL_HEIGHT / 2, 0);
+        wp.add(wb, wl, wr);
+        this.root.add(wp);
       }
 
       // 2. 壁の奥（隠し部屋）の3方向を囲う暗い壁（マップ外へ落ちないようにする）
@@ -4103,11 +4141,12 @@ export class LevelManager {
     for (let gz = minGz; gz <= maxGz; gz++) {
       for (let gx = minGx; gx <= maxGx; gx++) {
         if (this.grid[gz]?.[gx] !== 1) continue;
-        // Level 0 ノークリップ壁セル＆解錠済みエレベーターかごセル（すべて）は中に入れる！
+        // Level 0 ノークリップ壁セル（ゴール壁＆ワープ壁すべて）＆解錠済みエレベーターかごセルは中に入れる！
         if (
           (this.noclipWallCell &&
             gx === this.noclipWallCell.gx &&
             gz === this.noclipWallCell.gz) ||
+          this.noclipWarpWalls.some((w) => w.gx === gx && w.gz === gz) ||
           (!this.exitLocked &&
             this.elevatorShaftCells.some((s) => s.gx === gx && s.gz === gz))
         ) {

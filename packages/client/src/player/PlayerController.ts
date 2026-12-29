@@ -223,11 +223,36 @@ export class PlayerController {
     }
 
     if (this.isDowned) {
-      // 地面にうずくまっている状態：移動不可・目線を低く下げる（敵には襲われない）
+      // 地面にうずくまっている状態：目線を低く下げ、少しずつ這うように移動できる（敵には襲われない）
+      let dFwd = 0;
+      let dRight = 0;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) dFwd += 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) dFwd -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dRight += 1;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dRight -= 1;
+      dFwd += -this.touchMoveY;
+      dRight += this.touchMoveX;
+      const dLen = Math.hypot(dFwd, dRight);
+      if (dLen > 0.08) {
+        if (dLen > 1) {
+          dFwd /= dLen;
+          dRight /= dLen;
+        }
+        const crawlSpeed = 1.25; // 通常の約1/3のゆっくり移動
+        const sinY = Math.sin(this.yaw);
+        const cosY = Math.cos(this.yaw);
+        const mx = (-sinY * dFwd + cosY * dRight) * crawlSpeed * dt;
+        const mz = (-cosY * dFwd - sinY * dRight) * crawlSpeed * dt;
+        this.position.x += mx;
+        this.position.z += mz;
+        levels.resolveCollision(this.position, 0.45);
+      }
+
       const floorBase = levels.isLevel1MultiStoryParking
         ? Math.max(0, Math.round((this.position.y - 1.0) / 4.2)) * 4.2
         : 0;
-      const crouchY = floorBase + 0.56;
+      const crawlBob = dLen > 0.1 && !this.motionSicknessMode ? Math.sin(performance.now() * 0.008) * 0.035 : 0;
+      const crouchY = floorBase + 0.58 + crawlBob;
       this.position.y += (crouchY - this.position.y) * Math.min(1, dt * 8);
       this.sprinting = false;
       this.sprintingIntoWallTimer = 0;

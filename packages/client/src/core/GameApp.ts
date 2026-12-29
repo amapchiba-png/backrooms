@@ -1793,9 +1793,12 @@ export class GameApp {
       typeof msg.z === 'number'
     ) {
       const [pid, pname] = msg.targetId.split('|');
-      this.levels.setDownedAlly(pid || msg.targetId, pname || '仲間', new THREE.Vector3(msg.x, msg.y, msg.z));
+      const resolvedId = pid || msg.targetId;
+      this.remotePlayers.setPlayerDowned(resolvedId, true);
+      this.levels.setDownedAlly(resolvedId, pname || '仲間', new THREE.Vector3(msg.x, msg.y, msg.z));
       this.hud.showToast(`🩹 ${pname || '仲間'} がうずくまっています！近づいて蘇生しよう！`, 3400);
     } else if (msg.event === 'player_revived' && msg.targetId) {
+      this.remotePlayers.setPlayerDowned(msg.targetId, false);
       this.levels.removeDownedAlly(msg.targetId);
       const myId = this.myServerPlayerId || this.inventory.playerName;
       if (msg.targetId === myId && this.player.isDowned) {
@@ -2932,12 +2935,13 @@ export class GameApp {
       }
     }
 
-    // Level 0: 固定された「荒くバグったノークリップ壁」に向かって走った時だけノークリップしてゴールの前へ飛べる！
+    // Level 0: 固定された「荒くバグったノークリップ壁」の中に入るか、向かって走るとゴールの前へ飛べる！
     if (
       def.id === 'level-0' &&
       !this.levelTransitionLock &&
-      this.player.sprintingIntoWallTimer >= 0.35 &&
-      this.levels.isNearNoclipWall(this.player.position, 2.75)
+      (this.levels.isInsideWarpNoclipPocket(this.player.position) ||
+        (this.player.sprintingIntoWallTimer >= 0.35 &&
+          this.levels.isNearNoclipWall(this.player.position, 2.75)))
     ) {
       this.player.sprintingIntoWallTimer = 0;
       const pocket = this.levels.getNoclipPocketEntry();
@@ -2969,6 +2973,7 @@ export class GameApp {
       this.inventory.playerName,
       this.player.position,
       this.player.yaw,
+      this.player.isDowned,
     );
 
     this.netSyncAccum += dt;
