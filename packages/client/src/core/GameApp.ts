@@ -4980,8 +4980,8 @@ export class GameApp {
   }
 
   /**
-   * 安全地帯（小部屋）の中に鍵や目標がある／自分が中にいる場合に、
-   * 壁の外から取ろうとせず「必ず扉（doorPos）を経由して出入りする」ための経由地点を返す
+   * 安全地帯（小部屋）の中に鍵や目標がある／自分が中にいる／途中に別の安全地帯がある場合に、
+   * 壁や扉枠に絶対に引っかからず「扉の正面から真っ直ぐ出入り＆途中の安全地帯を綺麗に回り込む」ための経由地点を返す
    */
   private routeThroughShelterDoors(
     fromPos: THREE.Vector3,
@@ -4990,19 +4990,36 @@ export class GameApp {
     const rooms = this.levels.shelterRooms;
     if (rooms.length === 0) return goalPos;
 
-    const isInsideRoom = (p: THREE.Vector3, s: { center: THREE.Vector3 }) =>
-      Math.abs(p.y - Math.max(0, s.center.y - 1.3)) < 2.4 &&
-      Math.abs(p.x - s.center.x) < 4.9 &&
-      Math.abs(p.z - s.center.z) < 4.6;
-
-    const getDoorOutside = (s: { center: THREE.Vector3; doorPos: THREE.Vector3 }, extra = 2.6) => {
+    // 各安全地帯の正確な半幅・半奥行を doorPos から算出（中央9.2×8.6 / 四隅7.0×6.4等すべて自動対応！）
+    const getRoomDims = (s: { center: THREE.Vector3; doorPos: THREE.Vector3 }) => {
       const dx = s.doorPos.x - s.center.x;
       const dz = s.doorPos.z - s.center.z;
-      const len = Math.hypot(dx, dz) || 1;
+      const dLen = Math.hypot(dx, dz) || 3.2;
+      const nx = dx / dLen;
+      const nz = dz / dLen;
+      // doorPos は壁面上にあるので、dLen が壁までの距離（半奥行）。半幅はそれより少し広め
+      const halfAlong = dLen;
+      const halfAcross = dLen + 0.35;
+      const halfX = Math.abs(nx) > 0.5 ? halfAlong : halfAcross;
+      const halfZ = Math.abs(nz) > 0.5 ? halfAlong : halfAcross;
+      return { nx, nz, halfX, halfZ };
+    };
+
+    const isInsideRoom = (p: THREE.Vector3, s: { center: THREE.Vector3; doorPos: THREE.Vector3 }) => {
+      if (Math.abs(p.y - Math.max(0, s.center.y - 1.3)) >= 2.4) return false;
+      const { halfX, halfZ } = getRoomDims(s);
+      return (
+        Math.abs(p.x - s.center.x) < halfX - 0.15 &&
+        Math.abs(p.z - s.center.z) < halfZ - 0.15
+      );
+    };
+
+    const getDoorPoint = (s: { center: THREE.Vector3; doorPos: THREE.Vector3 }, offsetAlongNormal: number) => {
+      const { nx, nz } = getRoomDims(s);
       return new THREE.Vector3(
-        s.doorPos.x + (dx / len) * extra,
+        s.doorPos.x + nx * offsetAlongNormal,
         fromPos.y,
-        s.doorPos.z + (dz / len) * extra,
+        s.doorPos.z + nz * offsetAlongNormal,
       );
     };
 
@@ -5014,41 +5031,91 @@ export class GameApp {
       return goalPos;
     }
 
-    // 1. 自分が小部屋の中にいて、目標が外にある → まず扉を通って外へ出る！
+    // 1. 自分が小部屋の中にいて、目標が外にある → まず扉の内側正面に揃えてから、真っ直ぐ扉を通って外へ出る！
     if (curRoom && curRoom !== destRoom) {
       if (curRoom.closed) curRoom.closed = false;
-      const outside = getDoorOutside(curRoom, 2.8);
-      return outside;
+      const insideDoor = getDoorPoint(curRoom, -1.1);
+      const outsideDoor = getDoorPoint(curRoom, 2.5);
+      const { nx, nz } = getRoomDims(curRoom);
+      // 扉の中心軸からの横ズレを計算：横ズレが大きい場合はまず扉内側正面へ向かい、扉枠に引っかからないようにする！
+      const relX = fromPos.x - curRoom.doorPos.x;
+      const relZ = fromPos.z - curRoom.doorPos.z;
+      const lateralErr = Math.abs(relX * -nz + relZ * nx);
+      if (lateralErr > 0.55) {
+        return insideDoor;
+      }
+      return outsideDoor;
     }
 
-    // 2. 自分が外にいて、目標が小部屋（鍵部屋・中央ゴール部屋など）の中にある → 必ず扉の正面を経由して中に入る！
+    // 2. 自分が外にいて、目標が小部屋（鍵部屋・中央ゴール部屋など）の中にある → 必ず扉の外側正面に揃えてから真っ直ぐ中に入る！
     if (!curRoom && destRoom) {
       if (destRoom.closed) destRoom.closed = false;
-      const outside = getDoorOutside(destRoom, 2.6);
-      const distToDoor = Math.hypot(fromPos.x - destRoom.doorPos.x, fromPos.z - destRoom.doorPos.z);
-      const distToOutside = Math.hypot(fromPos.x - outside.x, fromPos.z - outside.z);
-      // すでに扉の正面近くにいるなら扉を通って部屋の中へ入る！
-      if (distToOutside < 2.0 || distToDoor < 2.1) {
-        return new THREE.Vector3(destRoom.center.x, fromPos.y, destRoom.center.z);
+      const { nx, nz, halfX, halfZ } = getRoomDims(destRoom);
+      const outsideDoor = getDoorPoint(destRoom, 2.4);
+      const insideDoor = getDoorPoint(destRoom, -1.2);
+      const relX = fromPos.x - destRoom.doorPos.x;
+      const relZ = fromPos.z - destRoom.doorPos.z;
+      const along = relX * nx + relZ * nz;
+      const lateralErr = Math.abs(relX * -nz + relZ * nx);
+
+      // すでに扉の外側正面（横ズレ 0.65m 以内＆正面側 0〜3.0m）に立っているなら、真っ直ぐ中へ入る！
+      if (along >= -0.3 && along <= 3.0 && lateralErr <= 0.65) {
+        return insideDoor;
       }
-      // 自分が小部屋の「扉と反対側（裏側）」にいる場合は、まず小部屋の横（側面）へ大きく回り込んでから扉正面へ向かう！
-      const doorDirX = destRoom.doorPos.x - destRoom.center.x;
-      const doorDirZ = destRoom.doorPos.z - destRoom.center.z;
-      const doorLen = Math.hypot(doorDirX, doorDirZ) || 1;
-      const fromDirX = fromPos.x - destRoom.center.x;
-      const fromDirZ = fromPos.z - destRoom.center.z;
-      const dot = (fromDirX * doorDirX + fromDirZ * doorDirZ) / doorLen;
-      const lateralDist = Math.abs((fromDirX * -doorDirZ + fromDirZ * doorDirX) / doorLen);
-      if (dot < 1.2 && lateralDist < 5.6) {
-        // 小部屋の壁を避けて横側へ迂回
-        const sideSign = fromDirX * -doorDirZ + fromDirZ * doorDirX >= 0 ? 1 : -1;
+
+      // 小部屋の「裏側・横側」にいる場合は、小部屋の壁にぶつからないよう外側へ大きく回り込んでから扉正面へ向かう！
+      const fromCx = fromPos.x - destRoom.center.x;
+      const fromCz = fromPos.z - destRoom.center.z;
+      const dotFromCenter = fromCx * nx + fromCz * nz;
+      const latFromCenter = fromCx * -nz + fromCz * nx;
+      const marginAcross = Math.max(halfX, halfZ) + 2.1;
+      if (dotFromCenter < Math.max(halfX, halfZ) + 0.4 && Math.abs(latFromCenter) < marginAcross - 0.3) {
+        const sideSign = latFromCenter >= 0 ? 1 : -1;
         return new THREE.Vector3(
-          destRoom.center.x + (-doorDirZ / doorLen) * 6.8 * sideSign + (doorDirX / doorLen) * 1.5,
+          destRoom.center.x + -nz * marginAcross * sideSign + nx * (Math.max(halfX, halfZ) + 1.8),
           fromPos.y,
-          destRoom.center.z + (doorDirX / doorLen) * 6.8 * sideSign + (doorDirZ / doorLen) * 1.5,
+          destRoom.center.z + nx * marginAcross * sideSign + nz * (Math.max(halfX, halfZ) + 1.8),
         );
       }
-      return outside;
+      return outsideDoor;
+    }
+
+    // 3. 自分も目標も小部屋の外にあるが、途中の直線上に「別の安全地帯（中央安全地帯など）」が立ちはだかっている場合は角の外側へ迂回！
+    const segDx = goalPos.x - fromPos.x;
+    const segDz = goalPos.z - fromPos.z;
+    const segLen = Math.hypot(segDx, segDz);
+    if (segLen > 1.5) {
+      for (const s of rooms) {
+        if (Math.abs(fromPos.y - Math.max(0, s.center.y - 1.3)) >= 2.4) continue;
+        const { halfX, halfZ } = getRoomDims(s);
+        const padX = halfX + 1.1;
+        const padZ = halfZ + 1.1;
+        // 線分が安全地帯の拡張バウンディングボックスと交差するか簡易サンプリング判定
+        let hits = false;
+        const steps = Math.min(18, Math.max(4, Math.ceil(segLen / 2.2)));
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          const px = fromPos.x + segDx * t;
+          const pz = fromPos.z + segDz * t;
+          if (Math.abs(px - s.center.x) < padX && Math.abs(pz - s.center.z) < padZ) {
+            hits = true;
+            break;
+          }
+        }
+        if (hits) {
+          // 進行方向に対して左右どちらの角が近いか選んで安全地帯の外側を迂回！
+          const ux = segDx / segLen;
+          const uz = segDz / segLen;
+          const cross = (s.center.x - fromPos.x) * uz - (s.center.z - fromPos.z) * ux;
+          const sideSign = cross >= 0 ? 1 : -1;
+          const detourR = Math.max(padX, padZ) + 1.4;
+          return new THREE.Vector3(
+            s.center.x + -uz * detourR * sideSign,
+            fromPos.y,
+            s.center.z + ux * detourR * sideSign,
+          );
+        }
+      }
     }
 
     return goalPos;
