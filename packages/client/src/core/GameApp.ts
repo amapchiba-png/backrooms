@@ -214,6 +214,10 @@ export class GameApp {
     downedTimer: number;
     panicTimer: number;
     itemFlashTimer: number;
+    speedBoostTimer: number;
+    sanity: number;
+    stamina: number;
+    bag: ItemTypeId[];
   }> = [];
   private readonly menuCamGoal = new THREE.Vector3();
   private readonly menuLeaderWorld = new THREE.Vector3();
@@ -227,6 +231,7 @@ export class GameApp {
   private menuChatTimer = 1.6;
   private menuPanicSpokenCooldown = 0;
   private menuPersonalityShiftTimer = 18;
+  private menuItemUseCooldown = 4;
   private menuConversationQueue: Array<{
     speaker: string;
     text: string;
@@ -756,9 +761,15 @@ export class GameApp {
       });
       this.menuSquadRoot.add(av.group);
       const defaultPersonalities: Array<'calm' | 'scared' | 'slang'> = ['calm', 'scared', 'slang'];
+      const starterBags: ItemTypeId[][] = [
+        ['almond_water', 'juice_small', 'energy_bar', 'battery'],
+        ['medkit', 'almond_water', 'juice_medium'],
+        ['energy_bar', 'medkit', 'lion_plush', 'almond_water'],
+      ];
+      const idxInit = this.menuExplorers.length % 3;
       this.menuExplorers.push({
         name: sp.name,
-        personality: defaultPersonalities[this.menuExplorers.length % 3],
+        personality: defaultPersonalities[idxInit],
         group: av.group,
         rig: av.rig,
         pos: new THREE.Vector3(4, 0, 4),
@@ -769,6 +780,10 @@ export class GameApp {
         downedTimer: 0,
         panicTimer: 0,
         itemFlashTimer: 0,
+        speedBoostTimer: 0,
+        sanity: 92,
+        stamina: 95,
+        bag: [...starterBags[idxInit]],
       });
     }
     this.scene.add(this.menuSquadRoot);
@@ -4252,6 +4267,111 @@ export class GameApp {
         { speaker: 'Hazmat-1', text: '無理するなよ。アーモンド水飲めばすぐ回復するから早めに使っていいんだぞ', tone: 'normal', emotion: 'calm' },
         { speaker: 'Hazmat-3', text: 'りょ！もし切れそうでも育成でリーダー負けた時にアーモンド水もらえるし安心だなｗ', tone: 'normal', emotion: 'normal' },
       ],
+      [
+        { speaker: 'Hazmat-2', text: 'ねえ、Level 0 の壁ってたまにすり抜けられる場所ない？ あれ何なの？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: 'ノークリップ壁だな。当たりを抜けると次の階層、ワープ壁だと別の場所へ飛ばされるんだ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'うわ、知らずに壁突っ込んだらビックリするやつじゃん！気をつけよ〜', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: 'Level 1 の地下立体駐車場って、スロープ登り降りするの迷わない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-2', text: 'めっちゃ迷う！しかも停電すると真っ暗でスマイラー出てくるからマジ怖いよ…', tone: 'normal', emotion: 'scared' },
+        { speaker: 'Hazmat-1', text: '各フロアに安全地帯が6個あるからな。停電したらすぐ近くのトの字シェルターに逃げ込めば平気だ', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'Level 2 の配管通路、蒸し暑くて長いよね〜。あそこって敵いるんだっけ？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: 'あそこは一直線の保守通路だから、落ち着いて進めば非常扉まで行けるぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'りょ！たまには敵なしの休憩ステージないとサニティ持たないっすよねｗ', tone: 'normal', emotion: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-1', text: '電気ステーションはブレーカー9個全部直さないとエレベが開かないからな', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-2', text: '9個って多くない！？ しかもハウンドうろついてるんでしょ？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: '地図に未修理の場所が出るから、みんなで位置見ながら回ればワンチャン爆速で終わるぜ！', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'ねえ、Level 7 の海のステージって泳ぐの遅くならない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: 'ボートに乗るか、電池2つ入れたイルカぬい持てばスイスイ進めるっすよ！', tone: 'normal', emotion: 'excited' },
+        { speaker: 'Hazmat-1', text: '潜水用ヘルメット被ってる間は飲食アイテム食べられないから、そこだけ注意な', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'プールルームって綺麗でちょっと癒やされるよね〜。ずっとここにいたいな', tone: 'normal', emotion: 'excited' },
+        { speaker: 'Hazmat-3', text: 'わかる！でも水の中は動き遅くなるから、やっぱりイルカぬいあると快適っすね', tone: 'normal', emotion: 'normal' },
+        { speaker: 'Hazmat-1', text: '癒やされるのはいいが、探索のことは忘れるなよｗ', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: 'ワニのぬいぐるみって、マジで敵を丸呑みしちゃうのヤバくない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: '電池4つ必要だが、目の前の敵を一撃で片付けられる最強の切り札だぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-2', text: 'ライオンぬいは敵を遅くするんだっけ？ どっちもクレーンで絶対ゲットしたいな！', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: '鳥のぬいぐるみに手紙を持たせると、本当に他のプレイヤーへ届けてくれるの？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: 'ああ、同じ階層なら4秒、別階層でも1階層10秒でちゃんと届けてくれるぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'カワウソぬいは30秒後にジュース持ってきてくれるし、モーターぬい有能すぎるっすね！', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: '裁縫セットで小さいぬいぐるみ作れるって聞いたけど、普通のとどう違うの？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: 'サイズが2×2になってカバンに入りやすい上に、敵に気づかれにくくなるんだ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'ステルス性能アップってこと！？ 針が20パーで折れるのだけ気をつけて量産しよ！', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: 'ペンと紙を両手に持つと、壁に好きな画像を貼れるってマジ？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-2', text: 'マジだよ！あと間違えても消しゴムで消せるし、筆箱に無限にしまえるのも便利だよね', tone: 'normal', emotion: 'excited' },
+        { speaker: 'Hazmat-1', text: '迷路の分かれ道に矢印を書いておけば、オンラインの仲間も迷わず進めるぞ', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'カバンがすぐパンパンになっちゃうんだけど、整理のコツってある？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: '電池ケース・ライトケース・万能入れ物を活用すれば、一気に数十個圧縮できるぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'しかも入れ物の中から直接アイテム使えるから、探索中も開くだけで超ラクっすよ！', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: 'かごって地面に置いて仲間とアイテム共有できるの知ってた？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-2', text: 'えっ、3種類2個ずつ入れられるやつだよね！ オンラインでアーモンド水とか渡し合えるの最高じゃん', tone: 'normal', emotion: 'excited' },
+        { speaker: 'Hazmat-1', text: 'ただし置きっぱなしにして忘れないようにな。ちゃんと回収して進もうぜ', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: '両替機って通常コイン何枚で赤いコイン1枚になるんだっけ？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: '50枚っすよ！いつでも相互両替できるからプッシャー前の調整に便利っすね', tone: 'normal', emotion: 'normal' },
+        { speaker: 'Hazmat-1', text: '赤いコインは少し重いから、プッシャーでは狙う位置をしっかり見て落とすのがコツだ', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-1', text: '無線機とグループ無線、使い分けできてるか？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-2', text: '個人に連絡したい時は普通の無線機で、チーム全員ならグループ無線だよね！', tone: 'normal', emotion: 'normal' },
+        { speaker: 'Hazmat-3', text: '売店でヘッドホン買っておくと音もクリアだし、探索の没入感ヤバいっすよね', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: '育成ゲームで特殊な段ボールと青い箱って、どう違うの？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: '段ボールは今いる仲間と同じ子が出やすくて、青い箱は好きなエンティティを自分で選べる神アイテムっす！', tone: 'normal', emotion: 'excited' },
+        { speaker: 'Hazmat-1', text: '仲間が増えるほど1回の冒険で持ち帰るアイテムも増えるからな、どんどん増やそうぜ', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'スキンスティーラーとバクテリアって、どっちが怖いと思う？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: '俺は暗闇から光るスマイルで迫ってくるスマイラーが一番トラウマっすわ…', tone: 'normal', emotion: 'scared' },
+        { speaker: 'Hazmat-1', text: 'どれが出ても慌てず距離を取れば大丈夫だ。ジュースと角の曲がり方が命綱だな', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: 'パーティーゴアーって黄色くてニコニコしてるのに、追いかけてくるの怖すぎない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-2', text: 'わかる！アーケードで見かけると心臓止まりそうになるよ…', tone: 'normal', emotion: 'scared' },
+        { speaker: 'Hazmat-1', text: 'だからこそ育成ゲームで倒して特製ケーキにしてやるのが一番のスカッとする方法だなｗ', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'ちょっと聞いてよ、この防護服めっちゃ丈夫だけど少し蒸れない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: 'それな〜！でもこれ着てないとバックルームのホコリとかカビ吸い込みそうで無理っすわ', tone: 'normal', emotion: 'normal' },
+        { speaker: 'Hazmat-1', text: '安全第一だ。脱出したら冷たいオレンジ大で乾杯しようぜ', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: 'ねえ、セーブデータって別端末にも引き継げるの知ってた？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: '設定の中のバックアップコードを使えば、アイテムもコインも育成データも全部引き継げるぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-2', text: 'それ安心だね！せっかく集めたレアぬいや特料が消えたら泣いちゃうもん', tone: 'normal', emotion: 'excited' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'あれ、今なんか上からカメラで撮られてる気がしない？ たまに私の視点にも切り替わってない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: 'えっマジ！？ じゃあ変なこと言えないじゃん！カッコよく探索しよ！', tone: 'normal', emotion: 'excited' },
+        { speaker: 'Hazmat-1', text: 'はは、見られてる時ほど慌てずしっかり攻略して見せてやろうぜ', tone: 'normal', emotion: 'calm' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'ねえ、みんなバックルームから完全に脱出したら最初に何したい？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: '俺はまずふかふかのベッドで12時間爆睡したいっすね…蛍光灯のない部屋で！', tone: 'normal', emotion: 'normal' },
+        { speaker: 'Hazmat-1', text: 'いいなそれ。じゃあ実現させるためにも、このまま全階層突破して帰るぞ！', tone: 'normal', emotion: 'excited' },
+      ],
     ];
 
     let idx = Math.floor(Math.random() * conversations.length);
@@ -4452,6 +4572,9 @@ export class GameApp {
     }
     if (this.menuPanicSpokenCooldown > 0) {
       this.menuPanicSpokenCooldown = Math.max(0, this.menuPanicSpokenCooldown - dt);
+    }
+    if (this.menuItemUseCooldown > 0) {
+      this.menuItemUseCooldown = Math.max(0, this.menuItemUseCooldown - dt);
     }
 
     // 時々3人の誰かの性格が自然に変化する！
@@ -4724,12 +4847,44 @@ export class GameApp {
       );
     }
 
-    // 4. 各プレイヤーの移動・アイテム獲得・うずくまり/歩行アニメーション
+    // 4. 各プレイヤーの移動・アイテム獲得＆実使用・うずくまり/歩行アニメーション
     this.menuExplorers.forEach((m, idx) => {
       if (m.panicTimer > 0) m.panicTimer = Math.max(0, m.panicTimer - dt);
       if (m.itemFlashTimer > 0) m.itemFlashTimer = Math.max(0, m.itemFlashTimer - dt);
+      if (m.speedBoostTimer > 0) m.speedBoostTimer = Math.max(0, m.speedBoostTimer - dt);
+
+      // 正気度・スタミナを探索に合わせて自然に変動させ、アイテム使用トリガーにする
+      m.sanity = Math.max(25, m.sanity - dt * (underThreat ? 2.4 : 0.75));
+      if (m.panicTimer > 0 && m.speedBoostTimer <= 0) {
+        m.stamina = Math.max(15, m.stamina - dt * 11.5);
+      } else {
+        m.stamina = Math.min(100, m.stamina + dt * (m.speedBoostTimer > 0 ? 22 : 5.5));
+      }
 
       if (m.downedTimer > 0) {
+        // 仲間が医療キットを持っていれば即座に使用して治療する！
+        if (m.downedTimer > 1.2 && this.menuItemUseCooldown <= 0) {
+          const healer = this.menuExplorers.find((o) => o !== m && o.downedTimer <= 0 && o.bag.includes('medkit'));
+          if (healer) {
+            const mi = healer.bag.indexOf('medkit');
+            if (mi !== -1) healer.bag.splice(mi, 1);
+            this.menuItemUseCooldown = 6.0;
+            m.downedTimer = 0.4;
+            m.sanity = 100;
+            m.stamina = 100;
+            healer.itemFlashTimer = 1.6;
+            this.menuStatusBanner = `🏥 ${healer.name} が「医療キット」を使用！${m.name} を即座に治療！`;
+            this.menuStatusHoldTimer = 2.6;
+            this.startMenuConversation(
+              [
+                { speaker: healer.name, text: `メディキット使ったぞ！${m.name}、これで一瞬で治るからな！`, tone: 'item', emotion: 'excited' },
+                { speaker: m.name, text: 'うわ、マジで一瞬で楽になった！ありがとう！', tone: 'item', emotion: 'excited' },
+              ],
+              false,
+              true,
+            );
+          }
+        }
         m.downedTimer = Math.max(0, m.downedTimer - dt);
         m.group.position.copy(m.pos);
         m.group.rotation.y = m.yaw;
@@ -4786,10 +4941,106 @@ export class GameApp {
         }
       }
 
+      // 状況に合わせて所持アイテムを実際に使用！
+      if (this.menuItemUseCooldown <= 0 && m.bag.length > 0) {
+        const consumeBag = (id: ItemTypeId): boolean => {
+          const i = m.bag.indexOf(id);
+          if (i === -1) return false;
+          m.bag.splice(i, 1);
+          return true;
+        };
+        const mate = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-2';
+
+        // (1) 敵がすぐ近くにいたらワニぬい・ライオンぬいで撃退、またはジュースで爆速逃走！
+        if (underThreat && nearestEnemyPos && nearestEnemyDist < 6.0) {
+          const nearEnemy = this.enemies.enemies.find(
+            (e) => Math.hypot(e.position.x - m.pos.x, e.position.z - m.pos.z) < 6.8,
+          );
+          if (nearEnemy && (consumeBag('crocodile_plush') || consumeBag('lion_plush'))) {
+            this.enemies.repelEnemy(nearEnemy, this.levels);
+            this.menuItemUseCooldown = 7.5;
+            m.itemFlashTimer = 1.6;
+            this.menuStatusBanner = `🦁 ${m.name} がぬいぐるみを使用して敵を撃退！`;
+            this.menuStatusHoldTimer = 2.6;
+            this.startMenuConversation(
+              [
+                { speaker: m.name, text: 'よし、今だ！ぬいぐるみの力で敵を吹っ飛ばしたぞ！！', tone: 'item', emotion: 'excited' },
+                { speaker: mate, text: 'マジかよ最強じゃん！！今のうちに一気に離れよう！', tone: 'normal', emotion: 'excited' },
+              ],
+              false,
+              true,
+            );
+          } else if (
+            m.speedBoostTimer <= 0 &&
+            (consumeBag('juice') || consumeBag('juice_medium') || consumeBag('juice_small'))
+          ) {
+            m.speedBoostTimer = 8.5;
+            m.stamina = 100;
+            this.menuItemUseCooldown = 7.0;
+            m.itemFlashTimer = 1.6;
+            this.menuStatusBanner = `🍊 ${m.name} が「ジュース」を使用！速度UP＆スタミナ無限！`;
+            this.menuStatusHoldTimer = 2.6;
+            this.startMenuConversation(
+              [
+                { speaker: m.name, text: 'ジュース飲んだ！今スタミナ無限で爆速だから一気に撒くぞ！！', tone: 'item', emotion: 'excited' },
+                { speaker: mate, text: 'ナイス判断！速っ、置いていかないで〜！', tone: 'normal', emotion: 'excited' },
+              ],
+              false,
+              this.menuConversationIsChatter,
+            );
+          }
+        } else if (m.sanity < 68 && consumeBag('almond_water')) {
+          // (2) 正気度が減ったらアーモンドウォーターを飲んで回復！
+          m.sanity = 100;
+          this.menuItemUseCooldown = 8.0;
+          m.itemFlashTimer = 1.4;
+          this.menuStatusBanner = `🧴 ${m.name} が「アーモンドウォーター」を使用！正気度全回復！`;
+          this.menuStatusHoldTimer = 2.4;
+          this.startMenuConversation(
+            [
+              { speaker: m.name, text: 'ふぅ、ちょっとサニティ減ってきたからアーモンド水飲むわ〜', tone: 'item', emotion: 'calm' },
+              { speaker: mate, text: 'おっ、ちゃんと早めの回復えらいね！頭スッキリした？', tone: 'normal', emotion: 'question' },
+            ],
+            false,
+            this.menuConversationIsChatter,
+          );
+        } else if (m.stamina < 55 && consumeBag('energy_bar')) {
+          // (3) スタミナが減ったらエネルギーバーを食べて回復！
+          m.stamina = 100;
+          this.menuItemUseCooldown = 8.0;
+          m.itemFlashTimer = 1.4;
+          this.menuStatusBanner = `🍫 ${m.name} が「エネルギーバー」を使用！スタミナ回復！`;
+          this.menuStatusHoldTimer = 2.4;
+          this.startMenuConversation(
+            [
+              { speaker: m.name, text: '走りすぎてスタミナやばい！エネバー食べて補給するぞ！', tone: 'item', emotion: 'normal' },
+              { speaker: mate, text: 'りょ！これでまた全力ダッシュできるな！', tone: 'normal', emotion: 'excited' },
+            ],
+            false,
+            this.menuConversationIsChatter,
+          );
+        } else if (this.menuStageTimer > 10 && consumeBag('battery')) {
+          // (4) 探索中に電池を使って懐中電灯をフル充電！
+          this.menuItemUseCooldown = 9.0;
+          m.itemFlashTimer = 1.3;
+          this.menuStatusBanner = `🔋 ${m.name} が「電池」を使用！懐中電灯をフル充電！`;
+          this.menuStatusHoldTimer = 2.4;
+          this.startMenuConversation(
+            [
+              { speaker: m.name, text: '今のうちに電池交換してライト満タンにしとくわ！', tone: 'item', emotion: 'calm' },
+              { speaker: mate, text: 'ナイス！暗いエリアでもこれで安心だね！', tone: 'normal', emotion: 'excited' },
+            ],
+            false,
+            this.menuConversationIsChatter,
+          );
+        }
+      }
+
       const toX = m.target.x - m.pos.x;
       const toZ = m.target.z - m.pos.z;
       const dist = Math.hypot(toX, toZ);
-      const speed = m.panicTimer > 0 ? 4.6 : idx === 0 ? 3.2 : 3.35;
+      const boostMul = m.speedBoostTimer > 0 ? 1.45 : 1.0;
+      const speed = (m.panicTimer > 0 ? 4.6 : idx === 0 ? 3.2 : 3.35) * boostMul;
 
       if (dist < 0.28) {
         if (idx === 0) {
@@ -4807,11 +5058,14 @@ export class GameApp {
         m.yaw += diff * Math.min(1, dt * 8.0);
       }
 
-      // アイテム獲得判定！
+      // アイテム獲得判定！拾ったアイテムは実際にカバンへ入れて後で使う！
       const picked = this.levels.checkPickup(m.pos, 1.35);
       if (picked) {
         this.levels.removePickup(picked.id);
         m.itemFlashTimer = 1.4;
+        if (picked.typeId && m.bag.length < 10) {
+          m.bag.push(picked.typeId);
+        }
         const label =
           picked.kind === 'coin'
             ? 'コイン'
@@ -4882,8 +5136,8 @@ export class GameApp {
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
     this.mainMenu.setMoviePovMode(
       this.menuIsPov,
-      leader.panicTimer > 0 ? 58 + Math.sin(this.elapsed * 3) * 8 : 88,
-      leader.panicTimer > 0 ? 45 + Math.cos(this.elapsed * 4) * 14 : 84,
+      Math.round(leader.sanity),
+      Math.round(leader.stamina),
     );
 
     if (this.menuIsPov) {
