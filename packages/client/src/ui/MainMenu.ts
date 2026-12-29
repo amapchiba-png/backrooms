@@ -46,6 +46,7 @@ export class MainMenu {
   private readonly installAppBtn: HTMLButtonElement;
 
   private readonly homeCenterEl: HTMLDivElement;
+  private readonly movieBadgeEl: HTMLDivElement;
   private readonly playPanelEl: HTMLDivElement;
   private readonly funPanelEl: HTMLDivElement;
   private readonly settingsPanelEl: HTMLDivElement;
@@ -117,7 +118,7 @@ export class MainMenu {
           <!-- 中央エリア：通常時は背景の俯瞰ムービーを見せる -->
           <main class="menu-center-stage">
             <div class="menu-home-center" data-view-home>
-              <div class="menu-movie-badge">🎥 CAM-01 // HAZMAT EXPLORER LIVE</div>
+              <div class="menu-movie-badge" data-movie-badge>🎥 CAM-01 // HAZMAT TEAM LIVE</div>
               <div class="menu-hero-title">
                 <h1>BACKROOMS <span>3999</span></h1>
                 <p>防護服を纏い、迷宮の奥へ — 左右のメニューから探索・ミニゲーム・設定を選択</p>
@@ -233,6 +234,7 @@ export class MainMenu {
     this.installAppBtn = this.root.querySelector('[data-action="install-app"]')!;
 
     this.homeCenterEl = this.root.querySelector('[data-view-home]')!;
+    this.movieBadgeEl = this.root.querySelector('[data-movie-badge]')!;
     this.playPanelEl = this.root.querySelector('[data-view-play]')!;
     this.funPanelEl = this.root.querySelector('[data-view-fun]')!;
     this.settingsPanelEl = this.root.querySelector('[data-view-settings]')!;
@@ -382,6 +384,12 @@ export class MainMenu {
 
   setOnlineStatus(text: string): void {
     this.onlineStatusEl.textContent = text;
+  }
+
+  setMovieStatus(text: string): void {
+    if (this.movieBadgeEl.textContent !== text) {
+      this.movieBadgeEl.textContent = text;
+    }
   }
 
   private async checkForUpdate(manual: boolean): Promise<void> {

@@ -195,16 +195,28 @@ export class GameApp {
   private footstepAccum = 0;
   private readonly lastFootPos = new THREE.Vector3();
 
-  // メインメニュー背景用：上から見下ろす防護服プレイヤー探索ムービー
-  private readonly menuExplorerGroup: THREE.Group;
-  private readonly menuExplorerRig: HazmatRig;
-  private readonly menuExplorerPos = new THREE.Vector3(4, 0, 4);
-  private readonly menuExplorerTarget = new THREE.Vector3(4, 0, 4);
+  // メインメニュー背景用：複数人の防護服プレイヤーチームが探索・アイテム獲得・敵襲撃・ステージ移動するライブ3Dムービー
+  private readonly menuSquadRoot = new THREE.Group();
+  private readonly menuExplorers: Array<{
+    name: string;
+    group: THREE.Group;
+    rig: HazmatRig;
+    pos: THREE.Vector3;
+    target: THREE.Vector3;
+    lastGrid: { gx: number; gz: number };
+    yaw: number;
+    walkPhase: number;
+    downedTimer: number;
+    panicTimer: number;
+    itemFlashTimer: number;
+  }> = [];
   private readonly menuCamGoal = new THREE.Vector3();
-  private menuExplorerLastGrid = { gx: 1, gz: 1 };
-  private menuExplorerYaw = 0;
-  private menuExplorerWalkPhase = 0;
+  private readonly menuLeaderWorld = new THREE.Vector3();
   private menuExplorerInitialized = false;
+  private menuStageIndex = 0;
+  private menuStageTimer = 0;
+  private menuStatusBanner = '';
+  private menuStatusHoldTimer = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -705,14 +717,33 @@ export class GameApp {
       this.applyAudioSettings();
     });
 
-    // メインメニュー背景ムービー用の防護服探索プレイヤーを構築
-    const explorer = buildHazmatPlayerAvatar({
-      seedName: this.inventory.playerName,
-      withFlashlight: true,
-    });
-    this.menuExplorerGroup = explorer.group;
-    this.menuExplorerRig = explorer.rig;
-    this.scene.add(this.menuExplorerGroup);
+    // メインメニュー背景ムービー用の防護服探索チーム（3人）を構築
+    const squadSpecs = [
+      { name: 'Hazmat-1', seed: 'LeaderAlpha' },
+      { name: 'Hazmat-2', seed: 'ScoutBravo' },
+      { name: 'Hazmat-3', seed: 'MedicCharlie' },
+    ];
+    for (const sp of squadSpecs) {
+      const av = buildHazmatPlayerAvatar({
+        seedName: sp.seed,
+        withFlashlight: true,
+      });
+      this.menuSquadRoot.add(av.group);
+      this.menuExplorers.push({
+        name: sp.name,
+        group: av.group,
+        rig: av.rig,
+        pos: new THREE.Vector3(4, 0, 4),
+        target: new THREE.Vector3(4, 0, 4),
+        lastGrid: { gx: 1, gz: 1 },
+        yaw: 0,
+        walkPhase: Math.random() * 6,
+        downedTimer: 0,
+        panicTimer: 0,
+        itemFlashTimer: 0,
+      });
+    }
+    this.scene.add(this.menuSquadRoot);
 
     this.levels.load('level-0', 1);
     this.remotePlayers.setContext(this.inventory.roomId, 'menu');
@@ -2954,13 +2985,13 @@ export class GameApp {
     if (this.mode === 'menu') {
       this.audio.setStaticNoiseLevel(0);
       this.levels.setCeilingVisible(false);
-      this.menuExplorerGroup.visible = true;
+      this.menuSquadRoot.visible = true;
       this.updateMenuExplorerMovie(dt);
       return;
     }
 
-    if (this.menuExplorerGroup.visible) {
-      this.menuExplorerGroup.visible = false;
+    if (this.menuSquadRoot.visible) {
+      this.menuSquadRoot.visible = false;
       this.levels.setCeilingVisible(true);
     }
 
@@ -3829,71 +3860,223 @@ export class GameApp {
   };
 
   /**
-   * メインメニュー背景用：上から防護服プレイヤーがBackroomsの迷宮を探索しているライブ3Dムービーを更新
+   * メインメニュー背景用：複数人の防護服プレイヤーチームが一緒に探索・アイテム取得・敵の襲撃＆逃走・仲間救助・次ステージ移動を行うライブ3Dムービー
    */
-  private updateMenuExplorerMovie(dt: number): void {
+  private initMenuMovieStage(stageIdx: number): void {
+    const MENU_STAGE_ROUTE: Array<{ levelId: LevelId; label: string; enemy: 'bacteria' | 'skin_stealer' | 'hound' | 'deathmoth' | 'partygoer' }> = [
+      { levelId: 'level-0', label: 'LEVEL 0 (THE LOBBY)', enemy: 'bacteria' },
+      { levelId: 'level-1', label: 'LEVEL 1 (HABITABLE ZONE)', enemy: 'skin_stealer' },
+      { levelId: 'level-3', label: 'LEVEL 3 (ELECTRICAL STATION)', enemy: 'hound' },
+      { levelId: 'level-5', label: 'LEVEL 5 (TERROR HOTEL)', enemy: 'deathmoth' },
+      { levelId: 'level-40', label: 'LEVEL 40 (ARCADE)', enemy: 'partygoer' },
+      { levelId: 'level-11', label: 'LEVEL 11 (ENDLESS CITY)', enemy: 'bacteria' },
+    ];
+    this.menuStageIndex = stageIdx % MENU_STAGE_ROUTE.length;
+    const spec = MENU_STAGE_ROUTE[this.menuStageIndex];
+    this.menuStageTimer = 0;
+
+    this.levels.load(spec.levelId, this.menuStageIndex + 1, 1, 'menu_demo');
+    this.levels.setCeilingVisible(false);
+    // 敵を2体配置して襲撃＆逃走ドラマを演出（安全階層でもライブ感が出るよう1〜2体配置）
+    this.enemies.spawnForLevel(this.levels, 2, 2.75, spec.enemy, false);
+
     const spawn = this.levels.getSpawnPosition();
-    if (!this.menuExplorerInitialized) {
-      this.menuExplorerPos.set(spawn.x, 0, spawn.z);
-      this.menuExplorerTarget.copy(this.menuExplorerPos);
-      this.menuExplorerLastGrid = this.levels.worldToGrid(spawn.x, spawn.z);
-      this.menuExplorerInitialized = true;
-      this.pickNextMenuExplorerTarget();
-    }
-
-    const toX = this.menuExplorerTarget.x - this.menuExplorerPos.x;
-    const toZ = this.menuExplorerTarget.z - this.menuExplorerPos.z;
-    const dist = Math.hypot(toX, toZ);
-    const walkSpeed = 2.65;
-
-    if (dist < 0.22) {
-      this.pickNextMenuExplorerTarget();
-    } else {
-      const step = Math.min(dist, walkSpeed * dt);
-      this.menuExplorerPos.x += (toX / dist) * step;
-      this.menuExplorerPos.z += (toZ / dist) * step;
-      // HazmatAvatar は前方が -Z なので atan2(-toX, -toZ) で進行方向を向く
-      const desiredYaw = Math.atan2(-toX, -toZ);
-      let diff = desiredYaw - this.menuExplorerYaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.menuExplorerYaw += diff * Math.min(1, dt * 6.5);
-    }
-
-    this.menuExplorerGroup.position.copy(this.menuExplorerPos);
-    this.menuExplorerGroup.rotation.y = this.menuExplorerYaw;
-
-    // 防護服プレイヤーの歩行＆懐中電灯探索アニメーション
-    this.menuExplorerWalkPhase += dt * 6.8;
-    const swing = Math.sin(this.menuExplorerWalkPhase) * 0.48;
-    const bob = Math.abs(Math.cos(this.menuExplorerWalkPhase)) * 0.045;
-    const r = this.menuExplorerRig;
-    r.bodyPivot.position.y = 0.86 + bob;
-    r.leftLeg.rotation.x = -swing;
-    r.rightLeg.rotation.x = swing;
-    r.leftShin.rotation.x = Math.max(0, swing) * 0.65;
-    r.rightShin.rotation.x = Math.max(0, -swing) * 0.65;
-    r.leftArm.rotation.x = swing * 0.7;
-    r.leftForearm.rotation.x = -0.18 - Math.max(0, -swing) * 0.4;
-    // 右手は懐中電灯を前に掲げて周囲を照らす
-    r.rightArm.rotation.x = -0.92 + Math.sin(this.elapsed * 1.4) * 0.06;
-    r.rightArm.rotation.y = Math.sin(this.elapsed * 1.1) * 0.28;
-    r.rightForearm.rotation.x = -0.25;
-    r.headGroup.rotation.y = Math.sin(this.elapsed * 0.95) * 0.32;
-
-    // 上から見下ろす斜め俯瞰カメラ（監視カメラ／ドローン追従風）
-    const desiredCamX = this.menuExplorerPos.x + Math.sin(this.elapsed * 0.14) * 1.8;
-    const desiredCamY = 10.2;
-    const desiredCamZ = this.menuExplorerPos.z + 4.4;
-    this.menuCamGoal.set(desiredCamX, desiredCamY, desiredCamZ);
-    this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 3.2));
-    this.camera.lookAt(this.menuExplorerPos.x, 1.0, this.menuExplorerPos.z);
-    // メニュー背景でもライトプールをプレイヤー位置に合わせて更新
-    this.levels.updateLightCulling(this.menuExplorerPos, dt);
+    const offsets: Array<[number, number]> = [
+      [0, 0],
+      [-0.85, 0.75],
+      [0.85, 0.85],
+    ];
+    this.menuExplorers.forEach((m, idx) => {
+      const [ox, oz] = offsets[idx] ?? [0, 0];
+      m.pos.set(spawn.x + ox, 0, spawn.z + oz);
+      m.target.copy(m.pos);
+      m.lastGrid = this.levels.worldToGrid(m.pos.x, m.pos.z);
+      m.downedTimer = 0;
+      m.panicTimer = 0;
+      m.itemFlashTimer = 0;
+      if (idx === 0) {
+        this.pickNextMenuExplorerTarget(m);
+      }
+    });
+    this.menuLeaderWorld.set(spawn.x, 1.6, spawn.z);
+    this.levels.updateLightCulling(this.menuLeaderWorld, 1.0);
+    this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${spec.label} — チーム3人で探索中`;
+    this.menuStatusHoldTimer = 2.6;
+    this.mainMenu.setMovieStatus(this.menuStatusBanner);
+    this.menuExplorerInitialized = true;
   }
 
-  private pickNextMenuExplorerTarget(): void {
-    const cur = this.levels.worldToGrid(this.menuExplorerPos.x, this.menuExplorerPos.z);
+  private updateMenuExplorerMovie(dt: number): void {
+    if (!this.menuExplorerInitialized) {
+      this.initMenuMovieStage(this.menuStageIndex);
+    }
+    this.menuStageTimer += dt;
+    if (this.menuStatusHoldTimer > 0) {
+      this.menuStatusHoldTimer = Math.max(0, this.menuStatusHoldTimer - dt);
+    }
+
+    const leader = this.menuExplorers[0];
+    if (!leader) return;
+
+    // 約24秒ごとに次のステージへ突入！（または出口のすぐ近くに着いたら次のステージへ！）
+    const exitPos = this.levels.getExitPosition();
+    const distToExit = Math.hypot(leader.pos.x - exitPos.x, leader.pos.z - exitPos.z);
+    if (this.menuStageTimer >= 24 || distToExit < 2.2) {
+      this.initMenuMovieStage(this.menuStageIndex + 1);
+      return;
+    }
+
+    // 敵のAI＆アニメーションを更新（先頭メンバーを追跡させる！）
+    this.menuLeaderWorld.set(leader.pos.x, 1.6, leader.pos.z);
+    const enemyRes = this.enemies.update(dt, this.elapsed, this.menuLeaderWorld, this.levels, {
+      flashlightOn: true,
+      playerYaw: leader.yaw,
+    });
+
+    // 敵に襲われたらチーム全員がダッシュ逃走！
+    if (enemyRes.isChasing || enemyRes.nearestDist < 7.5) {
+      for (const m of this.menuExplorers) {
+        m.panicTimer = Math.max(m.panicTimer, 2.2);
+      }
+      if (this.menuStatusHoldTimer <= 0) {
+        this.menuStatusBanner = `⚠️ 敵に発見された！防護服チームが全力逃走中！`;
+        this.menuStatusHoldTimer = 2.2;
+      }
+    }
+
+    // 誰かが敵に捕まったらうずくまり演出（4.5秒後に仲間が救助して復帰）
+    if (enemyRes.caughtBy) {
+      const victim = this.menuExplorers.find((m) => m.downedTimer <= 0) ?? leader;
+      victim.downedTimer = 4.5;
+      this.enemies.repelEnemy(enemyRes.caughtBy, this.levels);
+      this.menuStatusBanner = `🩹 ${victim.name} が敵に襲われてうずくまった！仲間が駆けつけて救助中…`;
+      this.menuStatusHoldTimer = 3.2;
+    }
+
+    // 各プレイヤーの移動・アイテム獲得・うずくまり/歩行アニメーション
+    this.menuExplorers.forEach((m, idx) => {
+      if (m.panicTimer > 0) m.panicTimer = Math.max(0, m.panicTimer - dt);
+      if (m.itemFlashTimer > 0) m.itemFlashTimer = Math.max(0, m.itemFlashTimer - dt);
+
+      if (m.downedTimer > 0) {
+        m.downedTimer = Math.max(0, m.downedTimer - dt);
+        m.group.position.copy(m.pos);
+        m.group.rotation.y = m.yaw;
+        // うずくまり姿勢
+        const r = m.rig;
+        r.bodyPivot.position.y = 0.42;
+        r.bodyPivot.rotation.x = 0.72;
+        r.leftLeg.rotation.x = -1.35;
+        r.rightLeg.rotation.x = -1.35;
+        r.leftShin.rotation.x = 2.15;
+        r.rightShin.rotation.x = 2.15;
+        r.leftArm.rotation.x = -1.2;
+        r.rightArm.rotation.x = -1.2;
+        if (m.downedTimer <= 0) {
+          this.menuStatusBanner = `💖 ${m.name} が仲間の治療で復活！探索を再開！`;
+          this.menuStatusHoldTimer = 2.0;
+        }
+        return;
+      }
+
+      // リーダーは迷路を探索（近くにアイテムがあれば取りに行く！）、仲間はリーダーに追従
+      if (idx === 0) {
+        const nearPickup = this.levels.checkPickup(m.pos, 3.6);
+        if (nearPickup && m.panicTimer <= 0) {
+          m.target.set(nearPickup.position.x, 0, nearPickup.position.z);
+        }
+      } else {
+        const followAngle = leader.yaw + (idx === 1 ? 0.65 : -0.65);
+        const desiredX = leader.pos.x + Math.sin(followAngle) * 1.45;
+        const desiredZ = leader.pos.z + Math.cos(followAngle) * 1.45;
+        m.target.set(desiredX, 0, desiredZ);
+      }
+
+      const toX = m.target.x - m.pos.x;
+      const toZ = m.target.z - m.pos.z;
+      const dist = Math.hypot(toX, toZ);
+      const speed = m.panicTimer > 0 ? 4.4 : idx === 0 ? 2.85 : 3.05;
+
+      if (dist < 0.25) {
+        if (idx === 0) {
+          this.pickNextMenuExplorerTarget(m);
+        }
+      } else {
+        const step = Math.min(dist, speed * dt);
+        m.pos.x += (toX / dist) * step;
+        m.pos.z += (toZ / dist) * step;
+        this.levels.resolveCollision(m.pos, 0.36);
+        const desiredYaw = Math.atan2(-toX, -toZ);
+        let diff = desiredYaw - m.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        m.yaw += diff * Math.min(1, dt * 7.5);
+      }
+
+      // アイテム獲得判定！
+      const picked = this.levels.checkPickup(m.pos, 1.35);
+      if (picked) {
+        this.levels.removePickup(picked.id);
+        m.itemFlashTimer = 1.4;
+        const label =
+          picked.kind === 'coin'
+            ? 'コイン'
+            : picked.kind === 'map'
+              ? '地図'
+              : picked.typeId
+                ? ITEM_DEFINITIONS[picked.typeId].shortName
+                : 'アイテム';
+        this.menuStatusBanner = `🎒 ${m.name} が「${label}」をゲット！`;
+        this.menuStatusHoldTimer = 2.2;
+      }
+
+      m.group.position.copy(m.pos);
+      m.group.rotation.y = m.yaw;
+
+      // 歩行＆ダッシュ＆懐中電灯アニメーション
+      const animRate = m.panicTimer > 0 ? 11.5 : 6.8;
+      m.walkPhase += dt * animRate;
+      const moving = dist > 0.28;
+      const swing = moving ? Math.sin(m.walkPhase) * (m.panicTimer > 0 ? 0.68 : 0.46) : 0;
+      const bob = moving ? Math.abs(Math.cos(m.walkPhase)) * 0.05 : 0;
+      const r = m.rig;
+      r.bodyPivot.position.y = 0.86 + bob + (m.itemFlashTimer > 0 ? Math.abs(Math.sin(this.elapsed * 12)) * 0.14 : 0);
+      r.bodyPivot.rotation.x = m.panicTimer > 0 ? 0.16 : 0;
+      r.leftLeg.rotation.x = -swing;
+      r.rightLeg.rotation.x = swing;
+      r.leftShin.rotation.x = Math.max(0, swing) * 0.68;
+      r.rightShin.rotation.x = Math.max(0, -swing) * 0.68;
+      r.leftArm.rotation.x = swing * 0.75;
+      r.leftForearm.rotation.x = -0.18 - Math.max(0, -swing) * 0.45;
+      r.rightArm.rotation.x = -0.92 + Math.sin(this.elapsed * 1.6 + idx) * 0.08;
+      r.rightArm.rotation.y = Math.sin(this.elapsed * 1.2 + idx) * 0.3;
+      r.rightForearm.rotation.x = -0.24;
+      r.headGroup.rotation.y = Math.sin(this.elapsed * 1.0 + idx * 1.4) * 0.35;
+    });
+
+    if (this.menuStatusHoldTimer <= 0) {
+      const rem = Math.max(1, Math.ceil(24 - this.menuStageTimer));
+      const lvlLabel = (this.levels.levelId ?? 'level-0').replace('level-', 'LEVEL ').toUpperCase();
+      this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${lvlLabel} — チーム3人で探索中（次エリアまで約${rem}秒）`;
+    }
+    this.mainMenu.setMovieStatus(this.menuStatusBanner);
+
+    // 上から見下ろす斜め俯瞰カメラ（チーム全体を映す高さ 11.4m）
+    const desiredCamX = leader.pos.x + Math.sin(this.elapsed * 0.14) * 1.9;
+    const desiredCamY = 11.4;
+    const desiredCamZ = leader.pos.z + 5.0;
+    this.menuCamGoal.set(desiredCamX, desiredCamY, desiredCamZ);
+    this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 3.0));
+    this.camera.lookAt(leader.pos.x, 1.0, leader.pos.z);
+    this.levels.updateLightCulling(this.menuLeaderWorld, dt);
+  }
+
+  private pickNextMenuExplorerTarget(member: {
+    pos: THREE.Vector3;
+    target: THREE.Vector3;
+    lastGrid: { gx: number; gz: number };
+  }): void {
+    const cur = this.levels.worldToGrid(member.pos.x, member.pos.z);
     const dirs: Array<[number, number]> = [
       [1, 0],
       [-1, 0],
@@ -3910,13 +4093,13 @@ export class GameApp {
     }
     if (valid.length === 0) return;
     const forward = valid.filter(
-      (c) => !(c.gx === this.menuExplorerLastGrid.gx && c.gz === this.menuExplorerLastGrid.gz),
+      (c) => !(c.gx === member.lastGrid.gx && c.gz === member.lastGrid.gz),
     );
     const choices = forward.length > 0 ? forward : valid;
     const chosen = choices[Math.floor(Math.random() * choices.length)];
-    this.menuExplorerLastGrid = cur;
+    member.lastGrid = cur;
     const world = this.levels.gridToWorld(chosen.gx, chosen.gz, 0);
-    this.menuExplorerTarget.set(world.x, 0, world.z);
+    member.target.set(world.x, 0, world.z);
   }
 
   private readonly handleResize = (): void => {
