@@ -4837,6 +4837,81 @@ export class GameApp {
     }
   }
 
+  /**
+   * 安全地帯（小部屋）の中に鍵や目標がある／自分が中にいる場合に、
+   * 壁の外から取ろうとせず「必ず扉（doorPos）を経由して出入りする」ための経由地点を返す
+   */
+  private routeThroughShelterDoors(
+    fromPos: THREE.Vector3,
+    goalPos: THREE.Vector3,
+  ): THREE.Vector3 {
+    const rooms = this.levels.shelterRooms;
+    if (rooms.length === 0) return goalPos;
+
+    const isInsideRoom = (p: THREE.Vector3, s: { center: THREE.Vector3 }) =>
+      Math.abs(p.y - Math.max(0, s.center.y - 1.3)) < 2.4 &&
+      Math.abs(p.x - s.center.x) < 4.9 &&
+      Math.abs(p.z - s.center.z) < 4.6;
+
+    const getDoorOutside = (s: { center: THREE.Vector3; doorPos: THREE.Vector3 }, extra = 2.6) => {
+      const dx = s.doorPos.x - s.center.x;
+      const dz = s.doorPos.z - s.center.z;
+      const len = Math.hypot(dx, dz) || 1;
+      return new THREE.Vector3(
+        s.doorPos.x + (dx / len) * extra,
+        fromPos.y,
+        s.doorPos.z + (dz / len) * extra,
+      );
+    };
+
+    const curRoom = rooms.find((s) => isInsideRoom(fromPos, s)) ?? null;
+    const destRoom = rooms.find((s) => isInsideRoom(goalPos, s)) ?? null;
+
+    // 同じ部屋の中にいるなら、そのまま部屋内の目標（鍵やゴール扉）へ直進してOK！
+    if (curRoom && destRoom && curRoom === destRoom) {
+      return goalPos;
+    }
+
+    // 1. 自分が小部屋の中にいて、目標が外にある → まず扉を通って外へ出る！
+    if (curRoom && curRoom !== destRoom) {
+      if (curRoom.closed) curRoom.closed = false;
+      const outside = getDoorOutside(curRoom, 2.8);
+      return outside;
+    }
+
+    // 2. 自分が外にいて、目標が小部屋（鍵部屋・中央ゴール部屋など）の中にある → 必ず扉の正面を経由して中に入る！
+    if (!curRoom && destRoom) {
+      if (destRoom.closed) destRoom.closed = false;
+      const outside = getDoorOutside(destRoom, 2.6);
+      const distToDoor = Math.hypot(fromPos.x - destRoom.doorPos.x, fromPos.z - destRoom.doorPos.z);
+      const distToOutside = Math.hypot(fromPos.x - outside.x, fromPos.z - outside.z);
+      // すでに扉の正面近くにいるなら扉を通って部屋の中へ入る！
+      if (distToOutside < 2.0 || distToDoor < 2.1) {
+        return new THREE.Vector3(destRoom.center.x, fromPos.y, destRoom.center.z);
+      }
+      // 自分が小部屋の「扉と反対側（裏側）」にいる場合は、まず小部屋の横（側面）へ大きく回り込んでから扉正面へ向かう！
+      const doorDirX = destRoom.doorPos.x - destRoom.center.x;
+      const doorDirZ = destRoom.doorPos.z - destRoom.center.z;
+      const doorLen = Math.hypot(doorDirX, doorDirZ) || 1;
+      const fromDirX = fromPos.x - destRoom.center.x;
+      const fromDirZ = fromPos.z - destRoom.center.z;
+      const dot = (fromDirX * doorDirX + fromDirZ * doorDirZ) / doorLen;
+      const lateralDist = Math.abs((fromDirX * -doorDirZ + fromDirZ * doorDirX) / doorLen);
+      if (dot < 1.2 && lateralDist < 5.6) {
+        // 小部屋の壁を避けて横側へ迂回
+        const sideSign = fromDirX * -doorDirZ + fromDirZ * doorDirX >= 0 ? 1 : -1;
+        return new THREE.Vector3(
+          destRoom.center.x + (-doorDirZ / doorLen) * 6.8 * sideSign + (doorDirX / doorLen) * 1.5,
+          fromPos.y,
+          destRoom.center.z + (doorDirX / doorLen) * 6.8 * sideSign + (doorDirZ / doorLen) * 1.5,
+        );
+      }
+      return outside;
+    }
+
+    return goalPos;
+  }
+
   /** 実際のプレイと同じ攻略目標（色紙→パスワード→ブレーカー→出口）へ向かう次のターゲットを設定 */
   private pickMenuObjectiveTarget(
     member: { pos: THREE.Vector3; target: THREE.Vector3; lastGrid: { gx: number; gz: number } },
@@ -4910,7 +4985,7 @@ export class GameApp {
           goalPos = insideEastRamp || atEastTop ? new THREE.Vector3(21, 0, -13) : new THREE.Vector3(21, 4.2, 16.5);
         }
       } else {
-        goalPos = targetPos;
+        goalPos = this.routeThroughShelterDoors(member.pos, targetPos);
       }
       this.menuLockedGoalPos = targetPos.clone();
       member.target.set(goalPos.x, goalPos.y, goalPos.z);
@@ -4936,12 +5011,16 @@ export class GameApp {
     this.menuLockedGoalPos = goalPos.clone();
 
     // Level 2（一直線配管）・Level 7（海）・Level 1 Stage 2（オープン駐車場）は迷路グリッドではないため直接目標へ進む
+    // ただし安全地帯（小部屋）内の鍵やゴール扉へ行く時は必ず扉を経由する！
     if (
       this.levels.isLevel2Corridor ||
       Boolean(this.levels.level7) ||
       this.levels.isLevel1Stage2Parking
     ) {
-      member.target.set(goalPos.x, 0, goalPos.z);
+      const routed = this.levels.isLevel1Stage2Parking
+        ? this.routeThroughShelterDoors(member.pos, goalPos)
+        : goalPos;
+      member.target.set(routed.x, 0, routed.z);
       return;
     }
 
@@ -5385,7 +5464,8 @@ export class GameApp {
           const w = this.levels.gridToWorld(step.gx, step.gz, 0);
           leader.target.set(w.x, leader.pos.y, w.z);
         } else {
-          leader.target.set(betterPos.x, leader.pos.y, betterPos.z);
+          const routed = this.routeThroughShelterDoors(leader.pos, betterPos);
+          leader.target.set(routed.x, leader.pos.y, routed.z);
         }
         this.menuStatusBanner = `👀 途中で${switchedLabel}を発見！そっちへルート変更！`;
         this.menuStatusHoldTimer = 2.0;
@@ -5663,7 +5743,8 @@ export class GameApp {
           if (!underThreat && m.panicTimer <= 0) {
             const nearPickup = this.levels.checkPickup(m.pos, 3.0);
             if (nearPickup) {
-              m.target.set(nearPickup.position.x, 0, nearPickup.position.z);
+              const routedPick = this.routeThroughShelterDoors(m.pos, nearPickup.position);
+              m.target.set(routedPick.x, m.pos.y, routedPick.z);
             }
           }
         } else {
