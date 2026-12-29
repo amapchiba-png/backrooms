@@ -298,6 +298,8 @@ export class AmbientAudio {
       onEnd?: () => void;
       emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
       personality?: 'calm' | 'scared' | 'slang' | 'hot' | 'curious';
+      /** キューに新しい会話が溜まっている時の早口ブースト */
+      rateBoost?: number;
     },
   ): void {
     const finishOnce = (() => {
@@ -347,7 +349,7 @@ export class AmbientAudio {
           ? 2
           : 3;
       let basePitch = baseSpeaker === 1 ? 0.84 : baseSpeaker === 2 ? 1.24 : 1.02;
-      let baseRate = baseSpeaker === 1 ? 1.08 : baseSpeaker === 2 ? 1.14 : 1.11;
+      let baseRate = (baseSpeaker === 1 ? 1.08 : baseSpeaker === 2 ? 1.14 : 1.11) + (opts?.rateBoost ?? 0);
 
       // 性格による声の音程・テンポ差
       if (opts?.personality === 'scared') {
@@ -411,7 +413,7 @@ export class AmbientAudio {
         }
 
         utter.pitch = Math.max(0.62, Math.min(1.65, p));
-        utter.rate = Math.max(0.82, Math.min(1.42, r));
+        utter.rate = Math.max(0.82, Math.min(1.68, r));
         if (chosenVoice) {
           utter.voice = chosenVoice;
         }

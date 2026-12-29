@@ -225,6 +225,7 @@ export class GameApp {
   private readonly menuLeaderWorld = new THREE.Vector3();
   private menuExplorerInitialized = false;
   private menuStageIndex = 0;
+  private menuLevel1Stage: 1 | 2 | 3 | 4 = 1;
   private menuStageTimer = 0;
   private menuStatusBanner = '';
   private menuStatusHoldTimer = 0;
@@ -250,7 +251,7 @@ export class GameApp {
   private menuConversationActive = false;
   private menuNextTurnTimer = 0;
   private menuConversationToken = 0;
-  private menuLastConversationIdx = -1;
+  private menuRecentConversationIds: number[] = [];
   private menuSpeakingName: string | null = null;
   private menuSpeakingEmotion: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert' = 'normal';
 
@@ -4043,25 +4044,55 @@ export class GameApp {
   }
 
   /**
-   * メインメニュー背景用：複数人の防護服プレイヤーチームが「熟練コース」と同じレベル順で攻略・探索・敵回避・会話を行うライブ3Dムービー
+   * メインメニュー背景用：複数人の防護服プレイヤーチームが「熟練コース」と同じレベル順（Level 1 は Stage 1〜4 すべて！）で攻略・探索するライブ3Dムービー
    */
+  private advanceMenuMovieStage(): void {
+    const skilledRoute = DIFFICULTIES.skilled.route;
+    const curLevelId = skilledRoute[this.menuStageIndex % skilledRoute.length];
+    if (curLevelId === 'level-1' && this.menuLevel1Stage < 4) {
+      this.menuLevel1Stage = (this.menuLevel1Stage + 1) as 1 | 2 | 3 | 4;
+      this.initMenuMovieStage(this.menuStageIndex);
+      return;
+    }
+    this.menuLevel1Stage = 1;
+    this.initMenuMovieStage(this.menuStageIndex + 1);
+  }
+
   private initMenuMovieStage(stageIdx: number): void {
     const skilledRoute = DIFFICULTIES.skilled.route;
     this.menuStageIndex = stageIdx % skilledRoute.length;
     const levelId = skilledRoute[this.menuStageIndex];
     const def = getLevelDefinition(levelId);
-    const label = `${def.levelNumber} (${def.name}) [${this.menuStageIndex + 1}/${skilledRoute.length}]`;
+    const l1Stage: 1 | 2 | 3 | 4 = levelId === 'level-1' ? this.menuLevel1Stage : 1;
+    const l1StageNames: Record<1 | 2 | 3 | 4, string> = {
+      1: '1/4 色パスワード駐車場',
+      2: '2/4 鍵集め駐車場',
+      3: '3/4 暗闇の地下3階立体駐車場',
+      4: '4/4 停電2階建て駐車場',
+    };
+    const stageSuffix = levelId === 'level-1' ? ` [${l1StageNames[l1Stage]}]` : '';
+    const label = `${def.levelNumber}${stageSuffix} (${this.menuStageIndex + 1}/${skilledRoute.length})`;
     this.menuStageTimer = 0;
 
-    this.levels.load(levelId, this.menuStageIndex + 1, 1, 'menu_demo');
+    this.levels.load(levelId, this.menuStageIndex + 1, l1Stage, 'menu_demo');
     this.levels.setCeilingVisible(this.menuIsPov);
 
     // 実際のプレイと完全に同じ敵設定を使用！（本来敵がいない階層には絶対に敵を出さない）
+    const isL1S4 = levelId === 'level-1' && l1Stage === 4;
     const actualEnemyCount =
-      levelId === 'level-1' || levelId === 'level-2' || levelId === 'level-7'
+      (levelId === 'level-1' && l1Stage === 1) || levelId === 'level-2' || levelId === 'level-7'
         ? 0
-        : def.enemyCount;
-    const actualEnemyStyle = levelId === 'level-3' ? 'hound' : def.enemyStyle;
+        : isL1S4
+          ? 6
+          : def.enemyCount;
+    const actualEnemyStyle =
+      levelId === 'level-1'
+        ? isL1S4
+          ? 'smiler'
+          : 'skin_stealer'
+        : levelId === 'level-3'
+          ? 'hound'
+          : def.enemyStyle;
     this.enemies.spawnForLevel(
       this.levels,
       actualEnemyCount,
@@ -4071,6 +4102,7 @@ export class GameApp {
     );
 
     const spawn = this.levels.getSpawnPosition();
+    const spawnFloorY = Math.max(0, spawn.y - 1.6);
     const offsets: Array<[number, number]> = [
       [0, 0],
       [-0.85, 0.75],
@@ -4078,7 +4110,7 @@ export class GameApp {
     ];
     this.menuExplorers.forEach((m, idx) => {
       const [ox, oz] = offsets[idx] ?? [0, 0];
-      m.pos.set(spawn.x + ox, 0, spawn.z + oz);
+      m.pos.set(spawn.x + ox, spawnFloorY, spawn.z + oz);
       m.target.copy(m.pos);
       m.lastGrid = this.levels.worldToGrid(m.pos.x, m.pos.z);
       m.downedTimer = 0;
@@ -4088,7 +4120,7 @@ export class GameApp {
         this.pickMenuObjectiveTarget(m, null);
       }
     });
-    this.menuLeaderWorld.set(spawn.x, 1.6, spawn.z);
+    this.menuLeaderWorld.set(spawn.x, spawnFloorY + 1.6, spawn.z);
     this.levels.updateLightCulling(this.menuLeaderWorld, 1.0);
     this.menuStatusBanner = `🎥 熟練 ${this.menuStageIndex + 1}/${skilledRoute.length} // ${label}`;
     this.menuStatusHoldTimer = 2.6;
@@ -4098,9 +4130,15 @@ export class GameApp {
     const objectiveHint =
       this.levels.colorClues.length > 0
         ? '色紙4枚を見つけてパスポ解除するステージだね'
-        : this.levels.breakerPanels.length > 0
-          ? `ブレーカー${this.levels.breakerPanels.length}個全部直さないとエレベ開かないやつだ！`
-          : '出口を見つけて自力で脱出するエリアだね';
+        : this.levels.isLevel1Stage2Parking
+          ? '4つの鍵を集めて中央の鍵穴扉を開ける駐車場だね'
+          : this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0
+            ? '停電に気をつけながら当たり扉を探す2階建て駐車場だね'
+            : this.levels.isLevel1MultiStoryParking
+              ? 'スロープを使って地下3階からエレベ階まで登る暗闇駐車場だね'
+              : this.levels.breakerPanels.length > 0
+                ? `ブレーカー${this.levels.breakerPanels.length}個全部直さないとエレベ開かないやつだ！`
+                : '出口を見つけて自力で脱出するエリアだね';
 
     const enterConvos: Array<
       Array<{
@@ -4192,7 +4230,11 @@ export class GameApp {
     const displaySpeaker = this.formatMenuSpeakerName(next.speaker);
     this.mainMenu.pushMovieDialogue(displaySpeaker, next.text, next.tone);
 
-    const estSec = Math.max(2.2, Math.min(7.8, next.text.length * 0.145 + 1.1));
+    // 話している時に新しい会話が2つ以上溜まっていたら少し早口でテンポよく喋る！
+    const queuedCount = this.menuConversationQueue.length;
+    const rateBoost = queuedCount >= 2 ? Math.min(0.32, 0.18 + (queuedCount - 2) * 0.05) : 0;
+    const speedFactor = 1 / (1 + rateBoost);
+    const estSec = Math.max(1.8, Math.min(7.8, (next.text.length * 0.145 + 1.1) * speedFactor));
     this.menuNextTurnTimer = estSec;
 
     const member = this.menuExplorers.find((m) => m.name === next.speaker);
@@ -4215,10 +4257,11 @@ export class GameApp {
         interrupt: interruptAudio,
         emotion: resolvedEmotion,
         personality: member?.personality,
+        rateBoost,
         onEnd: () => {
           if (this.menuConversationToken !== token) return;
           this.menuSpeakingName = null;
-          this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, 0.35);
+          this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, queuedCount >= 2 ? 0.18 : 0.35);
         },
       });
     }
@@ -4412,12 +4455,31 @@ export class GameApp {
       ],
     ];
 
-    let idx = Math.floor(Math.random() * conversations.length);
-    if (conversations.length > 1 && idx === this.menuLastConversationIdx) {
-      idx = (idx + 1) % conversations.length;
+    // 直近5件と被らないように完全ランダム選択し、さらに3人の発話担当も毎回ランダムにシャッフル！
+    const candidates = conversations
+      .map((_, i) => i)
+      .filter((i) => !this.menuRecentConversationIds.includes(i));
+    const pool = candidates.length > 0 ? candidates : conversations.map((_, i) => i);
+    const idx = pool[Math.floor(Math.random() * pool.length)];
+    this.menuRecentConversationIds.push(idx);
+    if (this.menuRecentConversationIds.length > 5) {
+      this.menuRecentConversationIds.shift();
     }
-    this.menuLastConversationIdx = idx;
-    return conversations[idx];
+
+    const roles = ['Hazmat-1', 'Hazmat-2', 'Hazmat-3'];
+    for (let i = roles.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [roles[i], roles[j]] = [roles[j], roles[i]];
+    }
+    const roleMap: Record<string, string> = {
+      'Hazmat-1': roles[0],
+      'Hazmat-2': roles[1],
+      'Hazmat-3': roles[2],
+    };
+    return conversations[idx].map((turn) => ({
+      ...turn,
+      speaker: roleMap[turn.speaker] ?? turn.speaker,
+    }));
   }
 
   /** グリッド上のBFS最短経路で、fromPosからgoalPosへ向かう次の1マスを返す */
@@ -4565,6 +4627,55 @@ export class GameApp {
         }
       }
       goalPos = best.position;
+    } else if (this.levels.isLevel1Stage2Parking && this.levels.exitLocked) {
+      // 1.5 Level 1 Stage 2（鍵集め 20×20駐車場）：未取得の鍵を4つ集めてから中央扉へ！
+      const keys = this.levels.pickups.filter((p) => p.kind === 'key');
+      if (keys.length > 0) {
+        let best = keys[0];
+        let bestD = Infinity;
+        for (const k of keys) {
+          const d = Math.hypot(k.position.x - member.pos.x, k.position.z - member.pos.z);
+          if (d < bestD) {
+            bestD = d;
+            best = k;
+          }
+        }
+        goalPos = best.position;
+      } else {
+        goalPos = this.levels.getExitPosition();
+      }
+    } else if (this.levels.isLevel1MultiStoryParking) {
+      // 1.6 Level 1 Stage 3（地下3階立体駐車場）＆ Stage 4（停電2階建て駐車場）
+      const targetPos =
+        this.levels.randomDoors.length > 0
+          ? (this.levels.randomDoors.find((d) => !d.tried) ?? this.levels.randomDoors.find((d) => d.isRealExit))?.position ??
+            this.levels.getExitPosition()
+          : this.levels.getExitPosition();
+      const curFloor = Math.round(member.pos.y / 4.2);
+      const targetFloor = Math.round(Math.max(0, targetPos.y - 0.5) / 4.2);
+      if (curFloor < targetFloor) {
+        // 上の階へ行くためスロープを経由（0→1Fは東スロープ X=21, Z=-10→+14 ／ 1→2Fは西スロープ X=-21, Z=+14→-10）
+        if (curFloor === 0) {
+          const onEastRamp = member.pos.x >= 16.5 && member.pos.x <= 25.5 && member.pos.z >= -12 && member.pos.z <= 15;
+          goalPos = onEastRamp ? new THREE.Vector3(21, 4.2, 16) : new THREE.Vector3(21, 0, -11.5);
+        } else {
+          const onWestRamp = member.pos.x >= -25.5 && member.pos.x <= -16.5 && member.pos.z >= -12 && member.pos.z <= 15;
+          goalPos = onWestRamp ? new THREE.Vector3(-21, 8.4, -12) : new THREE.Vector3(-21, 4.2, 15.5);
+        }
+      } else if (curFloor > targetFloor) {
+        // 下の階へ降りるスロープを経由
+        if (curFloor === 2) {
+          const onWestRamp = member.pos.x >= -25.5 && member.pos.x <= -16.5 && member.pos.z >= -12 && member.pos.z <= 15;
+          goalPos = onWestRamp ? new THREE.Vector3(-21, 4.2, 16) : new THREE.Vector3(-21, 8.4, -11.5);
+        } else {
+          const onEastRamp = member.pos.x >= 16.5 && member.pos.x <= 25.5 && member.pos.z >= -12 && member.pos.z <= 15;
+          goalPos = onEastRamp ? new THREE.Vector3(21, 0, -12) : new THREE.Vector3(21, 4.2, 15.5);
+        }
+      } else {
+        goalPos = targetPos;
+      }
+      member.target.set(goalPos.x, goalPos.y, goalPos.z);
+      return;
     } else if (this.levels.breakerPanels.some((b) => !b.fixed)) {
       // 2. 未修理のブレーカー（Level 3）
       let best = this.levels.breakerPanels.find((b) => !b.fixed)!;
@@ -4583,8 +4694,12 @@ export class GameApp {
       goalPos = this.levels.getExitPosition();
     }
 
-    // Level 2（一直線配管）や Level 7（オープンオーシャン）は迷路グリッドではないため、直接目標へ進む
-    if (this.levels.isLevel2Corridor || Boolean(this.levels.level7)) {
+    // Level 2（一直線配管）・Level 7（海）・Level 1 Stage 2（オープン駐車場）は迷路グリッドではないため直接目標へ進む
+    if (
+      this.levels.isLevel2Corridor ||
+      Boolean(this.levels.level7) ||
+      this.levels.isLevel1Stage2Parking
+    ) {
       member.target.set(goalPos.x, 0, goalPos.z);
       return;
     }
@@ -4798,8 +4913,60 @@ export class GameApp {
       }
     }
 
+    // (b-2) Level 1 Stage 2（鍵集め駐車場）：鍵を4つ集めて出口付近へ来たら4鍵穴扉を解錠！
+    if (
+      this.levels.isLevel1Stage2Parking &&
+      this.levels.exitLocked &&
+      this.levels.pickups.every((p) => p.kind !== 'key') &&
+      distToExit < 4.5
+    ) {
+      this.levels.unlockExit();
+      this.menuStatusBanner = `🔓 鍵を4つ全部差し込んだ！中央の扉が開いた！`;
+      this.menuStatusHoldTimer = 2.6;
+      this.startMenuConversation(
+        [
+          { speaker: 'Hazmat-1', text: 'よし、4つの鍵を全部差し込んだぞ！扉が開いた！', tone: 'item', emotion: 'excited' },
+          { speaker: 'Hazmat-3', text: 'ナイス！このまま次の地下立体駐車場へ進もうぜ！', tone: 'normal', emotion: 'excited' },
+        ],
+        false,
+        true,
+      );
+    }
+
+    // (b-3) Level 1 Stage 4（停電2階建て駐車場）：安全地帯の扉を順番に調べて当たり扉を見つけたら次階層へ！
+    if (this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0) {
+      for (const d of this.levels.randomDoors) {
+        if (d.tried && !d.isRealExit) continue;
+        if (Math.abs(leader.pos.y - Math.max(0, d.position.y - 1.3)) > 2.4) continue;
+        if (Math.hypot(leader.pos.x - d.position.x, leader.pos.z - d.position.z) < 2.6) {
+          d.tried = true;
+          if (d.isRealExit) {
+            this.startMenuConversation(
+              [
+                { speaker: leader.name, text: '当たり扉みっけ！！ Level 2 への入口が開いたぞ！！', tone: 'item', emotion: 'excited' },
+                { speaker: 'Hazmat-2', text: 'やったー！停電駐車場ついに突破だね！', tone: 'normal', emotion: 'excited' },
+              ],
+              false,
+              true,
+            );
+            this.advanceMenuMovieStage();
+            return;
+          } else {
+            this.menuStatusBanner = `🚪 ハズレ扉だった…別の安全地帯の扉を探し中！`;
+            this.menuStatusHoldTimer = 2.0;
+            this.pickMenuObjectiveTarget(leader, null);
+          }
+          break;
+        }
+      }
+    }
+
     // (d) 出口が解錠済みで、実際に歩いて出口（ノークリップ壁・エレベーターかご含む）に到達した時だけ次のステージへ！
-    if (!this.levels.exitLocked && (distToExit < 2.25 || this.levels.isNearExit(leader.pos))) {
+    if (
+      !this.levels.exitLocked &&
+      !(this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0) &&
+      (distToExit < 2.4 || this.levels.isNearExit(new THREE.Vector3(leader.pos.x, leader.pos.y + 1.6, leader.pos.z)))
+    ) {
       this.startMenuConversation(
         [
           { speaker: 'Hazmat-2', text: 'やった、出口にたどり着いたよ！ちゃんとクリアできたね！', tone: 'item', emotion: 'excited' },
@@ -4808,12 +4975,12 @@ export class GameApp {
         false,
         true,
       );
-      this.initMenuMovieStage(this.menuStageIndex + 1);
+      this.advanceMenuMovieStage();
       return;
     }
 
     // 2. 敵のAI＆アニメーションを更新し、最も近い敵の位置を把握
-    this.menuLeaderWorld.set(leader.pos.x, 1.6, leader.pos.z);
+    this.menuLeaderWorld.set(leader.pos.x, leader.pos.y + 1.6, leader.pos.z);
     const enemyRes = this.enemies.update(dt, this.elapsed, this.menuLeaderWorld, this.levels, {
       flashlightOn: true,
       playerYaw: leader.yaw,
@@ -5126,7 +5293,14 @@ export class GameApp {
         const step = Math.min(dist, speed * dt);
         m.pos.x += (toX / dist) * step;
         m.pos.z += (toZ / dist) * step;
-        this.levels.resolveCollision(m.pos, 0.36);
+        if (this.levels.isLevel1MultiStoryParking) {
+          // 多層駐車場では床＋スロープの高さを resolveCollision で自動追従させる
+          const probe = new THREE.Vector3(m.pos.x, m.pos.y + 1.6, m.pos.z);
+          this.levels.resolveCollision(probe, 0.36);
+          m.pos.set(probe.x, Math.max(0, probe.y - 1.6), probe.z);
+        } else {
+          this.levels.resolveCollision(m.pos, 0.36);
+        }
         const desiredYaw = Math.atan2(-toX, -toZ);
         let diff = desiredYaw - m.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -5318,7 +5492,7 @@ export class GameApp {
     if (this.menuIsPov) {
       const isDownedPov = activePovMember.downedTimer > 0;
       const bobY = isDownedPov ? 0 : Math.abs(Math.cos(activePovMember.walkPhase)) * 0.05;
-      const eyeY = isDownedPov ? 0.62 : 1.62 + bobY;
+      const eyeY = activePovMember.pos.y + (isDownedPov ? 0.62 : 1.62 + bobY);
       const viewYaw = activePovMember.yaw + this.menuPovLookYawOffset;
       const lookX = -Math.sin(viewYaw);
       const lookZ = -Math.cos(viewYaw);
@@ -5326,20 +5500,20 @@ export class GameApp {
       this.camera.position.set(activePovMember.pos.x, eyeY, activePovMember.pos.z);
       this.camera.lookAt(
         activePovMember.pos.x + lookX * 6 + Math.sin(this.elapsed * 1.1 + this.menuPovMemberIdx) * 0.3,
-        (isDownedPov ? 0.58 : 1.56) + pitchOffset + Math.sin(this.elapsed * 1.8) * 0.05,
+        activePovMember.pos.y + (isDownedPov ? 0.58 : 1.56) + pitchOffset + Math.sin(this.elapsed * 1.8) * 0.05,
         activePovMember.pos.z + lookZ * 6 + Math.cos(this.elapsed * 1.1 + this.menuPovMemberIdx) * 0.3,
       );
     } else {
       // 中央長押しドラッグで360°自在に回転できる俯瞰オービットカメラ！
       const orbitDist = 12.4;
       const horiz = Math.cos(this.menuCamOrbitPitch) * orbitDist;
-      const camY = Math.max(2.8, Math.sin(this.menuCamOrbitPitch) * orbitDist + 1.8);
+      const camY = leader.pos.y + Math.max(2.8, Math.sin(this.menuCamOrbitPitch) * orbitDist + 1.8);
       const yaw = this.menuCamOrbitYaw + Math.sin(this.elapsed * 0.14) * 0.12;
       const desiredCamX = leader.pos.x + Math.sin(yaw) * horiz;
       const desiredCamZ = leader.pos.z + Math.cos(yaw) * horiz;
       this.menuCamGoal.set(desiredCamX, camY, desiredCamZ);
       this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 6.0));
-      this.camera.lookAt(leader.pos.x, 1.0, leader.pos.z);
+      this.camera.lookAt(leader.pos.x, leader.pos.y + 1.0, leader.pos.z);
     }
     this.levels.updateLightCulling(this.menuLeaderWorld, dt);
   }
