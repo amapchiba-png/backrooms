@@ -100,13 +100,51 @@ export const COOKED_DISH_CATALOG: Record<
   wretch_ramen: { name: 'レッチの激辛スタミナラーメン', emoji: '🍜', powerBonus: 36, luckBonus: 18, speedCutSec: 55 },
 };
 
+interface BattlePopup {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  life: number;
+}
+
+interface BattleSlash {
+  x: number;
+  y: number;
+  dir: 1 | -1;
+  color: string;
+  life: number;
+}
+
+const ARENA_W = 580;
+const ARENA_H = 178;
+
 export class EntityBreedingModal {
   readonly root: HTMLDivElement;
   private readonly inventory: InventoryManager;
   private readonly onClose: () => void;
   private readonly bodyEl: HTMLDivElement;
   private readonly logEl: HTMLDivElement;
+  private readonly battleWrapEl: HTMLDivElement;
+  private readonly battleCanvas: HTMLCanvasElement;
+  private readonly bctx: CanvasRenderingContext2D;
   private tickTimer: number | null = null;
+  private rafId: number | null = null;
+  private lastRafTs = 0;
+  private animTime = 0;
+  private attackCooldown = 0.7;
+  private enemyAttackCooldown = 1.55;
+  private leaderDash = 0;
+  private enemyDash = 0;
+  private leaderHurt = 0;
+  private enemyHurt = 0;
+  private leaderHpRatio = 1;
+  private enemyHpRatio = 1;
+  private lastBattleResult: 'none' | 'win' | 'lose' = 'none';
+  private resultBannerTimer = 0;
+  private popups: BattlePopup[] = [];
+  private slashes: BattleSlash[] = [];
   private lastLog =
     '最初のエンティティが「👑リーダー」になります！戦う敵を選び、飲食類やぬいぐるみを渡して冒険へ送り出そう（リーダーがやられると失敗・代わりにアーモンドウォーターがもらえます）。';
 
@@ -125,13 +163,19 @@ export class EntityBreedingModal {
           </div>
           <button class="btn btn-secondary" data-action="close">閉じる</button>
         </div>
+        <div data-battle-wrap style="display:flex;justify-content:center;">
+          <canvas width="${ARENA_W}" height="${ARENA_H}" data-battle-canvas style="width:100%;max-width:580px;height:auto;border-radius:12px;border:1px solid rgba(250,204,21,0.4);background:#1b170a;"></canvas>
+        </div>
         <div class="play-status-banner" data-breed-log></div>
-        <div data-breed-body style="max-height:64vh;overflow-y:auto;padding-right:4px;"></div>
+        <div data-breed-body style="max-height:52vh;overflow-y:auto;padding-right:4px;"></div>
       </div>
     `;
 
     this.bodyEl = this.root.querySelector('[data-breed-body]')!;
     this.logEl = this.root.querySelector('[data-breed-log]')!;
+    this.battleWrapEl = this.root.querySelector('[data-battle-wrap]')!;
+    this.battleCanvas = this.root.querySelector('[data-battle-canvas]')!;
+    this.bctx = this.battleCanvas.getContext('2d')!;
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
   }
 
@@ -144,6 +188,18 @@ export class EntityBreedingModal {
         this.updateTimerOnly();
       }
     }, 1000);
+
+    this.lastRafTs = performance.now();
+    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    const loop = (ts: number) => {
+      if (this.root.classList.contains('hidden')) return;
+      const dt = Math.min(0.05, Math.max(0.004, (ts - this.lastRafTs) / 1000));
+      this.lastRafTs = ts;
+      this.stepBattleAnim(dt);
+      this.drawBattleArena();
+      this.rafId = requestAnimationFrame(loop);
+    };
+    this.rafId = requestAnimationFrame(loop);
   }
 
   close(): void {
@@ -152,7 +208,333 @@ export class EntityBreedingModal {
       window.clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
     this.onClose();
+  }
+
+  private stepBattleAnim(dt: number): void {
+    this.animTime += dt;
+    this.leaderDash = Math.max(0, this.leaderDash - dt * 3.4);
+    this.enemyDash = Math.max(0, this.enemyDash - dt * 3.4);
+    this.leaderHurt = Math.max(0, this.leaderHurt - dt * 3.8);
+    this.enemyHurt = Math.max(0, this.enemyHurt - dt * 3.8);
+    if (this.resultBannerTimer > 0) {
+      this.resultBannerTimer = Math.max(0, this.resultBannerTimer - dt);
+      if (this.resultBannerTimer <= 0) {
+        this.lastBattleResult = 'none';
+      }
+    }
+
+    const b = this.inventory.entityBreeding;
+    const adv = b.adventure;
+    const isFighting = Boolean(adv?.active && b.companions.length > 0 && Date.now() < adv.endsAt);
+
+    if (isFighting && adv) {
+      const totalDur = Math.max(1000, adv.endsAt - adv.startedAt);
+      const prog = Math.max(0, Math.min(1, (Date.now() - adv.startedAt) / totalDur));
+      const foe = getBreedBattleEnemySpec(adv.targetEnemy ?? b.selectedTargetEnemy);
+      const winRate = this.calcLeaderWinRate(foe.power, adv.powerBonus);
+
+      // 冒険の進行に合わせて敵とリーダーのHPバーが白熱した攻防を描く
+      this.enemyHpRatio = Math.max(0.12, 1 - prog * 0.85 + Math.sin(this.animTime * 2.1) * 0.04);
+      const dangerCurve = (1 - winRate) * 0.72;
+      this.leaderHpRatio = Math.max(
+        0.18,
+        1 - prog * (0.28 + dangerCurve) + Math.cos(this.animTime * 1.9) * 0.04,
+      );
+
+      this.attackCooldown -= dt;
+      if (this.attackCooldown <= 0) {
+        this.attackCooldown = 0.85 + Math.random() * 0.55;
+        this.leaderDash = 1;
+        this.enemyHurt = 1;
+        const dmg = Math.max(6, Math.round(this.calcLeaderAndTeamPower(adv.powerBonus).totalBattlePower * (0.35 + Math.random() * 0.25)));
+        this.slashes.push({ x: ARENA_W * 0.72, y: 108, dir: 1, color: '#fef08a', life: 0.32 });
+        this.popups.push({
+          x: ARENA_W * 0.72 + (Math.random() - 0.5) * 24,
+          y: 76,
+          vy: -42,
+          text: `-${dmg}`,
+          color: '#fde047',
+          life: 0.75,
+        });
+      }
+
+      this.enemyAttackCooldown -= dt;
+      if (this.enemyAttackCooldown <= 0) {
+        this.enemyAttackCooldown = 1.25 + Math.random() * 0.75;
+        this.enemyDash = 1;
+        this.leaderHurt = 1;
+        const eDmg = Math.max(4, Math.round(foe.power * (0.22 + Math.random() * 0.2)));
+        this.slashes.push({ x: ARENA_W * 0.28, y: 108, dir: -1, color: '#f87171', life: 0.32 });
+        this.popups.push({
+          x: ARENA_W * 0.28 + (Math.random() - 0.5) * 24,
+          y: 76,
+          vy: -42,
+          text: `-${eDmg}`,
+          color: '#fca5a5',
+          life: 0.75,
+        });
+      }
+    } else if (this.lastBattleResult === 'win') {
+      this.enemyHpRatio = 0;
+      this.leaderHpRatio = Math.max(0.45, this.leaderHpRatio);
+    } else if (this.lastBattleResult === 'lose') {
+      this.leaderHpRatio = 0;
+      this.enemyHpRatio = Math.max(0.25, this.enemyHpRatio);
+    } else {
+      this.leaderHpRatio = 1;
+      this.enemyHpRatio = 1;
+    }
+
+    for (let i = this.popups.length - 1; i >= 0; i--) {
+      const p = this.popups[i];
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) this.popups.splice(i, 1);
+    }
+    for (let i = this.slashes.length - 1; i >= 0; i--) {
+      const s = this.slashes[i];
+      s.life -= dt;
+      if (s.life <= 0) this.slashes.splice(i, 1);
+    }
+  }
+
+  private drawBattleArena(): void {
+    const ctx = this.bctx;
+    const b = this.inventory.entityBreeding;
+    this.battleWrapEl.classList.toggle('hidden', b.companions.length === 0);
+    if (b.companions.length === 0) return;
+
+    const adv = b.adventure;
+    const isFighting = Boolean(adv?.active && Date.now() < adv.endsAt);
+    const isReadyToClaim = Boolean(adv?.active && Date.now() >= adv.endsAt);
+    const leader = b.companions[0];
+    const leaderSpec = getBreedEntitySpec(leader.archetype);
+    const leaderWeapon = leader.weaponId ? b.weapons.find((w) => w.id === leader.weaponId) : undefined;
+    const foe = getBreedBattleEnemySpec(adv?.active ? adv.targetEnemy : b.selectedTargetEnemy);
+
+    ctx.clearRect(0, 0, ARENA_W, ARENA_H);
+
+    // 1. Backrooms Level 0 風 2D背景（黄色い壁紙＋縦ストライプ＋床＋蛍光灯）
+    const wallG = ctx.createLinearGradient(0, 0, 0, 128);
+    wallG.addColorStop(0, '#5a4d1e');
+    wallG.addColorStop(1, '#8c7a32');
+    ctx.fillStyle = wallG;
+    ctx.fillRect(0, 0, ARENA_W, 128);
+
+    ctx.fillStyle = 'rgba(40, 32, 8, 0.22)';
+    for (let x = 0; x < ARENA_W; x += 36) {
+      ctx.fillRect(x, 0, 10, 128);
+    }
+    // 天井の蛍光灯（ほのかにチラつく）
+    const flicker = Math.sin(this.animTime * 23) > 0.94 ? 0.5 : 0.92;
+    ctx.fillStyle = `rgba(254, 249, 195, ${flicker})`;
+    for (const lx of [110, 290, 470]) {
+      ctx.fillRect(lx - 32, 6, 64, 7);
+    }
+
+    // 床と巾木
+    ctx.fillStyle = '#3f3518';
+    ctx.fillRect(0, 124, ARENA_W, 6);
+    const floorG = ctx.createLinearGradient(0, 130, 0, ARENA_H);
+    floorG.addColorStop(0, '#5c5024');
+    floorG.addColorStop(1, '#2c250e');
+    ctx.fillStyle = floorG;
+    ctx.fillRect(0, 130, ARENA_W, ARENA_H - 130);
+
+    // 2. 上部バトルステータスバー（タイトル＆進行度）
+    ctx.fillStyle = 'rgba(10, 14, 24, 0.72)';
+    ctx.fillRect(10, 16, ARENA_W - 20, 26);
+    ctx.strokeStyle = isFighting ? 'rgba(250, 204, 21, 0.55)' : 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(10, 16, ARENA_W - 20, 26);
+
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (isFighting && adv) {
+      const remSec = Math.max(0, Math.ceil((adv.endsAt - Date.now()) / 1000));
+      const m = Math.floor(remSec / 60);
+      const s = remSec % 60;
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(`⚔️ BATTLE LIVE!  👑${leader.nickname} vs ${foe.name}  (残り ${m}:${String(s).padStart(2, '0')})`, ARENA_W / 2, 29);
+    } else if (isReadyToClaim) {
+      ctx.fillStyle = '#86efac';
+      ctx.fillText(`🎉 戦闘終了！下の「結果＆報酬を受け取る」ボタンを押そう！`, ARENA_W / 2, 29);
+    } else if (this.lastBattleResult === 'win') {
+      ctx.fillStyle = '#86efac';
+      ctx.fillText(`🏆 VICTORY!! 👑${leader.nickname} が ${foe.name} を撃破しました！`, ARENA_W / 2, 29);
+    } else if (this.lastBattleResult === 'lose') {
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillText(`💥 リーダー敗北…代わりに 🧴アーモンドウォーター を獲得！`, ARENA_W / 2, 29);
+    } else {
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(`🧭 出撃待機中 — 飲食・ぬいぐるみ・料理を渡すとバトル開始！`, ARENA_W / 2, 29);
+    }
+
+    // 3. 左側：仲間エンティティ（控えメンバー）＋ 👑リーダー
+    const allies = b.companions.slice(1, 5);
+    allies.forEach((ally, idx) => {
+      const aSpec = getBreedEntitySpec(ally.archetype);
+      const ax = 48 + (idx % 2) * 34 + Math.sin(this.animTime * 4 + idx) * (isFighting ? 6 : 2);
+      const ay = 136 - Math.floor(idx / 2) * 16 - Math.abs(Math.sin(this.animTime * (isFighting ? 7 : 3) + idx)) * 6;
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      ctx.beginPath();
+      ctx.ellipse(ax, ay + 12, 14, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(aSpec.emoji, ax, ay);
+    });
+    if (b.companions.length > 5) {
+      ctx.fillStyle = '#fef08a';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(`+${b.companions.length - 5}体`, 46, 98);
+    }
+
+    // 👑リーダー描画
+    const lBaseX = 166;
+    const lX = lBaseX + this.leaderDash * 145 - this.leaderHurt * 18;
+    const lJump =
+      this.lastBattleResult === 'win'
+        ? Math.abs(Math.sin(this.animTime * 9)) * 20
+        : isFighting
+          ? Math.abs(Math.sin(this.animTime * 7.5)) * 10
+          : Math.sin(this.animTime * 3) * 3;
+    const lY = 122 - lJump;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.beginPath();
+    ctx.ellipse(lX, 142, 24, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(lX, lY);
+    if (this.lastBattleResult === 'lose') {
+      ctx.rotate(-Math.PI / 2);
+      ctx.translate(-12, 6);
+    } else if (this.leaderHurt > 0.2) {
+      ctx.rotate(-0.22 * this.leaderHurt);
+    }
+    ctx.font = '42px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(leaderSpec.emoji, 0, 0);
+    if (this.lastBattleResult !== 'lose') {
+      ctx.font = '18px sans-serif';
+      ctx.fillText('👑', 0, -30);
+    }
+    if (leaderWeapon && this.lastBattleResult !== 'lose') {
+      ctx.save();
+      ctx.translate(22, -4);
+      ctx.rotate(this.leaderDash * 0.9 - 0.25);
+      ctx.font = '22px sans-serif';
+      ctx.fillText(leaderWeapon.emoji, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 失敗時は救護のアーモンドウォーターを表示
+    if (this.lastBattleResult === 'lose') {
+      const wy = 112 + Math.sin(this.animTime * 6) * 4;
+      ctx.font = '28px sans-serif';
+      ctx.fillText('🧴', lX + 46, wy);
+    }
+
+    // リーダーHPバー
+    this.drawHpBar(ctx, 114, 52, 104, 10, this.leaderHpRatio, '#4ade80', `👑 ${leader.nickname}`);
+
+    // 4. 右側：選択中の対戦相手の敵
+    const eBaseX = ARENA_W - 154;
+    const eX = eBaseX - this.enemyDash * 145 + this.enemyHurt * 18;
+    const eBob = isFighting ? Math.abs(Math.sin(this.animTime * 6.5 + 1)) * 9 : Math.sin(this.animTime * 2.6) * 3;
+    const eY = 120 - eBob;
+
+    if (this.lastBattleResult !== 'win') {
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.beginPath();
+      ctx.ellipse(eX, 142, 28, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(eX, eY);
+      if (this.enemyHurt > 0.2) {
+        ctx.rotate(0.24 * this.enemyHurt);
+      }
+      ctx.font = '48px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(foe.emoji, 0, 0);
+      ctx.restore();
+    } else {
+      ctx.font = '30px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('💫', eBaseX, 118 + Math.sin(this.animTime * 8) * 6);
+    }
+
+    // 敵HPバー
+    this.drawHpBar(ctx, ARENA_W - 216, 52, 116, 10, this.enemyHpRatio, '#ef4444', `${foe.name} (強さ${foe.power})`);
+
+    // 5. 斬撃エフェクト＆ダメージ数字ポップアップ
+    for (const s of this.slashes) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, s.life / 0.32);
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(s.x - 22 * s.dir, s.y - 22);
+      ctx.lineTo(s.x + 22 * s.dir, s.y + 20);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(s.x - 10 * s.dir, s.y - 26);
+      ctx.lineTo(s.x + 26 * s.dir, s.y + 8);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const p of this.popups) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, p.life / 0.75));
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.strokeStyle = '#09090b';
+      ctx.lineWidth = 3;
+      ctx.strokeText(p.text, p.x, p.y);
+      ctx.fillStyle = p.color;
+      ctx.fillText(p.text, p.x, p.y);
+      ctx.restore();
+    }
+  }
+
+  private drawHpBar(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    ratio: number,
+    color: string,
+    label: string,
+  ): void {
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(label, x, y - 2);
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = color;
+    ctx.fillRect(x + 1, y + 1, Math.max(0, (w - 2) * Math.max(0, Math.min(1, ratio))), h - 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, y, w, h);
   }
 
   private setLog(msg: string): void {
@@ -267,6 +649,10 @@ export class EntityBreedingModal {
       targetEnemy,
     };
     this.inventory.commitBreedingState();
+    this.lastBattleResult = 'none';
+    this.resultBannerTimer = 0;
+    this.leaderHpRatio = 1;
+    this.enemyHpRatio = 1;
     this.setLog(
       `🚀 👑リーダー率いる <strong>${b.companions.length}体</strong> が「${label}」を受け取り、<strong>${foe.emoji} ${foe.name}</strong> の討伐冒険へ出発しました！`,
     );
@@ -314,6 +700,8 @@ export class EntityBreedingModal {
     if (!leaderWon) {
       // リーダーがやられて冒険失敗！その代わりアーモンドウォーターを1個くれる！
       b.adventure = null;
+      this.lastBattleResult = 'lose';
+      this.resultBannerTimer = 6.0;
       const addedWater = this.inventory.addItem('almond_water');
       if (!addedWater) {
         this.inventory.addCraneCredits(3);
@@ -376,6 +764,8 @@ export class EntityBreedingModal {
     b.defeatedEnemies[foe.archetype] = (b.defeatedEnemies[foe.archetype] ?? 0) + defeatCount;
 
     b.adventure = null;
+    this.lastBattleResult = 'win';
+    this.resultBannerTimer = 6.0;
     this.inventory.commitBreedingState();
 
     const parts: string[] = [];
