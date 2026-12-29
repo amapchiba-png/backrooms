@@ -1121,7 +1121,9 @@ export class GameApp {
     if (this.mode === 'playing') {
       this.player.setActive(false);
     }
-    this.mapViewerModal.open();
+    const playerMapPos =
+      this.mode === 'playing' ? this.levels.getPlayerMapGridPos(this.player.position) : null;
+    this.mapViewerModal.open(playerMapPos);
   }
 
   private openShop(): void {
@@ -1146,6 +1148,7 @@ export class GameApp {
     const s = this.settings.current;
     this.hud.setHintMode(s.hintMode);
     this.enemies.setAppearanceMode(s.enemyAppearance);
+    this.player.setMotionSicknessMode(s.motionSicknessMode);
     setPlushTextureMode(s.plushTextureMode);
     this.hud.renderQuickHandBar();
     this.levels.refreshPlushSprites();
@@ -2964,6 +2967,38 @@ export class GameApp {
       }
     }
 
+    // 正気度が 0 になったら死亡！
+    if (this.player.sanity <= 0 && !this.levelTransitionLock) {
+      this.audio.playDanger();
+      this.triggerGameOver(
+        'SANITY DEPLETED...',
+        '正気度が尽きて闇に呑み込まれてしまった…。正気度が1/4以下（スマイラーの顔が出始めたら）アーモンドウォーターを飲んで回復しよう！',
+      );
+      return;
+    }
+
+    // Level 3 配電盤の残り数HUD表示
+    this.hud.setBreakerProgress(
+      this.levels.level3BreakersFixed,
+      this.levels.breakerPanels.length,
+    );
+
+    // オンライン同期：Level 3 で修理済み配電盤がある場合は途中参加の仲間にも定期共有する
+    if (
+      this.network.isConnected &&
+      this.levels.breakerPanels.length > 0 &&
+      this.levels.level3BreakersFixed > 0 &&
+      this.netSyncAccum >= 0.08 &&
+      Math.floor(this.elapsed) !== Math.floor(this.elapsed - dt) &&
+      Math.floor(this.elapsed) % 3 === 0
+    ) {
+      for (const b of this.levels.breakerPanels) {
+        if (b.fixed) {
+          this.broadcastWorldEvent('breaker_fixed', b.id);
+        }
+      }
+    }
+
     // Level 37 などのプール入水検知＆トースト案内
     if (this.player.inPool && !this.wasInPool) {
       this.wasInPool = true;
@@ -3209,7 +3244,10 @@ export class GameApp {
     this.hud.setSpectatorUi(true, peers[nextIdx].name);
   }
 
-  private triggerGameOver(): void {
+  private triggerGameOver(
+    customTitle = 'ENTITY CAUGHT YOU...',
+    customSubtitle = '徘徊するエンティティに捕まってしまった…。カバン・かごのアイテムは次回に持ち越されます。ウーパールーパーのぬいぐるみをメインハンドに持つと1回助かります！',
+  ): void {
     this.mode = 'ended';
     this.player.setActive(false);
     this.inventory.setBasketDropped(false);
@@ -3231,9 +3269,8 @@ export class GameApp {
 
     this.hud.showResultScreen({
       victory: false,
-      title: 'ENTITY CAUGHT YOU...',
-      subtitle:
-        '徘徊するエンティティに捕まってしまった…。カバン・かごのアイテムは次回に持ち越されます。ウーパールーパーのぬいぐるみをメインハンドに持つと1回助かります！',
+      title: customTitle,
+      subtitle: customSubtitle,
       onReturnToMenu: () => this.exitToMenuMidRun(),
     });
   }

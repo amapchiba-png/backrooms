@@ -82,6 +82,7 @@ export interface DiscoveredLevelMap {
   exitGx: number;
   exitGz: number;
   extraExits?: Array<{ gx: number; gz: number }>;
+  breakers?: Array<{ gx: number; gz: number; fixed: boolean }>;
   mapSchemaVersion?: number;
 }
 

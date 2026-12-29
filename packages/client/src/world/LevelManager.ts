@@ -556,6 +556,7 @@ export class LevelManager {
     exitGx: number;
     exitGz: number;
     extraExits?: Array<{ gx: number; gz: number }>;
+    breakers?: Array<{ gx: number; gz: number; fixed: boolean }>;
   } | null {
     if (!this.currentLevel || !this.currentDef) return null;
     const meta = this.getStageMapMeta(this.currentLevel, this.level1Stage);
@@ -587,6 +588,13 @@ export class LevelManager {
       }
     }
     const extraExits = this.extraExitPositions.map((p) => this.worldToGrid(p.x, p.z));
+    const breakers =
+      this.breakerPanels.length > 0
+        ? this.breakerPanels.map((b) => {
+            const g = this.worldToGrid(b.position.x, b.position.z);
+            return { gx: g.gx, gz: g.gz, fixed: b.fixed };
+          })
+        : undefined;
     return {
       levelId: meta.mapKey,
       levelNumber: meta.levelNumber,
@@ -598,7 +606,38 @@ export class LevelManager {
       exitGx: exitG.gx,
       exitGz: exitG.gz,
       extraExits,
+      breakers,
     };
+  }
+
+  /** 地図上に現在地ピンを表示するための現在座標（グリッド座標）を返す */
+  getPlayerMapGridPos(playerPos: THREE.Vector3): { levelKey: string; gx: number; gz: number } | null {
+    if (!this.currentLevel) return null;
+    const meta = this.getStageMapMeta(this.currentLevel, this.level1Stage);
+    if (this.currentLevel === 'level-1' && this.level1Stage === 2) {
+      // Stage 2: 20x20 schematic (world X,Z in [-40..40])
+      const gx = Math.max(1, Math.min(18, Math.round(((playerPos.x + 40) / 80) * 19)));
+      const gz = Math.max(1, Math.min(18, Math.round(((playerPos.z + 40) / 80) * 19)));
+      return { levelKey: meta.mapKey, gx, gz };
+    }
+    if (this.currentLevel === 'level-1' && this.level1Stage >= 3) {
+      // Stage 3 / 4: 20x20 schematic (world X,Z in [-30..30])
+      const gx = Math.max(1, Math.min(18, Math.round(((playerPos.x + 30) / 60) * 19)));
+      const gz = Math.max(1, Math.min(18, Math.round(((playerPos.z + 30) / 60) * 19)));
+      return { levelKey: meta.mapKey, gx, gz };
+    }
+    if (this.currentLevel === 'level-2') {
+      const gx = Math.max(4, Math.min(6, Math.round(5 + playerPos.x * 0.5)));
+      const gz = Math.max(1, Math.min(20, Math.round(1 + (playerPos.z / 88) * 19)));
+      return { levelKey: meta.mapKey, gx, gz };
+    }
+    if (this.currentLevel === 'level-7') {
+      const gx = Math.max(1, Math.min(11, Math.round(((playerPos.x + 24) / 48) * 11)));
+      const gz = Math.max(1, Math.min(20, Math.round(((playerPos.z + 5) / 87) * 20)));
+      return { levelKey: meta.mapKey, gx, gz };
+    }
+    const g = this.worldToGrid(playerPos.x, playerPos.z);
+    return { levelKey: meta.mapKey, gx: g.gx, gz: g.gz };
   }
 
   /**
@@ -4120,10 +4159,11 @@ export class LevelManager {
       });
     }
 
-    // 道中に 20% の確率でそのレベルの地図を 4 つ出現させる！
-    if (def.id !== 'test-room' && randPick() < 0.2) {
+    // ステージの大きさに応じて地図を配置（小さい=1つ / 中くらい=3つ / 大きい=5つ）
+    if (def.id !== 'test-room') {
+      const mapCount = this.gridSize <= 10 ? 1 : this.gridSize <= 20 ? 3 : 5;
       const mapTex = getMapSpriteTexture();
-      for (let m = 0; m < 4 && cursor < filtered.length; m++, cursor++) {
+      for (let m = 0; m < mapCount && cursor < filtered.length; m++, cursor++) {
         const mapCell = filtered[cursor];
         const mat = new THREE.SpriteMaterial({ map: mapTex, transparent: true });
         const sprite = new THREE.Sprite(mat);
@@ -4380,31 +4420,28 @@ export class LevelManager {
     });
 
     // 20%の確率でステージ2の地図を4つ配置！
-    const randS2Map = this.createSeededRand('stage2_maps');
-    if (randS2Map() < 0.2) {
-      const mapTex = getMapSpriteTexture();
-      const spots: Array<[number, number]> = [
-        [-16, -12],
-        [16, -12],
-        [-16, 14],
-        [16, 14],
-      ];
-      spots.forEach(([mx, mz], m) => {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mapTex, transparent: true }));
-        sp.scale.set(0.85, 0.85, 1);
-        sp.position.set(mx, 0.82, mz);
-        this.root.add(sp);
-        this.pickups.push({
-          id: `pickup_map_level-1_2_${m}`,
-          kind: 'map',
-          position: new THREE.Vector3(mx, 0.82, mz),
-          sprite: sp,
-          baseY: 0.82,
-          phase: m * 0.9,
-          cooldown: 0,
-        });
+    // 中くらいステージ（Stage 2: 20×20）には地図を 3 つ配置！
+    const mapTex = getMapSpriteTexture();
+    const spots: Array<[number, number]> = [
+      [-16, -12],
+      [16, -12],
+      [0, 14],
+    ];
+    spots.forEach(([mx, mz], m) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mapTex, transparent: true }));
+      sp.scale.set(0.85, 0.85, 1);
+      sp.position.set(mx, 0.82, mz);
+      this.root.add(sp);
+      this.pickups.push({
+        id: `pickup_map_level-1_2_${m}`,
+        kind: 'map',
+        position: new THREE.Vector3(mx, 0.82, mz),
+        sprite: sp,
+        baseY: 0.82,
+        phase: m * 0.9,
+        cooldown: 0,
       });
-    }
+    });
   }
 
   private resolveStage2ParkingCollision(pos: THREE.Vector3, radius: number): void {
@@ -4836,31 +4873,30 @@ export class LevelManager {
     }
 
     // 20%の確率でステージ3/4の地図を4つ配置！
-    const randMultiMap = this.createSeededRand(`stage${this.level1Stage}_maps`);
-    if (randMultiMap() < 0.2) {
-      const mapTex = getMapSpriteTexture();
-      const spots: Array<[number, number, number]> = [
-        [-10, 0.82, -12],
-        [10, 0.82, 12],
-        [-10, FLOOR_STEP + 0.82, 10],
-        [10, FLOOR_STEP + 0.82, -10],
-      ];
-      spots.forEach(([mx, my, mz], m) => {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mapTex, transparent: true }));
-        sp.scale.set(0.85, 0.85, 1);
-        sp.position.set(mx, my, mz);
-        this.root.add(sp);
-        this.pickups.push({
-          id: `pickup_map_level-1_${this.level1Stage}_${m}`,
-          kind: 'map',
-          position: new THREE.Vector3(mx, my, mz),
-          sprite: sp,
-          baseY: my,
-          phase: m * 0.9,
-          cooldown: 0,
-        });
+    // 大きいステージ（Stage 3 / 4）には地図を 5 つ配置！
+    const mapTex = getMapSpriteTexture();
+    const spots: Array<[number, number, number]> = [
+      [-10, 0.82, -12],
+      [10, 0.82, 12],
+      [-10, FLOOR_STEP + 0.82, 10],
+      [10, FLOOR_STEP + 0.82, -10],
+      [0, (floorCount === 3 ? FLOOR_STEP * 2 : 0) + 0.82, 0],
+    ];
+    spots.forEach(([mx, my, mz], m) => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mapTex, transparent: true }));
+      sp.scale.set(0.85, 0.85, 1);
+      sp.position.set(mx, my, mz);
+      this.root.add(sp);
+      this.pickups.push({
+        id: `pickup_map_level-1_${this.level1Stage}_${m}`,
+        kind: 'map',
+        position: new THREE.Vector3(mx, my, mz),
+        sprite: sp,
+        baseY: my,
+        phase: m * 0.9,
+        cooldown: 0,
       });
-    }
+    });
 
     // 各フロアに物資＆コインを配置
     const drops: Array<[number, number, number, ItemTypeId]> = [

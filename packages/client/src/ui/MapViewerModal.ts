@@ -9,6 +9,7 @@ export class MapViewerModal {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly infoEl: HTMLDivElement;
   private selectedLevelId: string | null = null;
+  private currentPlayerPos: { levelKey: string; gx: number; gz: number } | null = null;
 
   constructor(inventory: InventoryManager, onClose: () => void) {
     this.inventory = inventory;
@@ -52,7 +53,11 @@ export class MapViewerModal {
     });
   }
 
-  open(): void {
+  open(playerPos?: { levelKey: string; gx: number; gz: number } | null): void {
+    this.currentPlayerPos = playerPos ?? null;
+    if (this.currentPlayerPos && this.inventory.unlockedMaps[this.currentPlayerPos.levelKey]) {
+      this.selectedLevelId = this.currentPlayerPos.levelKey;
+    }
     this.root.classList.remove('hidden');
     this.render();
   }
@@ -98,7 +103,11 @@ export class MapViewerModal {
     const active = this.inventory.unlockedMaps[this.selectedLevelId];
     if (active) {
       this.drawMap(active);
-      this.infoEl.innerHTML = `<strong>${active.levelNumber}: ${active.name}</strong><br/>${active.hint}<br/>🟦 スタート ／ 🟩 出口 ／ 💧 プール・海 ／ 🟧 安全地帯・家 ／ 🟥 危険ゾーン`;
+      const breakerNote =
+        active.breakers && active.breakers.length > 0
+          ? `<br/>⚡ 配電盤: 残り <strong>${active.breakers.filter((b) => !b.fixed).length}</strong> / ${active.breakers.length}個（🟡 未修理 ／ 🟢 修理済）`
+          : '';
+      this.infoEl.innerHTML = `<strong>${active.levelNumber}: ${active.name}</strong><br/>${active.hint}${breakerNote}<br/>🔴 現在地 ／ 🟦 スタート ／ 🟩 出口 ／ 💧 プール・海 ／ 🟧 安全地帯・家`;
     }
   }
 
@@ -158,6 +167,38 @@ export class MapViewerModal {
         ctx.arc((ex.gx + 0.5) * cellW, (ex.gz + 0.5) * cellH, Math.max(3.5, cellW * 0.34), 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    // Level 3 breakers (yellow = broken, lime = fixed)
+    if (map.breakers) {
+      for (const b of map.breakers) {
+        ctx.fillStyle = b.fixed ? '#4ade80' : '#facc15';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc((b.gx + 0.5) * cellW, (b.gz + 0.5) * cellH, Math.max(3.2, cellW * 0.3), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Current player position marker (pulsing red dot with crisp white ring)
+    if (this.currentPlayerPos && this.currentPlayerPos.levelKey === map.levelId) {
+      const px = Math.max(0, Math.min(cols - 1, this.currentPlayerPos.gx));
+      const pz = Math.max(0, Math.min(rows - 1, this.currentPlayerPos.gz));
+      const cx = (px + 0.5) * cellW;
+      const cy = (pz + 0.5) * cellH;
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.32)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(8, cellW * 0.7), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(4.5, cellW * 0.42), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
   }
 }

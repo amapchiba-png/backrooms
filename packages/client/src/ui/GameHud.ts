@@ -60,8 +60,10 @@ export class GameHud {
   private readonly chaseBadgeEl: HTMLSpanElement;
   private readonly exhaustedBadgeEl: HTMLSpanElement;
   private readonly safeBadgeEl: HTMLSpanElement;
+  private readonly breakerBadgeEl: HTMLSpanElement;
   private readonly onlineBadgeEl: HTMLSpanElement;
   private readonly flashlightBadgeEl: HTMLSpanElement;
+  private readonly sanityHallucinationEl: HTMLDivElement;
   private readonly handPreviewEl: HTMLDivElement;
   private readonly useButtonsWrapEl: HTMLDivElement;
   private readonly quickBarEl: HTMLDivElement;
@@ -125,6 +127,9 @@ export class GameHud {
     this.root.className = 'game-hud hidden';
     this.root.innerHTML = `
       <div class="danger-vignette" data-danger></div>
+      <div class="sanity-hallucination-layer hidden" data-sanity-hallucination>
+        <div class="sanity-warn-banner">⚠️ 正気度が限界に近い！アーモンドウォーターを飲め！</div>
+      </div>
       <div class="underwater-overlay hidden" data-underwater-overlay></div>
       <div class="diving-helmet-overlay hidden" data-diving-helmet-overlay>
         <div class="dh-viewport-ring"></div>
@@ -164,6 +169,7 @@ export class GameHud {
           <span class="hud-badge" data-flashlight-badge>🔦 60:00</span>
           <span class="hud-badge online-hud-badge" data-online-badge>👤 Wanderer</span>
           <span class="hud-badge safe-badge hidden" data-safe-badge>🛡 安全階層</span>
+          <span class="hud-badge breaker-badge hidden" data-breaker-badge>⚡ 配電盤: 残り 9 / 9個</span>
           <span class="hud-badge chase-badge hidden" data-chase-badge>🔥 逃走中：スタミナ無限</span>
           <span class="hud-badge juice-badge hidden" data-juice-badge>🍊 ジュース効果（スタミナ減らない）</span>
           <span class="hud-badge exhausted-badge hidden" data-exhausted-badge>😮‍💨 息切れ中（満タンまで歩き）</span>
@@ -261,8 +267,11 @@ export class GameHud {
     this.chaseBadgeEl = this.root.querySelector('[data-chase-badge]')!;
     this.exhaustedBadgeEl = this.root.querySelector('[data-exhausted-badge]')!;
     this.safeBadgeEl = this.root.querySelector('[data-safe-badge]')!;
+    this.breakerBadgeEl = this.root.querySelector('[data-breaker-badge]')!;
     this.onlineBadgeEl = this.root.querySelector('[data-online-badge]')!;
     this.flashlightBadgeEl = this.root.querySelector('[data-flashlight-badge]')!;
+    this.sanityHallucinationEl = this.root.querySelector('[data-sanity-hallucination]')!;
+    this.populateSmilerHallucinations();
     this.handPreviewEl = this.root.querySelector('[data-hand-preview]')!;
     this.useButtonsWrapEl = this.root.querySelector('[data-use-buttons]')!;
     this.quickBarEl = this.root.querySelector('[data-quick-bar]')!;
@@ -550,6 +559,73 @@ export class GameHud {
     const dangerAlpha =
       params.nearestEnemyDist < 10 ? Math.max(0, (10 - params.nearestEnemyDist) / 10) * 0.65 : 0;
     this.dangerVignetteEl.style.opacity = dangerAlpha.toFixed(2);
+
+    // 正気度が 1/4（25%）以下になったらスマイラーの顔をたくさん画面に表示して危険を知らせる！
+    if (params.sanity <= 25) {
+      const severity = Math.max(0, Math.min(1, (25 - params.sanity) / 25));
+      this.sanityHallucinationEl.classList.remove('hidden');
+      this.sanityHallucinationEl.style.opacity = (0.35 + severity * 0.65).toFixed(2);
+      const faces = this.sanityHallucinationEl.querySelectorAll<HTMLElement>('.smiler-face');
+      const visibleCount = Math.max(4, Math.ceil(4 + severity * (faces.length - 4)));
+      faces.forEach((el, idx) => {
+        el.style.display = idx < visibleCount ? 'block' : 'none';
+      });
+    } else {
+      this.sanityHallucinationEl.classList.add('hidden');
+    }
+  }
+
+  setBreakerProgress(fixed: number, total: number): void {
+    if (total <= 0) {
+      this.breakerBadgeEl.classList.add('hidden');
+      return;
+    }
+    const rem = Math.max(0, total - fixed);
+    this.breakerBadgeEl.classList.remove('hidden');
+    this.breakerBadgeEl.textContent =
+      rem === 0
+        ? `⚡ 配電盤: 全${total}個 修理完了！エレベーター開通！`
+        : `⚡ 配電盤: 残り ${rem} / ${total}個（修理済 ${fixed}個）`;
+    this.breakerBadgeEl.classList.toggle('all-fixed', rem === 0);
+  }
+
+  private populateSmilerHallucinations(): void {
+    const positions: Array<[number, number, number, number]> = [
+      [8, 14, 1.1, 0],
+      [78, 12, 1.0, 0.3],
+      [18, 62, 0.9, 0.6],
+      [72, 66, 1.15, 0.9],
+      [44, 18, 0.85, 1.2],
+      [12, 38, 0.95, 1.5],
+      [82, 40, 1.05, 0.4],
+      [32, 74, 0.9, 1.1],
+      [58, 72, 1.0, 0.8],
+      [28, 26, 0.8, 1.7],
+      [64, 28, 0.88, 0.2],
+      [48, 52, 1.25, 1.4],
+      [4, 78, 0.85, 0.5],
+      [88, 76, 0.95, 1.3],
+    ];
+    for (const [left, top, scale, delay] of positions) {
+      const face = document.createElement('div');
+      face.className = 'smiler-face';
+      face.style.left = `${left}%`;
+      face.style.top = `${top}%`;
+      face.style.transform = `scale(${scale})`;
+      face.style.animationDelay = `${delay}s`;
+      face.innerHTML = `
+        <svg viewBox="0 0 100 100" width="92" height="92" aria-hidden="true">
+          <circle cx="50" cy="50" r="44" fill="rgba(2,2,6,0.72)"/>
+          <circle cx="34" cy="38" r="7" fill="#ffffff"/>
+          <circle cx="66" cy="38" r="7" fill="#ffffff"/>
+          <path d="M 22 58 Q 50 86 78 58" stroke="#ffffff" stroke-width="5" fill="none" stroke-linecap="round"/>
+          <polygon points="32,64 36,75 40,66" fill="#ffffff"/>
+          <polygon points="44,68 48,79 52,68" fill="#ffffff"/>
+          <polygon points="56,66 60,75 64,64" fill="#ffffff"/>
+        </svg>
+      `;
+      this.sanityHallucinationEl.appendChild(face);
+    }
   }
 
   private getItemSizeClass(typeId: ItemTypeId): 'small' | 'medium' | 'large' {
@@ -812,6 +888,7 @@ export class GameHud {
     subtitle: string;
     onReturnToMenu: () => void;
   }): void {
+    this.sanityHallucinationEl.classList.add('hidden');
     this.setSpectatorUi(false);
     this.resultOverlayEl.classList.remove('hidden');
     this.resultOverlayEl.innerHTML = `

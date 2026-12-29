@@ -20,6 +20,7 @@ export class SettingsModal {
   private readonly enemyStyleSelect: HTMLSelectElement;
   private readonly plushStyleSelect: HTMLSelectElement;
   private readonly itemBgSelect: HTMLSelectElement;
+  private readonly motionSicknessSelect: HTMLSelectElement;
   private readonly masterVolInput: HTMLInputElement;
   private readonly sfxVolInput: HTMLInputElement;
   private readonly hpRatioInput: HTMLInputElement;
@@ -83,6 +84,13 @@ export class SettingsModal {
               <option value="white">白背景（実写アイテムを見やすくする）</option>
             </select>
           </div>
+          <div class="setting-row">
+            <label>🌀 3D酔い対策モード</label>
+            <select data-motion-sickness>
+              <option value="off">OFF（標準）</option>
+              <option value="on">ON（中央ドット固定・揺れ軽減・広視野角・視点回転マイルド）</option>
+            </select>
+          </div>
         </div>
 
         <div class="settings-section">
@@ -125,6 +133,7 @@ export class SettingsModal {
     this.enemyStyleSelect = this.root.querySelector('[data-enemy-style]')!;
     this.plushStyleSelect = this.root.querySelector('[data-plush-style]')!;
     this.itemBgSelect = this.root.querySelector('[data-item-bg]')!;
+    this.motionSicknessSelect = this.root.querySelector('[data-motion-sickness]')!;
     this.masterVolInput = this.root.querySelector('[data-master-vol]')!;
     this.sfxVolInput = this.root.querySelector('[data-sfx-vol]')!;
     this.hpRatioInput = this.root.querySelector('[data-hp-ratio]')!;
@@ -165,6 +174,9 @@ export class SettingsModal {
     this.itemBgSelect.addEventListener('change', () => {
       this.settings.update({ itemBgWhite: this.itemBgSelect.value === 'white' });
     });
+    this.motionSicknessSelect.addEventListener('change', () => {
+      this.settings.update({ motionSicknessMode: this.motionSicknessSelect.value === 'on' });
+    });
     this.masterVolInput.addEventListener('input', () => {
       this.settings.update({ masterVolume: parseFloat(this.masterVolInput.value) });
       this.syncUi();
@@ -204,6 +216,7 @@ export class SettingsModal {
     this.enemyStyleSelect.value = s.enemyAppearance;
     this.plushStyleSelect.value = s.plushTextureMode;
     this.itemBgSelect.value = s.itemBgWhite ? 'white' : 'dark';
+    this.motionSicknessSelect.value = s.motionSicknessMode ? 'on' : 'off';
     this.masterVolInput.value = String(s.masterVolume);
     this.masterVolVal.textContent = `${Math.round(s.masterVolume * 100)}%`;
     this.sfxVolInput.value = String(s.sfxVolume);

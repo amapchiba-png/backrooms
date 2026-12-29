@@ -9,6 +9,7 @@ export interface GameSettings {
   enemyAppearance: EnemyAppearanceMode;
   plushTextureMode: PlushTextureMode;
   itemBgWhite: boolean;
+  motionSicknessMode: boolean;
   masterVolume: number; // 0 to 1
   sfxVolume: number; // 0 to 1
   /** ヘッドホンの音楽：ゲーム音 = headphoneRatio : 1 (1〜10、デフォルト9で9:1) */
@@ -24,6 +25,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   enemyAppearance: 'escape',
   plushTextureMode: 'normal',
   itemBgWhite: false,
+  motionSicknessMode: false,
   masterVolume: 0.85,
   sfxVolume: 0.8,
   headphoneRatio: 9,
@@ -74,6 +76,10 @@ export class SettingsManager {
       String(this.settings.levelInfoScale),
     );
     document.documentElement.classList.toggle('item-bg-white', Boolean(this.settings.itemBgWhite));
+    document.documentElement.classList.toggle(
+      'motion-sickness-mode',
+      Boolean(this.settings.motionSicknessMode),
+    );
   }
 
   private save(): void {

@@ -20,6 +20,7 @@ export class PlayerController {
   staminaExhausted = false;
   sprintingIntoWallTimer = 0;
   inPool = false;
+  motionSicknessMode = false;
   private poolBobTime = 0;
 
   private readonly keys = new Set<string>();
@@ -108,9 +109,18 @@ export class PlayerController {
     this.touchSprint = sprinting;
   }
 
+  setMotionSicknessMode(enabled: boolean): void {
+    this.motionSicknessMode = enabled;
+    const targetFov = enabled ? 82 : 75;
+    if (this.camera.fov !== targetFov) {
+      this.camera.fov = targetFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
   addLookDelta(dx: number, dy: number): void {
     if (!this.active) return;
-    const sensitivity = 0.0042;
+    const sensitivity = this.motionSicknessMode ? 0.003 : 0.0042;
     this.yaw -= dx * sensitivity;
     this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch - dy * sensitivity));
   }
@@ -334,9 +344,8 @@ export class PlayerController {
     if (levels.poolBasins.length > 0 && !levels.level7) {
       this.inPool = levels.isPositionInPool(this.position);
       this.poolBobTime += dt;
-      const targetY = this.inPool
-        ? 1.04 + Math.sin(this.poolBobTime * 3.2) * 0.045
-        : 1.6;
+      const bob = this.motionSicknessMode ? 0 : Math.sin(this.poolBobTime * 3.2) * 0.045;
+      const targetY = this.inPool ? 1.04 + bob : 1.6;
       this.position.y += (targetY - this.position.y) * Math.min(1, dt * 8);
     } else {
       this.inPool = false;

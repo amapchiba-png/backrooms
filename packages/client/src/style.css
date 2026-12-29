@@ -1607,6 +1607,75 @@ html.item-bg-white .quick-slot-count {
   text-shadow: none !important;
 }
 
+/* 配電盤残り数バッジ */
+.breaker-badge {
+  background: rgba(250, 204, 21, 0.22) !important;
+  border-color: #facc15 !important;
+  color: #fef08a !important;
+  font-weight: 700;
+}
+
+.breaker-badge.all-fixed {
+  background: rgba(34, 197, 94, 0.24) !important;
+  border-color: #4ade80 !important;
+  color: #bbf7d0 !important;
+}
+
+/* 正気度1/4以下のスマイラー幻覚オーバーレイ */
+.sanity-hallucination-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+  overflow: hidden;
+  background: radial-gradient(circle, transparent 42%, rgba(0, 0, 0, 0.68) 100%);
+  transition: opacity 0.25s ease;
+}
+
+.sanity-warn-banner {
+  position: fixed;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(127, 29, 29, 0.9);
+  border: 1.5px solid #f87171;
+  color: #fef2f2;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
+  animation: smilerPulse 0.9s infinite alternate;
+  white-space: nowrap;
+}
+
+.smiler-face {
+  position: absolute;
+  filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.55));
+  animation: smilerPulse 1.15s infinite alternate ease-in-out;
+}
+
+@keyframes smilerPulse {
+  0% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 3D酔い対策モード：中央の静止ドットをくっきり表示して視線を安定させる */
+html.motion-sickness-mode .crosshair {
+  width: 10px;
+  height: 10px;
+  font-size: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  border: 2px solid rgba(15, 23, 42, 0.85);
+  box-shadow: 0 0 8px rgba(0, 0, 0, 0.65);
+}
+
 .shop-card-body {
   flex: 1;
 }
