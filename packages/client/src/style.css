@@ -3145,3 +3145,18 @@ html.motion-sickness-mode .crosshair {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* Higher difficulty card accents */
+.diff-card.diff-skilled {
+  border-color: rgba(168, 85, 247, 0.55);
+}
+.diff-card.diff-veteran {
+  border-color: rgba(236, 72, 153, 0.55);
+}
+.diff-card.diff-lastboss {
+  border-color: rgba(239, 68, 68, 0.65);
+}
+.diff-card.diff-true_conqueror {
+  border-color: rgba(250, 204, 21, 0.8);
+  background: linear-gradient(135deg, rgba(45, 24, 62, 0.88), rgba(64, 42, 12, 0.86));
+}

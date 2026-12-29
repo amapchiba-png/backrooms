@@ -14,4 +14,12 @@ export const FLASHLIGHT_MAX_SECONDS = 3600;
 
 export type LevelId = string;
 
-export type DifficultyId = 'easy' | 'hard' | 'dangerous' | 'brutal';
+export type DifficultyId =
+  | 'easy'
+  | 'hard'
+  | 'dangerous'
+  | 'brutal'
+  | 'skilled'
+  | 'veteran'
+  | 'lastboss'
+  | 'true_conqueror';

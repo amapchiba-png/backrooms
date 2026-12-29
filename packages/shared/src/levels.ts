@@ -950,12 +950,71 @@ export const LEVEL_CATALOG: Record<string, LevelDefinition> = {
   },
 };
 
+const FULL_CYCLE_LEVELS: LevelId[] = [
+  'level-0',
+  'level-1',
+  'level-2',
+  'level-3',
+  'level-4',
+  'level-5',
+  'level-6',
+  'level-7',
+  'level-8',
+  'level-9',
+  'level-10',
+  'level-11',
+  'level-14',
+  'level-18',
+  'level-19',
+  'level-23',
+  'level-37',
+  'level-40',
+  'level-52',
+  'level-66',
+  'level-94',
+  'level-150',
+  'level-188',
+  'level-200',
+  'level-399',
+  'level-500',
+  'level-666',
+  'level-797',
+  'level-906',
+  'level-974',
+  'level-998',
+  'level-1000',
+  'level-1500',
+  'level-2000',
+  'level-2500',
+  'level-3000',
+  'level-3500',
+  'level-3998',
+];
+
+function buildLongRoute(totalLevels: number): LevelId[] {
+  const route: LevelId[] = [];
+  const loopPool = FULL_CYCLE_LEVELS.slice(1); // 2周目以降は level-1〜3998 を巡回
+  for (let i = 0; i < totalLevels - 1; i++) {
+    if (i < FULL_CYCLE_LEVELS.length) {
+      route.push(FULL_CYCLE_LEVELS[i]);
+    } else {
+      route.push(loopPool[(i - FULL_CYCLE_LEVELS.length) % loopPool.length]);
+    }
+  }
+  route.push('level-3999');
+  return route;
+}
+
 /**
  * 難易度別 Fandom Wiki ルート定義（ゴールは全て Level 3999）
- * - 簡単: レベル数 10以下 (8階層)
- * - 難しい: レベル数 20以下 (16階層)
- * - 危険: レベル数 30以下 (26階層)
- * - 鬼畜: レベル数 40以下 (38階層)
+ * - 簡単: 10以下 (8階層)
+ * - 難しい: 20以下 (16階層)
+ * - 危険: 30以下 (26階層)
+ * - 鬼畜: 40以下 (38階層)
+ * - 熟練: 50以下 (48階層)
+ * - ベテラン: 70以下 (68階層)
+ * - ラスボス: 100以下 (98階層)
+ * - 真の攻略者: 300以下 (298階層)
  */
 export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
   easy: {
@@ -1050,50 +1109,54 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
     badge: 'BRUTAL',
     maxLevelsNote: 'レベル数 38（40以下）',
     description: '全38階層のFandom Wiki完全縦断ルート。お助けアイテムとカバン管理が必須！',
-    route: [
-      'level-0',
-      'level-1',
-      'level-2',
-      'level-3',
-      'level-4',
-      'level-5',
-      'level-6',
-      'level-7',
-      'level-8',
-      'level-9',
-      'level-10',
-      'level-11',
-      'level-14',
-      'level-18',
-      'level-19',
-      'level-23',
-      'level-37',
-      'level-40',
-      'level-52',
-      'level-66',
-      'level-94',
-      'level-150',
-      'level-188',
-      'level-200',
-      'level-399',
-      'level-500',
-      'level-666',
-      'level-797',
-      'level-906',
-      'level-974',
-      'level-998',
-      'level-1000',
-      'level-1500',
-      'level-2000',
-      'level-2500',
-      'level-3000',
-      'level-3500',
-      'level-3998',
-      'level-3999',
-    ].slice(0, 38).map((id, idx, arr) => (idx === arr.length - 1 ? 'level-3999' : id)),
+    route: buildLongRoute(38),
     enemySpeedMultiplier: 1.3,
     enemyCountBonus: 1,
     sanityDrainMultiplier: 1.5,
+  },
+  skilled: {
+    id: 'skilled',
+    label: '熟練',
+    badge: 'SKILLED',
+    maxLevelsNote: 'レベル数 48（50以下）',
+    description: '鬼畜を超えた48階層の超長期ルート。医療キット・ぬいぐるみ・育成報酬を総動員せよ！',
+    route: buildLongRoute(48),
+    enemySpeedMultiplier: 1.38,
+    enemyCountBonus: 2,
+    sanityDrainMultiplier: 1.65,
+  },
+  veteran: {
+    id: 'veteran',
+    label: 'ベテラン',
+    badge: 'VETERAN',
+    maxLevelsNote: 'レベル数 68（70以下）',
+    description: '全68階層の極限サバイバル。敵の速度・数が大幅に強化された熟練者向けコース。',
+    route: buildLongRoute(68),
+    enemySpeedMultiplier: 1.46,
+    enemyCountBonus: 2,
+    sanityDrainMultiplier: 1.8,
+  },
+  lastboss: {
+    id: 'lastboss',
+    label: 'ラスボス',
+    badge: 'FINAL BOSS',
+    maxLevelsNote: 'レベル数 98（100以下）',
+    description: '全98階層の悪夢。途方もない迷宮と猛追するエンティティを突破して Level 3999 へ！',
+    route: buildLongRoute(98),
+    enemySpeedMultiplier: 1.56,
+    enemyCountBonus: 3,
+    sanityDrainMultiplier: 2.0,
+  },
+  true_conqueror: {
+    id: 'true_conqueror',
+    label: '真の攻略者',
+    badge: 'TRUE CONQUEROR',
+    maxLevelsNote: 'レベル数 298（300以下）',
+    description: '全298階層の究極エンドレス級ルート。これぞ Backrooms を極めし真の攻略者の試練！',
+    route: buildLongRoute(298),
+    enemySpeedMultiplier: 1.68,
+    enemyCountBonus: 3,
+    sanityDrainMultiplier: 2.2,
   },
 };
 
@@ -1102,6 +1165,10 @@ export const DIFFICULTY_LIST: DifficultyConfig[] = [
   DIFFICULTIES.hard,
   DIFFICULTIES.dangerous,
   DIFFICULTIES.brutal,
+  DIFFICULTIES.skilled,
+  DIFFICULTIES.veteran,
+  DIFFICULTIES.lastboss,
+  DIFFICULTIES.true_conqueror,
 ];
 
 export function getLevelDefinition(levelId: LevelId): LevelDefinition {
