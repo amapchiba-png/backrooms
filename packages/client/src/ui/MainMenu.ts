@@ -450,11 +450,15 @@ export class MainMenu {
   }
 
   pushMovieDialogue(speaker: string, text: string, tone: 'normal' | 'alert' | 'item' = 'normal'): void {
+    // 前の行の発話中ハイライトを外し、上から下へ順番に追加して最新行をハイライトする
+    this.speechBoxEl.querySelectorAll('.menu-speech-line.is-speaking').forEach((el) => {
+      el.classList.remove('is-speaking');
+    });
     const line = document.createElement('div');
-    line.className = `menu-speech-line tone-${tone}`;
-    line.innerHTML = `<span class="menu-speech-speaker">${speaker}</span><span class="menu-speech-text">「${text}」</span>`;
+    line.className = `menu-speech-line tone-${tone} is-speaking`;
+    line.innerHTML = `<span class="menu-speech-speaker">🔊 ${speaker}</span><span class="menu-speech-text">「${text}」</span>`;
     this.speechBoxEl.appendChild(line);
-    while (this.speechBoxEl.children.length > 3) {
+    while (this.speechBoxEl.children.length > 4) {
       this.speechBoxEl.removeChild(this.speechBoxEl.firstElementChild!);
     }
   }

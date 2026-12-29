@@ -251,7 +251,44 @@ export class AmbientAudio {
     this.playTone(110, 0.25, 'sawtooth', 0.1);
   }
 
-  /** 無線機（トランシーバー）の軽い発信音＋日本語音声合成で探索員の声を再生 */
+  /** 日本語の略語・特殊発音・ネットスラング・数字表記を自然な読み上げ用テキストへ整える */
+  private normalizeJapaneseSpeechText(raw: string): string {
+    return raw
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/BACKROOMS1000/gi, 'バックルームズ、せん')
+      .replace(/BACKROOMS/gi, 'バックルームズ')
+      .replace(/THE LOBBY/gi, 'ザ ロビー')
+      .replace(/LEVEL\s*0\b/gi, 'レベルゼロ')
+      .replace(/LEVEL\s*(\d+)/gi, 'レベル$1')
+      .replace(/3999/g, 'さんきゅうきゅうきゅう')
+      .replace(/特料/g, 'とくりょう')
+      .replace(/パスポ/g, 'ぱすぽ')
+      .replace(/エレベ/g, 'えれべ')
+      .replace(/メディキット/g, 'めでぃきっと')
+      .replace(/エネバー/g, 'えねばー')
+      .replace(/アーモンド水/g, 'あーもんどすい')
+      .replace(/猫ぬい/g, 'ねこぬい')
+      .replace(/犬ぬい/g, 'いぬぬい')
+      .replace(/イルカぬい/g, 'いるかぬい')
+      .replace(/ワニぬい/g, 'わにぬい')
+      .replace(/ライオンぬい/g, 'らいおんぬい')
+      .replace(/鳥ぬい/g, 'とりぬい')
+      .replace(/カワウソぬい/g, 'かわうそぬい')
+      .replace(/りょ(?=[！!。、\s]|$)/g, 'りょっ')
+      .replace(/草(?=[！!。、wｗ\s]|$)/g, 'くさっ')
+      .replace(/何パー/g, 'なんパー')
+      .replace(/(\d+)パー/g, '$1パーセント')
+      .replace(/(\d+)\s*[×x]\s*(\d+)/g, '$1かける$2')
+      .replace(/(\d+)\s*\/\s*(\d+)/g, '$2ぶんの$1')
+      .replace(/POV/gi, 'ピーオーブイ')
+      .replace(/[ｗw]+(?=$|[、。！？\s」』])/g, '、ふふっ')
+      .replace(/…+/g, '、')
+      .replace(/「|」|『|』|（[^）]*）|\([^)]*\)/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** 無線機（トランシーバー）の軽い発信音＋日本語音声合成で探索員の声を再生（音程・抑揚・特殊発音対応） */
   speakRadioLine(
     speaker: string,
     text: string,
@@ -260,6 +297,7 @@ export class AmbientAudio {
       interrupt?: boolean;
       onEnd?: () => void;
       emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+      personality?: 'calm' | 'scared' | 'slang' | 'hot' | 'curious';
     },
   ): void {
     const finishOnce = (() => {
@@ -289,42 +327,100 @@ export class AmbientAudio {
       } else if (synth.paused) {
         synth.resume();
       }
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = 'ja-JP';
-      utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.88));
-      // 3人の隊員ごとの声色＋感情・性格（疑問・ビビり・興奮・冷静・緊急）に応じてピッチと速さを変化
+
+      const normalized = this.normalizeJapaneseSpeechText(text);
+      if (!normalized) {
+        finishOnce();
+        return;
+      }
+
+      // 句読点・疑問符・感嘆符でフレーズ分割し、語尾ごとに音程と抑揚を変える！
+      const rawChunks = normalized
+        .split(/(?<=[。！？!?])/)
+        .map((c) => c.trim())
+        .filter((c) => c.length > 0);
+      const chunks = rawChunks.length > 0 ? rawChunks : [normalized];
+
       const baseSpeaker = speaker.startsWith('Hazmat-1')
         ? 1
         : speaker.startsWith('Hazmat-2')
           ? 2
           : 3;
-      let pitch = baseSpeaker === 1 ? 0.9 : baseSpeaker === 2 ? 1.18 : 1.03;
-      let rate = baseSpeaker === 1 ? 1.1 : baseSpeaker === 2 ? 1.15 : 1.12;
+      let basePitch = baseSpeaker === 1 ? 0.84 : baseSpeaker === 2 ? 1.24 : 1.02;
+      let baseRate = baseSpeaker === 1 ? 1.08 : baseSpeaker === 2 ? 1.14 : 1.11;
+
+      // 性格による声の音程・テンポ差
+      if (opts?.personality === 'scared') {
+        basePitch += 0.12;
+        baseRate += 0.08;
+      } else if (opts?.personality === 'hot') {
+        basePitch += 0.06;
+        baseRate += 0.1;
+      } else if (opts?.personality === 'slang') {
+        basePitch += 0.08;
+        baseRate += 0.07;
+      } else if (opts?.personality === 'calm') {
+        basePitch -= 0.07;
+        baseRate -= 0.05;
+      } else if (opts?.personality === 'curious') {
+        basePitch += 0.05;
+      }
+
+      // 感情による全体シフト
       const emo = opts?.emotion ?? (tone === 'alert' ? 'alert' : 'normal');
       if (emo === 'alert' || emo === 'scared') {
-        pitch += 0.14;
-        rate += 0.14;
+        basePitch += 0.12;
+        baseRate += 0.12;
       } else if (emo === 'question') {
-        pitch += 0.1;
-        rate += 0.04;
+        basePitch += 0.07;
+        baseRate += 0.03;
       } else if (emo === 'excited') {
-        pitch += 0.08;
-        rate += 0.12;
+        basePitch += 0.08;
+        baseRate += 0.1;
       } else if (emo === 'calm') {
-        pitch -= 0.06;
-        rate -= 0.05;
+        basePitch -= 0.05;
+        baseRate -= 0.04;
       }
-      utter.pitch = Math.max(0.65, Math.min(1.55, pitch));
-      utter.rate = Math.max(0.85, Math.min(1.42, rate));
 
       const voices = synth.getVoices();
       const jaVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
-      if (jaVoices.length > 0) {
-        utter.voice = jaVoices[(baseSpeaker - 1) % jaVoices.length];
-      }
-      utter.onend = () => finishOnce();
-      utter.onerror = () => finishOnce();
-      synth.speak(utter);
+      const chosenVoice = jaVoices.length > 0 ? jaVoices[(baseSpeaker - 1) % jaVoices.length] : null;
+
+      chunks.forEach((chunk, idx) => {
+        const utter = new SpeechSynthesisUtterance(chunk);
+        utter.lang = 'ja-JP';
+        utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.9));
+
+        let p = basePitch;
+        let r = baseRate;
+        if (/[？?]/.test(chunk)) {
+          // 疑問フレーズは音程を上げて問いかけ感を出す
+          p += 0.15;
+          r += 0.03;
+        } else if (/[！!]/.test(chunk)) {
+          // 感嘆・叫びフレーズは張り上げる
+          p += 0.09;
+          r += 0.08;
+        } else if (/^(うう|ふぅ|くっ|あー)/.test(chunk)) {
+          // ため息・弱音は低め＆ゆっくり
+          p -= 0.1;
+          r -= 0.09;
+        } else if (/〜|ー/.test(chunk)) {
+          // 伸ばし表現は少しゆったり
+          r -= 0.05;
+        }
+
+        utter.pitch = Math.max(0.62, Math.min(1.65, p));
+        utter.rate = Math.max(0.82, Math.min(1.42, r));
+        if (chosenVoice) {
+          utter.voice = chosenVoice;
+        }
+        if (idx === chunks.length - 1) {
+          utter.onend = () => finishOnce();
+          utter.onerror = () => finishOnce();
+        }
+        synth.speak(utter);
+      });
     } catch {
       // Ignore speech synthesis errors on unsupported environments
     }

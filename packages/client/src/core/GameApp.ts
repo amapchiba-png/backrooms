@@ -214,6 +214,8 @@ export class GameApp {
     downedTimer: number;
     panicTimer: number;
     itemFlashTimer: number;
+    itemUseAnimTimer: number;
+    itemUseAnimKind: 'none' | 'drink' | 'heal' | 'plush' | 'battery';
     speedBoostTimer: number;
     sanity: number;
     stamina: number;
@@ -245,6 +247,8 @@ export class GameApp {
   private menuNextTurnTimer = 0;
   private menuConversationToken = 0;
   private menuLastConversationIdx = -1;
+  private menuSpeakingName: string | null = null;
+  private menuSpeakingEmotion: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert' = 'normal';
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -788,6 +792,8 @@ export class GameApp {
         downedTimer: 0,
         panicTimer: 0,
         itemFlashTimer: 0,
+        itemUseAnimTimer: 0,
+        itemUseAnimKind: 'none',
         speedBoostTimer: 0,
         sanity: 92,
         stamina: 95,
@@ -4131,21 +4137,21 @@ export class GameApp {
     interruptCurrent: boolean,
   ): void {
     if (turns.length === 0) return;
-    if (interruptCurrent) {
-      this.menuConversationToken += 1;
-      this.menuConversationQueue = turns.map((t) => ({ ...t }));
-      this.menuConversationIsChatter = isChatter;
-      this.menuConversationActive = true;
-      this.speakNextMenuConversationTurn(true);
+    // 会話は絶対に上から下へ順番通り・1行も飛ばさずに言い切る！
+    // 今まさに画面に出して喋っている行がある場合は途中でキャンセルせず、その行を言い切ってから次へ進む
+    if (this.menuConversationActive) {
+      if (interruptCurrent || this.menuConversationIsChatter) {
+        // まだ画面に出ていない雑談キューだけを新しい話題へ差し替える（現在発話中の行は飛ばさない）
+        this.menuConversationQueue = turns.map((t) => ({ ...t }));
+        this.menuConversationIsChatter = isChatter;
+        return;
+      }
+      if (this.menuConversationQueue.length < 6) {
+        this.menuConversationQueue.push(...turns.map((t) => ({ ...t })));
+      }
       return;
     }
-    if (this.menuConversationActive && this.menuConversationIsChatter) {
-      this.menuConversationToken += 1;
-      this.menuConversationQueue = turns.map((t) => ({ ...t }));
-      this.menuConversationIsChatter = isChatter;
-      this.speakNextMenuConversationTurn(true);
-      return;
-    }
+
     this.menuConversationToken += 1;
     this.menuConversationQueue = turns.map((t) => ({ ...t }));
     this.menuConversationIsChatter = isChatter;
@@ -4159,6 +4165,7 @@ export class GameApp {
       this.menuConversationActive = false;
       this.menuConversationIsChatter = false;
       this.menuNextTurnTimer = 0;
+      this.menuSpeakingName = null;
       this.menuChatTimer = 2.6 + Math.random() * 2.0;
       return;
     }
@@ -4170,24 +4177,29 @@ export class GameApp {
     const estSec = Math.max(2.2, Math.min(7.8, next.text.length * 0.145 + 1.1));
     this.menuNextTurnTimer = estSec;
 
+    const member = this.menuExplorers.find((m) => m.name === next.speaker);
+    const resolvedEmotion =
+      next.emotion ??
+      (next.text.includes('？') || next.text.includes('?')
+        ? 'question'
+        : member?.personality === 'scared'
+          ? 'scared'
+          : member?.personality === 'hot' || member?.personality === 'slang'
+            ? 'excited'
+            : member?.personality === 'calm'
+              ? 'calm'
+              : 'normal');
+    this.menuSpeakingName = next.speaker;
+    this.menuSpeakingEmotion = resolvedEmotion;
+
     if (this.mode === 'menu' && !this.isFullscreenModalCovering3D()) {
-      const member = this.menuExplorers.find((m) => m.name === next.speaker);
-      const fallbackEmotion =
-        next.emotion ??
-        (next.text.includes('？') || next.text.includes('?')
-          ? 'question'
-          : member?.personality === 'scared'
-            ? 'scared'
-            : member?.personality === 'hot' || member?.personality === 'slang'
-              ? 'excited'
-              : member?.personality === 'calm'
-                ? 'calm'
-                : 'normal');
       this.audio.speakRadioLine(next.speaker, next.text, next.tone, {
         interrupt: interruptAudio,
-        emotion: fallbackEmotion,
+        emotion: resolvedEmotion,
+        personality: member?.personality,
         onEnd: () => {
           if (this.menuConversationToken !== token) return;
+          this.menuSpeakingName = null;
           this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, 0.35);
         },
       });
@@ -4875,6 +4887,10 @@ export class GameApp {
     this.menuExplorers.forEach((m, idx) => {
       if (m.panicTimer > 0) m.panicTimer = Math.max(0, m.panicTimer - dt);
       if (m.itemFlashTimer > 0) m.itemFlashTimer = Math.max(0, m.itemFlashTimer - dt);
+      if (m.itemUseAnimTimer > 0) {
+        m.itemUseAnimTimer = Math.max(0, m.itemUseAnimTimer - dt);
+        if (m.itemUseAnimTimer <= 0) m.itemUseAnimKind = 'none';
+      }
       if (m.speedBoostTimer > 0) m.speedBoostTimer = Math.max(0, m.speedBoostTimer - dt);
 
       // 正気度・スタミナを探索に合わせて自然に変動させ、アイテム使用トリガーにする
@@ -4897,6 +4913,8 @@ export class GameApp {
             m.sanity = 100;
             m.stamina = 100;
             healer.itemFlashTimer = 1.6;
+            healer.itemUseAnimTimer = 2.1;
+            healer.itemUseAnimKind = 'heal';
             this.menuStatusBanner = `🏥 ${healer.name} が「医療キット」を使用！${m.name} を即座に治療！`;
             this.menuStatusHoldTimer = 2.6;
             this.startMenuConversation(
@@ -4984,6 +5002,8 @@ export class GameApp {
             this.enemies.repelEnemy(nearEnemy, this.levels);
             this.menuItemUseCooldown = 7.5;
             m.itemFlashTimer = 1.6;
+            m.itemUseAnimTimer = 2.1;
+            m.itemUseAnimKind = 'plush';
             this.menuStatusBanner = `🦁 ${m.name} がぬいぐるみを使用して敵を撃退！`;
             this.menuStatusHoldTimer = 2.6;
             this.startMenuConversation(
@@ -5002,6 +5022,8 @@ export class GameApp {
             m.stamina = 100;
             this.menuItemUseCooldown = 7.0;
             m.itemFlashTimer = 1.6;
+            m.itemUseAnimTimer = 2.2;
+            m.itemUseAnimKind = 'drink';
             this.menuStatusBanner = `🍊 ${m.name} が「ジュース」を使用！速度UP＆スタミナ無限！`;
             this.menuStatusHoldTimer = 2.6;
             this.startMenuConversation(
@@ -5018,6 +5040,8 @@ export class GameApp {
           m.sanity = 100;
           this.menuItemUseCooldown = 8.0;
           m.itemFlashTimer = 1.4;
+          m.itemUseAnimTimer = 2.2;
+          m.itemUseAnimKind = 'drink';
           this.menuStatusBanner = `🧴 ${m.name} が「アーモンドウォーター」を使用！正気度全回復！`;
           this.menuStatusHoldTimer = 2.4;
           this.startMenuConversation(
@@ -5033,6 +5057,8 @@ export class GameApp {
           m.stamina = 100;
           this.menuItemUseCooldown = 8.0;
           m.itemFlashTimer = 1.4;
+          m.itemUseAnimTimer = 2.1;
+          m.itemUseAnimKind = 'drink';
           this.menuStatusBanner = `🍫 ${m.name} が「エネルギーバー」を使用！スタミナ回復！`;
           this.menuStatusHoldTimer = 2.4;
           this.startMenuConversation(
@@ -5047,6 +5073,8 @@ export class GameApp {
           // (4) 探索中に電池を使って懐中電灯をフル充電！
           this.menuItemUseCooldown = 9.0;
           m.itemFlashTimer = 1.3;
+          m.itemUseAnimTimer = 2.0;
+          m.itemUseAnimKind = 'battery';
           this.menuStatusBanner = `🔋 ${m.name} が「電池」を使用！懐中電灯をフル充電！`;
           this.menuStatusHoldTimer = 2.4;
           this.startMenuConversation(
@@ -5126,12 +5154,110 @@ export class GameApp {
       r.rightLeg.rotation.x = swing;
       r.leftShin.rotation.x = Math.max(0, swing) * 0.68;
       r.rightShin.rotation.x = Math.max(0, -swing) * 0.68;
-      r.leftArm.rotation.x = swing * 0.75;
-      r.leftForearm.rotation.x = 0.18 + Math.max(0, swing) * 0.42;
+
+      const isSpeaking = this.menuSpeakingName === m.name && this.menuConversationActive;
+      const speakerMember = this.menuSpeakingName
+        ? this.menuExplorers.find((o) => o.name === this.menuSpeakingName)
+        : null;
+
+      if (m.itemUseAnimTimer > 0) {
+        // アイテム使用中の分かりやすい手と顔のアニメーション！
+        if (m.itemUseAnimKind === 'drink') {
+          // 飲食（アーモンド水・ジュース・エネバー）：左手を口元へ上げて顔を上向きにゴクゴク飲む／食べる！
+          r.leftArm.rotation.x = 1.32 + Math.sin(this.elapsed * 12) * 0.1;
+          r.leftArm.rotation.z = -0.18;
+          r.leftForearm.rotation.x = 1.25;
+          r.headGroup.rotation.x = -0.28 + Math.sin(this.elapsed * 14) * 0.1;
+          r.headGroup.rotation.y = Math.sin(this.elapsed * 3) * 0.12;
+          r.headGroup.rotation.z = 0;
+        } else if (m.itemUseAnimKind === 'heal') {
+          // 医療キット手当て：左手を前に差し出して顔を下げ、丁寧に処置する動作！
+          r.leftArm.rotation.x = 0.95 + Math.sin(this.elapsed * 10) * 0.16;
+          r.leftArm.rotation.z = -0.12;
+          r.leftForearm.rotation.x = 0.65;
+          r.headGroup.rotation.x = 0.25 + Math.sin(this.elapsed * 9) * 0.08;
+          r.headGroup.rotation.y = 0;
+          r.headGroup.rotation.z = 0;
+        } else {
+          // ぬいぐるみ撃退・電池交換：左手を高く掲げてアイテムをかざす動作！
+          r.leftArm.rotation.x = 1.68 + Math.sin(this.elapsed * 13) * 0.14;
+          r.leftArm.rotation.z = -0.25;
+          r.leftForearm.rotation.x = 0.35;
+          r.headGroup.rotation.x = -0.14;
+          r.headGroup.rotation.y = Math.sin(this.elapsed * 6) * 0.18;
+          r.headGroup.rotation.z = 0;
+        }
+        if (r.speakVisorBar) r.speakVisorBar.visible = isSpeaking;
+        if (r.speakRing) r.speakRing.visible = isSpeaking;
+      } else if (isSpeaking) {
+        // 喋っている本人：左手で身振り手振りジェスチャー＋顔（頭）のうなずき・首かしげ＋口元音声バー＆頭上通話リング！
+        const talkPulse = Math.sin(this.elapsed * 14 + idx);
+        const talkBeat = Math.sin(this.elapsed * 7.5 + idx);
+        if (this.menuSpeakingEmotion === 'alert' || this.menuSpeakingEmotion === 'excited') {
+          // 緊急・興奮：左手を高く振って大きくジェスチャー！
+          r.leftArm.rotation.x = 1.05 + talkBeat * 0.45;
+          r.leftArm.rotation.z = -0.35 + talkPulse * 0.18;
+          r.leftForearm.rotation.x = 0.85 + Math.abs(talkPulse) * 0.45;
+        } else if (this.menuSpeakingEmotion === 'question') {
+          // 疑問：左手を少し上げて首をクイッと傾げる！
+          r.leftArm.rotation.x = 0.85 + talkBeat * 0.22;
+          r.leftArm.rotation.z = -0.18;
+          r.leftForearm.rotation.x = 1.25 + talkPulse * 0.18;
+        } else {
+          // 通常・冷静トーク：胸の前でパタパタ説明する手振り！
+          r.leftArm.rotation.x = 0.72 + talkBeat * 0.28;
+          r.leftArm.rotation.z = -0.16 + talkPulse * 0.1;
+          r.leftForearm.rotation.x = 0.95 + talkPulse * 0.28;
+        }
+        // 顔（頭）の喋りアニメ：うなずき＋仲間の方を見る＋疑問の首かしげ
+        r.headGroup.rotation.x = talkPulse * 0.14;
+        r.headGroup.rotation.y = Math.sin(this.elapsed * 2.6 + idx) * 0.42;
+        r.headGroup.rotation.z =
+          this.menuSpeakingEmotion === 'question'
+            ? 0.22 + Math.sin(this.elapsed * 4) * 0.06
+            : Math.sin(this.elapsed * 3.5) * 0.07;
+
+        if (r.speakVisorBar) {
+          r.speakVisorBar.visible = true;
+          r.speakVisorBar.scale.set(0.55 + Math.abs(talkPulse) * 0.85, 0.7 + Math.abs(talkBeat) * 1.1, 1);
+          (r.speakVisorBar.material as THREE.MeshBasicMaterial).color.setHex(
+            this.menuSpeakingEmotion === 'alert' || this.menuSpeakingEmotion === 'scared'
+              ? 0xf87171
+              : 0x38bdf8,
+          );
+        }
+        if (r.speakRing) {
+          r.speakRing.visible = true;
+          const ringScale = 0.88 + Math.abs(talkPulse) * 0.32;
+          r.speakRing.scale.set(ringScale, ringScale, 1);
+        }
+      } else {
+        // 通常の歩行腕振り
+        r.leftArm.rotation.x = swing * 0.75;
+        r.leftArm.rotation.z = 0;
+        r.leftForearm.rotation.x = 0.18 + Math.max(0, swing) * 0.42;
+        if (r.speakVisorBar) r.speakVisorBar.visible = false;
+        if (r.speakRing) r.speakRing.visible = false;
+
+        if (speakerMember && speakerMember !== m) {
+          // 話を聞いている仲間：喋っている相手の方へ顔を向けて小さく「うんうん」とうなずく！
+          const toSpkYaw = Math.atan2(-(speakerMember.pos.x - m.pos.x), -(speakerMember.pos.z - m.pos.z));
+          let relYaw = toSpkYaw - m.yaw;
+          while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+          while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+          r.headGroup.rotation.y = Math.max(-0.85, Math.min(0.85, relYaw));
+          r.headGroup.rotation.x = Math.max(0, Math.sin(this.elapsed * 4.5 + idx)) * 0.12;
+          r.headGroup.rotation.z = 0;
+        } else {
+          r.headGroup.rotation.x = 0;
+          r.headGroup.rotation.y = Math.sin(this.elapsed * 1.0 + idx * 1.4) * 0.35;
+          r.headGroup.rotation.z = 0;
+        }
+      }
+
       r.rightArm.rotation.x = 0.4 + Math.sin(this.elapsed * 1.6 + idx) * 0.05;
       r.rightArm.rotation.y = Math.sin(this.elapsed * 1.1 + idx) * 0.22;
       r.rightForearm.rotation.x = 1.12;
-      r.headGroup.rotation.y = Math.sin(this.elapsed * 1.0 + idx * 1.4) * 0.35;
     });
 
     // 会話が一段落したら、次の掛け合い（話し合い）を自然にスタート！

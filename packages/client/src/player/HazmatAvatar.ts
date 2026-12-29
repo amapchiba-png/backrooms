@@ -13,6 +13,10 @@ export interface HazmatRig {
   rightShin: THREE.Group;
   flashlightLight?: THREE.SpotLight;
   flashlightTarget?: THREE.Object3D;
+  /** 喋っている時に口元／バイザーで光る音声波形バー */
+  speakVisorBar?: THREE.Mesh;
+  /** 喋っている時に頭上で光る無線通話リング */
+  speakRing?: THREE.Mesh;
 }
 
 const TAPE_ACCENT_COLORS = [0x111827, 0xdc2626, 0x2563eb, 0x059669, 0x7c3aed, 0xea580c];
@@ -198,6 +202,24 @@ export function buildHazmatPlayerAvatar(opts?: {
   visorRim.position.set(0, 0.155, -0.14);
   headGroup.add(visorRim);
 
+  // 喋っている時に光る口元音声バー＆頭上通話リング
+  const speakVisorBar = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.025, 0.015),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+  );
+  speakVisorBar.position.set(0, 0.125, -0.2);
+  speakVisorBar.visible = false;
+  headGroup.add(speakVisorBar);
+
+  const speakRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.2, 0.25, 20),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.85 }),
+  );
+  speakRing.rotation.x = -Math.PI / 2;
+  speakRing.position.set(0, 0.4, 0);
+  speakRing.visible = false;
+  headGroup.add(speakRing);
+
   // ガスマスクの呼吸器＆フィルター缶
   const respirator = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.09, 10), darkRubberMat);
   respirator.rotation.x = Math.PI / 2;
@@ -306,6 +328,8 @@ export function buildHazmatPlayerAvatar(opts?: {
       rightShin: rLeg.knee,
       flashlightLight,
       flashlightTarget,
+      speakVisorBar,
+      speakRing,
     },
   };
 }
