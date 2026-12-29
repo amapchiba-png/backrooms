@@ -4088,10 +4088,11 @@ export class GameApp {
       r.leftShin.rotation.x = Math.max(0, swing) * 0.68;
       r.rightShin.rotation.x = Math.max(0, -swing) * 0.68;
       r.leftArm.rotation.x = swing * 0.75;
-      r.leftForearm.rotation.x = -0.18 - Math.max(0, -swing) * 0.45;
-      r.rightArm.rotation.x = -0.92 + Math.sin(this.elapsed * 1.6 + idx) * 0.08;
-      r.rightArm.rotation.y = Math.sin(this.elapsed * 1.2 + idx) * 0.3;
-      r.rightForearm.rotation.x = -0.24;
+      r.leftForearm.rotation.x = 0.18 + Math.max(0, swing) * 0.42;
+      // 右腕：肩を軽く前へ出し、肘を自然に曲げて懐中電灯で前方を真っ直ぐ照らす
+      r.rightArm.rotation.x = 0.4 + Math.sin(this.elapsed * 1.6 + idx) * 0.05;
+      r.rightArm.rotation.y = Math.sin(this.elapsed * 1.1 + idx) * 0.22;
+      r.rightForearm.rotation.x = 1.12;
       r.headGroup.rotation.y = Math.sin(this.elapsed * 1.0 + idx * 1.4) * 0.35;
     });
 

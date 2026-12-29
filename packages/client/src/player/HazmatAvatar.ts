@@ -240,28 +240,28 @@ export function buildHazmatPlayerAvatar(opts?: {
   const lArm = makeArm(-1);
   const rArm = makeArm(1);
 
-  // オプション：右手に懐中電灯＆スポットライトを装備（メニュー背景ムービー用）
+  // オプション：右手に懐中電灯＆スポットライトを装備（肘を曲げて前方を自然に照らす向き）
   let flashlightLight: THREE.SpotLight | undefined;
   let flashlightTarget: THREE.Object3D | undefined;
   if (opts?.withFlashlight) {
+    // 前腕の延長線上（-Y方向）に握らせることで、肘を前に曲げた時に懐中電灯が自然に前方を向く
     const flBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.028, 0.022, 0.22, 8),
+      new THREE.CylinderGeometry(0.022, 0.03, 0.22, 10),
       darkRubberMat,
     );
-    flBody.rotation.x = Math.PI / 2;
-    flBody.position.set(0, -0.3, -0.09);
+    flBody.position.set(0, -0.36, 0);
     const flLens = new THREE.Mesh(
-      new THREE.CircleGeometry(0.028, 10),
+      new THREE.CircleGeometry(0.029, 10),
       new THREE.MeshBasicMaterial({ color: 0xfef9c3 }),
     );
-    flLens.position.set(0, -0.3, -0.205);
-    flLens.rotation.y = Math.PI;
+    flLens.position.set(0, -0.472, 0);
+    flLens.rotation.x = Math.PI / 2;
     rArm.elbow.add(flBody, flLens);
 
     flashlightLight = new THREE.SpotLight(0xfff6cc, 8.5, 22, Math.PI / 4.2, 0.55, 1.2);
-    flashlightLight.position.set(0, -0.28, -0.22);
+    flashlightLight.position.set(0, -0.47, 0);
     flashlightTarget = new THREE.Object3D();
-    flashlightTarget.position.set(0, -0.45, -8.5);
+    flashlightTarget.position.set(0, -9.0, 0.35);
     rArm.elbow.add(flashlightLight, flashlightTarget);
     flashlightLight.target = flashlightTarget;
   }
