@@ -4390,17 +4390,13 @@ export class GameApp {
     const start = this.levels.worldToGrid(fromPos.x, fromPos.z);
     let goal = this.levels.worldToGrid(goalPos.x, goalPos.z);
 
-    // ゴールが出口壁などの歩行不可セルなら、その隣接の歩行可能セルをゴールにする
+    // ゴールが出口壁（ノークリップ壁やエレベーターかご）などの grid===1 セルなら、上下左右に隣接する歩行可能セルをゴール手前地点にする
     if (!this.levels.isWalkableGrid(goal.gx, goal.gz)) {
       const adj: Array<[number, number]> = [
         [1, 0],
         [-1, 0],
         [0, 1],
         [0, -1],
-        [1, 1],
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
       ];
       let bestAdj: { gx: number; gz: number } | null = null;
       let bestDist = Infinity;
@@ -4419,6 +4415,7 @@ export class GameApp {
       goal = bestAdj;
     }
 
+    // すでにゴール手前のセルに到着している場合は null ではなくゴール座標そのものへ踏み込む合図としてそのまま返す
     if (start.gx === goal.gx && start.gz === goal.gz) return goal;
 
     const key = (gx: number, gz: number) => `${gx},${gz}`;
@@ -4551,6 +4548,11 @@ export class GameApp {
     const nextCell = this.findNextGridStepBFS(member.pos, goalPos);
     if (nextCell) {
       const cur = this.levels.worldToGrid(member.pos.x, member.pos.z);
+      // すでにゴールの手前セル（ノークリップ壁やエレベーター扉の目の前）に到達していたら、壁・扉の中（goalPos）へ直接踏み込む！
+      if (nextCell.gx === cur.gx && nextCell.gz === cur.gz) {
+        member.target.set(goalPos.x, 0, goalPos.z);
+        return;
+      }
       member.lastGrid = cur;
       const w = this.levels.gridToWorld(nextCell.gx, nextCell.gz, 0);
       member.target.set(w.x, 0, w.z);
@@ -4738,8 +4740,8 @@ export class GameApp {
       }
     }
 
-    // (d) 出口が解錠済みで、実際に歩いて出口に到達した時だけ次のステージへ！（時間飛ばし無し！）
-    if (!this.levels.exitLocked && distToExit < 2.15) {
+    // (d) 出口が解錠済みで、実際に歩いて出口（ノークリップ壁・エレベーターかご含む）に到達した時だけ次のステージへ！
+    if (!this.levels.exitLocked && (distToExit < 2.25 || this.levels.isNearExit(leader.pos))) {
       this.startMenuConversation(
         [
           { speaker: 'Hazmat-2', text: 'やった、出口にたどり着いたよ！ちゃんとクリアできたね！', tone: 'item', emotion: 'excited' },
