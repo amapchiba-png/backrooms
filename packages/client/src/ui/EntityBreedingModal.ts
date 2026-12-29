@@ -1,72 +1,351 @@
 import { ITEM_DEFINITIONS, type ItemTypeId } from '@backrooms/shared';
-import * as THREE from 'three';
-import { EnemyManager } from '../entities/EnemyManager';
 import type { InventoryManager, OwnedBreedEntity } from '../inventory/InventoryManager';
 import { getItemIconDataUrl } from '../inventory/ItemArt';
 
-const battleSpriteCache = new Map<string, HTMLCanvasElement>();
-
 /**
- * ゲーム本編と完全同一の3Dモデル＆PBRテクスチャ（EnemyManager.createPreviewModel）を
- * 透過2Dスプライト（160x160）に一度だけレンダリング＆キャッシュする。
- * 撮影後にWebGLRendererを即破棄するため、常駐GPU負荷・ラグはゼロ！
+ * 各エンティティの特徴を残しつつ丸っこくて可愛い2D「ゆるキャラ」を描くヘルパー
  */
-function getRealEntityBattleSprite(
+function drawYuruEntity(
+  ctx: CanvasRenderingContext2D,
   archetype: string,
+  scale: number,
   facing: 'right' | 'left',
-): HTMLCanvasElement | null {
-  const key = `${archetype}_${facing}`;
-  const cached = battleSpriteCache.get(key);
-  if (cached) return cached;
+  t: number,
+): void {
+  ctx.save();
+  ctx.scale(facing === 'right' ? scale : -scale, scale);
 
-  try {
-    const size = 160;
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-    renderer.setPixelRatio(1);
-    renderer.setSize(size, size);
-    renderer.setClearColor(0x000000, 0);
+  const drawCheeks = (y: number, sep: number, color = 'rgba(251, 113, 133, 0.55)') => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(-sep, y, 4.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(sep, y, 4.5, 2.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
 
-    const scene = new THREE.Scene();
-    const amb = new THREE.AmbientLight(0xffffff, 1.35);
-    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.75);
-    keyLight.position.set(facing === 'right' ? 2.8 : -2.8, 4.2, 3.6);
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
-    rimLight.position.set(facing === 'right' ? -2.4 : 2.4, 2.2, -2.5);
-    scene.add(amb, keyLight, rimLight);
+  const drawCuteEyes = (y: number, sep: number, eyeColor = '#0f172a', shine = true) => {
+    ctx.fillStyle = eyeColor;
+    ctx.beginPath();
+    ctx.arc(-sep, y, 3.2, 0, Math.PI * 2);
+    ctx.arc(sep, y, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    if (shine) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-sep + 1.1, y - 1.1, 1.1, 0, Math.PI * 2);
+      ctx.arc(sep + 1.1, y - 1.1, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
 
-    const model = EnemyManager.createPreviewModel(archetype);
-    // 味方は右向き (+0.62rad)、敵は左向き (-0.62rad) に向けて対峙させる
-    model.group.rotation.y = facing === 'right' ? 0.62 : -0.62;
-    scene.add(model.group);
-    model.group.updateMatrixWorld(true);
+  ctx.lineWidth = 2.4;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
 
-    // バウンディングボックスから全エンティティを自動フレーミング
-    const box = new THREE.Box3().setFromObject(model.group);
-    const center = new THREE.Vector3();
-    const bSize = new THREE.Vector3();
-    box.getCenter(center);
-    box.getSize(bSize);
-    const maxDim = Math.max(bSize.x, bSize.y, bSize.z, 1.2);
+  switch (archetype) {
+    case 'bacteria': {
+      // もじゃもじゃ黒い毛玉風のゆるバクテリア
+      ctx.fillStyle = '#18181b';
+      ctx.strokeStyle = '#3f3f46';
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + Math.sin(t * 4 + i) * 0.12;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * 24, Math.sin(a) * 22);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 17, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawCuteEyes(-3, 5.5, '#fef08a', true);
+      drawCheeks(3, 9.5);
+      // ちょこんと口
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(1, 3, 3, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      break;
+    }
 
-    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 40);
-    const dist = (maxDim * 0.56) / Math.tan((38 * Math.PI) / 360) * 1.18;
-    camera.position.set(center.x, center.y + bSize.y * 0.05, center.z + dist);
-    camera.lookAt(center);
+    case 'hound': {
+      // 垂れ黒髪が可愛いわんこ風ゆるハウンド
+      ctx.fillStyle = '#cbd5e1';
+      ctx.strokeStyle = '#475569';
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 19, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // ちょこんと4本足
+      for (const lx of [-11, -4, 5, 12]) {
+        ctx.beginPath();
+        ctx.ellipse(lx, 17, 3.6, 4.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // 頭＆ふわふわ黒髪前髪
+      ctx.beginPath();
+      ctx.arc(8, -5, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#18181b';
+      ctx.beginPath();
+      ctx.arc(8, -9, 13.5, Math.PI, Math.PI * 2);
+      ctx.lineTo(19, -2);
+      ctx.lineTo(12, -6);
+      ctx.lineTo(7, -1);
+      ctx.lineTo(1, -6);
+      ctx.lineTo(-4, -2);
+      ctx.closePath();
+      ctx.fill();
+      drawCuteEyes(-3, 4.2, '#facc15', true);
+      drawCheeks(2, 8.5);
+      break;
+    }
 
-    renderer.render(scene, camera);
+    case 'skin_stealer': {
+      // パッチワーク縫い目のあるとぼけ顔ゆるスキンスティーラー
+      ctx.fillStyle = '#e7d7c1';
+      ctx.strokeStyle = '#785a46';
+      ctx.beginPath();
+      ctx.roundRect(-14, -18, 28, 36, 13);
+      ctx.fill();
+      ctx.stroke();
+      // 可愛い縫い目ステッチ
+      ctx.strokeStyle = '#9a3412';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-12, 5);
+      ctx.lineTo(12, 5);
+      for (let sx = -8; sx <= 8; sx += 5) {
+        ctx.moveTo(sx, 2.5);
+        ctx.lineTo(sx, 7.5);
+      }
+      ctx.stroke();
+      drawCuteEyes(-6, 5.5, '#1e293b', true);
+      drawCheeks(-1, 9.5);
+      ctx.fillStyle = '#991b1b';
+      ctx.beginPath();
+      ctx.ellipse(1, 1, 4.5, 2.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
 
-    const out = document.createElement('canvas');
-    out.width = size;
-    out.height = size;
-    const octx = out.getContext('2d')!;
-    octx.drawImage(renderer.domElement, 0, 0, size, size);
+    case 'smiler': {
+      // まんまる漆黒お化け＋ニッコリ光るスマイルのゆるスマイラー
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22 + Math.sin(t * 5) * 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#09090b';
+      ctx.strokeStyle = '#334155';
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 輝くまんまる目とニッコリ三日月スマイル
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-5, -5, 3.6, 0, Math.PI * 2);
+      ctx.arc(6, -5, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.arc(1, 1, 9, 0.12 * Math.PI, 0.88 * Math.PI);
+      ctx.stroke();
+      drawCheeks(2, 11, 'rgba(147, 197, 253, 0.4)');
+      break;
+    }
 
-    renderer.dispose();
-    battleSpriteCache.set(key, out);
-    return out;
-  } catch {
-    return null;
+    case 'partygoer': {
+      // 黄色いもちもちボディ＋赤い手描きスマイルのゆるパーティーゴアー
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#a16207';
+      ctx.beginPath();
+      ctx.roundRect(-15, -18, 30, 36, 14);
+      ctx.fill();
+      ctx.stroke();
+      drawCuteEyes(-6, 5.5, '#b91c1c', false);
+      ctx.strokeStyle = '#b91c1c';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(1, -1, 7.5, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      drawCheeks(1, 10, 'rgba(239, 68, 68, 0.35)');
+      break;
+    }
+
+    case 'deathmoth': {
+      // もふもふ羽のまんまる蛾ゆるデスモス
+      const flap = Math.sin(t * 14) * 0.25;
+      ctx.fillStyle = '#c49a6c';
+      ctx.strokeStyle = '#5c4028';
+      ctx.save();
+      ctx.rotate(-0.2 + flap);
+      ctx.beginPath();
+      ctx.ellipse(-15, -2, 13, 9, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.save();
+      ctx.rotate(0.2 - flap);
+      ctx.beginPath();
+      ctx.ellipse(15, -2, 13, 9, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      // もふもふ胴体
+      ctx.fillStyle = '#6b4f35';
+      ctx.beginPath();
+      ctx.ellipse(0, 1, 11, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 触角
+      ctx.strokeStyle = '#4a3525';
+      ctx.beginPath();
+      ctx.moveTo(-4, -12);
+      ctx.quadraticCurveTo(-9, -20, -12, -18);
+      ctx.moveTo(4, -12);
+      ctx.quadraticCurveTo(9, -20, 12, -18);
+      ctx.stroke();
+      drawCuteEyes(-3, 4.5, '#fef08a', true);
+      drawCheeks(2, 7.5);
+      break;
+    }
+
+    case 'clump': {
+      // ぷにぷにタコ足風のゆるクランプ
+      ctx.fillStyle = '#b94a4a';
+      ctx.strokeStyle = '#5c1818';
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + Math.sin(t * 5 + i) * 0.15;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * 16, Math.sin(a) * 14 + 2, 6.5, 4.2, a, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      drawCuteEyes(-3, 5, '#fef08a', true);
+      drawCheeks(3, 9, 'rgba(254, 202, 202, 0.5)');
+      break;
+    }
+
+    case 'wretch': {
+      // ぷんすか赤オニ風のゆるレッチ
+      ctx.fillStyle = '#991b1b';
+      ctx.strokeStyle = '#450a0a';
+      ctx.beginPath();
+      ctx.roundRect(-15, -17, 30, 34, 13);
+      ctx.fill();
+      ctx.stroke();
+      // 小さなツノ
+      ctx.fillStyle = '#fca5a5';
+      ctx.beginPath();
+      ctx.moveTo(-9, -15);
+      ctx.lineTo(-13, -23);
+      ctx.lineTo(-4, -17);
+      ctx.moveTo(9, -15);
+      ctx.lineTo(13, -23);
+      ctx.lineTo(4, -17);
+      ctx.fill();
+      drawCuteEyes(-4, 5.5, '#fef08a', true);
+      // ぷんすか眉
+      ctx.strokeStyle = '#450a0a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-9, -9);
+      ctx.lineTo(-2, -7);
+      ctx.moveTo(9, -9);
+      ctx.lineTo(2, -7);
+      ctx.stroke();
+      drawCheeks(2, 10, 'rgba(252, 165, 165, 0.45)');
+      break;
+    }
+
+    case 'kitty': {
+      // ピンクのリボンをつけたのっぽ黒猫風ゆるキティ
+      ctx.fillStyle = '#18181b';
+      ctx.strokeStyle = '#3f3f46';
+      ctx.beginPath();
+      ctx.roundRect(-11, -21, 22, 42, 11);
+      ctx.fill();
+      ctx.stroke();
+      // ピンクのリボン
+      ctx.fillStyle = '#f472b6';
+      ctx.beginPath();
+      ctx.ellipse(-5, 0, 5.5, 3.8, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(5, 0, 5.5, 3.8, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ec4899';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      drawCuteEyes(-10, 4.5, '#fbcfe8', true);
+      drawCheeks(-5, 8, 'rgba(244, 114, 182, 0.55)');
+      break;
+    }
+
+    case 'jerry': {
+      // まんまる青いインコゆるジェリー
+      ctx.fillStyle = '#0ea5e9';
+      ctx.strokeStyle = '#0369a1';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 16, 15, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 黄色いお腹
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.ellipse(3, 5, 9, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // くちばし
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.moveTo(13, -2);
+      ctx.lineTo(22, 1);
+      ctx.lineTo(13, 4);
+      ctx.closePath();
+      ctx.fill();
+      drawCuteEyes(-4, 4.5, '#0f172a', true);
+      drawCheeks(1, 9);
+      break;
+    }
+
+    case 'partypooper':
+    default: {
+      // 青いパーカー＆悲しげ「=(」仮面のゆるパーティープーパー
+      ctx.fillStyle = '#2563eb';
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.beginPath();
+      ctx.roundRect(-15, -18, 30, 36, 14);
+      ctx.fill();
+      ctx.stroke();
+      // 黒い仮面
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.arc(2, -5, 11.5, 0, Math.PI * 2);
+      ctx.fill();
+      // 水色の悲しい顔 =(
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath();
+      ctx.arc(-2, -7.5, 2.2, 0, Math.PI * 2);
+      ctx.arc(6, -7.5, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(2, 2, 5.5, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      break;
+    }
   }
+
+  ctx.restore();
 }
 
 export interface BreedableEntitySpec {
@@ -382,7 +661,6 @@ export class EntityBreedingModal {
     const isFighting = Boolean(adv?.active && Date.now() < adv.endsAt);
     const isReadyToClaim = Boolean(adv?.active && Date.now() >= adv.endsAt);
     const leader = b.companions[0];
-    const leaderSpec = getBreedEntitySpec(leader.archetype);
     const leaderWeapon = leader.weaponId ? b.weapons.find((w) => w.id === leader.weaponId) : undefined;
     const foe = getBreedBattleEnemySpec(adv?.active ? adv.targetEnemy : b.selectedTargetEnemy);
 
@@ -445,74 +723,66 @@ export class EntityBreedingModal {
       ctx.fillText(`🧭 出撃待機中 — 飲食・ぬいぐるみ・料理を渡すとバトル開始！`, ARENA_W / 2, 29);
     }
 
-    // 3. 左側：仲間エンティティ（控えメンバー）＋ 👑リーダー（実際のゲーム内3D/PBRテクスチャモデル！）
-    const allies = b.companions.slice(1, 5);
+    // 3. 左側：仲間エンティティ全員（何体いても全員出撃！）＋ 👑リーダー（可愛いゆるキャラ2D描画）
+    const allies = b.companions.slice(1);
+    const allyCount = allies.length;
+    const allyScale = allyCount <= 4 ? 0.72 : allyCount <= 8 ? 0.58 : 0.48;
+    const cols = Math.max(1, Math.min(4, Math.ceil(allyCount / 2)));
     allies.forEach((ally, idx) => {
-      const aSpec = getBreedEntitySpec(ally.archetype);
-      const ax = 46 + (idx % 2) * 38 + Math.sin(this.animTime * 4 + idx) * (isFighting ? 6 : 2);
-      const ay = 132 - Math.floor(idx / 2) * 18 - Math.abs(Math.sin(this.animTime * (isFighting ? 7 : 3) + idx)) * 6;
-      ctx.fillStyle = 'rgba(0,0,0,0.34)';
-      ctx.beginPath();
-      ctx.ellipse(ax, ay + 18, 16, 5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      const allySprite = getRealEntityBattleSprite(ally.archetype, 'right');
-      if (allySprite) {
-        ctx.drawImage(allySprite, ax - 24, ay - 28, 48, 48);
-      } else {
-        ctx.font = '24px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(aSpec.emoji, ax, ay);
-      }
-    });
-    if (b.companions.length > 5) {
-      ctx.fillStyle = '#fef08a';
-      ctx.font = 'bold 11px sans-serif';
-      ctx.fillText(`+${b.companions.length - 5}体`, 46, 92);
-    }
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const spacingX = Math.min(34, 128 / Math.max(1, cols));
+      const baseAx = 26 + col * spacingX + (row % 2) * 10;
+      const baseAy = 140 - Math.min(3, row) * 18;
+      const ax = baseAx + Math.sin(this.animTime * 4.2 + idx * 0.9) * (isFighting ? 8 : 2.5) + this.leaderDash * 22;
+      const hop = Math.abs(Math.sin(this.animTime * (isFighting ? 7.5 : 3.2) + idx * 1.1)) * (isFighting ? 9 : 4);
+      const ay = baseAy - hop;
 
-    // 👑リーダー描画（実際のゲーム内モデル＆テクスチャ）
-    const lBaseX = 166;
-    const lX = lBaseX + this.leaderDash * 145 - this.leaderHurt * 18;
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      ctx.beginPath();
+      ctx.ellipse(ax, baseAy + 14 * allyScale, 15 * allyScale, 4.5 * allyScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(ax, ay);
+      drawYuruEntity(ctx, ally.archetype, allyScale, 'right', this.animTime + idx * 0.7);
+      ctx.restore();
+    });
+
+    // 👑リーダー描画（可愛いゆるキャラ）
+    const lBaseX = 184;
+    const lX = lBaseX + this.leaderDash * 135 - this.leaderHurt * 18;
     const lJump =
       this.lastBattleResult === 'win'
         ? Math.abs(Math.sin(this.animTime * 9)) * 20
         : isFighting
-          ? Math.abs(Math.sin(this.animTime * 7.5)) * 10
+          ? Math.abs(Math.sin(this.animTime * 7.5)) * 11
           : Math.sin(this.animTime * 3) * 3;
-    const lY = 114 - lJump;
+    const lY = 120 - lJump;
 
-    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillStyle = 'rgba(0,0,0,0.38)';
     ctx.beginPath();
-    ctx.ellipse(lX, 146, 26, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(lX, 146, 24, 7, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const leaderSprite = getRealEntityBattleSprite(leader.archetype, 'right');
     ctx.save();
     ctx.translate(lX, lY);
     if (this.lastBattleResult === 'lose') {
       ctx.rotate(-Math.PI / 2);
-      ctx.translate(-16, 8);
+      ctx.translate(-12, 6);
     } else if (this.leaderHurt > 0.2) {
       ctx.rotate(-0.22 * this.leaderHurt);
     }
-    if (leaderSprite) {
-      ctx.drawImage(leaderSprite, -38, -38, 76, 76);
-    } else {
-      ctx.font = '42px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(leaderSpec.emoji, 0, 0);
-    }
+    drawYuruEntity(ctx, leader.archetype, 1.15, 'right', this.animTime);
     if (this.lastBattleResult !== 'lose') {
       ctx.font = '18px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('👑', 0, -40);
+      ctx.fillText('👑', 0, -34);
     }
     if (leaderWeapon && this.lastBattleResult !== 'lose') {
       ctx.save();
-      ctx.translate(28, -2);
+      ctx.translate(24, -2);
       ctx.rotate(this.leaderDash * 0.9 - 0.25);
       ctx.font = '22px sans-serif';
       ctx.textAlign = 'center';
@@ -526,38 +796,30 @@ export class EntityBreedingModal {
     if (this.lastBattleResult === 'lose') {
       const wy = 114 + Math.sin(this.animTime * 6) * 4;
       ctx.font = '28px sans-serif';
-      ctx.fillText('🧴', lX + 48, wy);
+      ctx.fillText('🧴', lX + 46, wy);
     }
 
     // リーダーHPバー
-    this.drawHpBar(ctx, 114, 52, 104, 10, this.leaderHpRatio, '#4ade80', `👑 ${leader.nickname}`);
+    this.drawHpBar(ctx, 130, 52, 108, 10, this.leaderHpRatio, '#4ade80', `👑 ${leader.nickname}`);
 
-    // 4. 右側：選択中の対戦相手の敵（実際のゲーム内3D/PBRテクスチャモデル！）
-    const eBaseX = ARENA_W - 154;
-    const eX = eBaseX - this.enemyDash * 145 + this.enemyHurt * 18;
-    const eBob = isFighting ? Math.abs(Math.sin(this.animTime * 6.5 + 1)) * 9 : Math.sin(this.animTime * 2.6) * 3;
-    const eY = 112 - eBob;
+    // 4. 右側：選択中の対戦相手の敵（可愛いゆるキャラ2D描画！）
+    const eBaseX = ARENA_W - 144;
+    const eX = eBaseX - this.enemyDash * 135 + this.enemyHurt * 18;
+    const eBob = isFighting ? Math.abs(Math.sin(this.animTime * 6.5 + 1)) * 10 : Math.sin(this.animTime * 2.6) * 3;
+    const eY = 116 - eBob;
 
     if (this.lastBattleResult !== 'win') {
-      ctx.fillStyle = 'rgba(0,0,0,0.44)';
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
       ctx.beginPath();
-      ctx.ellipse(eX, 146, 30, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(eX, 146, 28, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      const foeSprite = getRealEntityBattleSprite(foe.archetype, 'left');
       ctx.save();
       ctx.translate(eX, eY);
       if (this.enemyHurt > 0.2) {
         ctx.rotate(0.24 * this.enemyHurt);
       }
-      if (foeSprite) {
-        ctx.drawImage(foeSprite, -44, -44, 88, 88);
-      } else {
-        ctx.font = '48px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(foe.emoji, 0, 0);
-      }
+      drawYuruEntity(ctx, foe.archetype, 1.32, 'left', this.animTime + 1.2);
       ctx.restore();
     } else {
       ctx.font = '30px sans-serif';
@@ -1168,12 +1430,16 @@ export class EntityBreedingModal {
         card.style.borderColor = '#facc15';
         card.style.background = 'rgba(56, 44, 14, 0.72)';
       }
+      // すでに他のエンティティが使っている（装備中の）武器は選択肢から消す！
+      const availableWeapons = b.weapons.filter(
+        (w) => comp.weaponId === w.id || !b.companions.some((o) => o.id !== comp.id && o.weaponId === w.id),
+      );
       const weaponOptions = [
         `<option value="">武器なし（素手）</option>`,
-        ...b.weapons.map((w) => {
-          const equippedByOther = b.companions.some((o) => o.id !== comp.id && o.weaponId === w.id);
-          return `<option value="${w.id}" ${comp.weaponId === w.id ? 'selected' : ''}>${w.emoji} ${w.name} (攻+${w.attack}/運+${w.luck})${equippedByOther ? ' [他装備中]' : ''}</option>`;
-        }),
+        ...availableWeapons.map(
+          (w) =>
+            `<option value="${w.id}" ${comp.weaponId === w.id ? 'selected' : ''}>${w.emoji} ${w.name} (攻+${w.attack}/運+${w.luck})</option>`,
+        ),
       ].join('');
       const equipped = b.weapons.find((w) => w.id === comp.weaponId);
       const totalPow = spec.basePower + comp.level * (isLeader ? 3 : 2) + (equipped?.attack ?? 0);
