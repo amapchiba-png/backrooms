@@ -19,6 +19,7 @@ import {
   createCityRoadTexture,
   createFloorTexture,
   createRoughNoclipWallTexture,
+  createWallBumpTexture,
   createWallNoteTexture,
   createWallTexture,
 } from './ProceduralTextures';
@@ -1293,12 +1294,15 @@ export class LevelManager {
     }
 
     const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+    const wallBumpTex = createWallBumpTexture(def);
     const wallMat = new THREE.MeshStandardMaterial({
       map: wallTex,
-      roughness: isDark ? 0.96 : 0.85,
-      metalness: 0.04,
+      bumpMap: wallBumpTex,
+      bumpScale: def.pattern === 'tiles' ? 0.035 : 0.055,
+      roughness: def.pattern === 'tiles' ? 0.42 : isDark ? 0.94 : 0.84,
+      metalness: def.pattern === 'pipes' ? 0.14 : 0.04,
     });
-    this.disposables.push(wallGeo, wallMat);
+    this.disposables.push(wallGeo, wallBumpTex, wallMat);
 
     const openCells: Array<{ gx: number; gz: number }> = [];
     for (let gz = 0; gz < this.gridSize; gz++) {
@@ -1311,26 +1315,45 @@ export class LevelManager {
 
     this.spawnPos.set(1 * CELL_SIZE, 1.6, 1 * CELL_SIZE);
 
-    // 遠い通路セルのうち、隣接する壁があるセルを優先して出口に選ぶ（壁一体型エレベーター／壁抜けノークリップ用）
-    const sortedByDist = [...openCells].sort(
-      (a, b) => Math.hypot(b.gx - 1, b.gz - 1) - Math.hypot(a.gx - 1, a.gz - 1),
-    );
-    let bestCell =
-      sortedByDist.find((c) => this.findAdjacentWallDir(c.gx, c.gz) !== null) ??
-      sortedByDist[0] ?? { gx: this.gridSize - 2, gz: this.gridSize - 2 };
-    const exitWallDir = this.findAdjacentWallDir(bestCell.gx, bestCell.gz);
-
-    // Level 0: ノークリップ壁セルを予約（この壁セルは通常の壁ボックスを置かず、抜けられる偽壁＋奥の隠しゴール部屋にする！）
-    if (levelId === 'level-0' && exitWallDir) {
+    // Level 0: ノークリップしてゴールに行ける壁の位置を毎回「南東端の固定位置 (gridSize-2, gridSize-2) の東壁」に固定する！
+    let bestCell: { gx: number; gz: number };
+    let exitWallDir: { dx: number; dz: number; rotY: number } | null;
+    if (levelId === 'level-0') {
+      const fixedGx = this.gridSize - 2;
+      const fixedGz = this.gridSize - 2;
+      // 固定位置が必ず通路になり迷路と接続されるように保証する
+      this.grid[fixedGz][fixedGx] = 0;
+      if (
+        this.grid[fixedGz][fixedGx - 1] !== 0 &&
+        this.grid[fixedGz - 1][fixedGx] !== 0
+      ) {
+        this.grid[fixedGz][fixedGx - 1] = 0;
+        this.grid[fixedGz - 1][fixedGx - 1] = 0;
+        this.grid[fixedGz - 1][fixedGx] = 0;
+      }
+      if (!openCells.some((c) => c.gx === fixedGx && c.gz === fixedGz)) {
+        openCells.push({ gx: fixedGx, gz: fixedGz });
+      }
+      bestCell = { gx: fixedGx, gz: fixedGz };
+      exitWallDir = { dx: 1, dz: 0, rotY: -Math.PI / 2 }; // 東側の外周壁 (gridSize-1, gridSize-2) に固定！
       this.noclipWallCell = {
-        gx: bestCell.gx + exitWallDir.dx,
-        gz: bestCell.gz + exitWallDir.dz,
-        fromGx: bestCell.gx,
-        fromGz: bestCell.gz,
-        dx: exitWallDir.dx,
-        dz: exitWallDir.dz,
-        rotY: exitWallDir.rotY,
+        gx: fixedGx + 1,
+        gz: fixedGz,
+        fromGx: fixedGx,
+        fromGz: fixedGz,
+        dx: 1,
+        dz: 0,
+        rotY: -Math.PI / 2,
       };
+    } else {
+      // 遠い通路セルのうち、隣接する壁があるセルを優先して出口に選ぶ（壁一体型エレベーター等）
+      const sortedByDist = [...openCells].sort(
+        (a, b) => Math.hypot(b.gx - 1, b.gz - 1) - Math.hypot(a.gx - 1, a.gz - 1),
+      );
+      bestCell =
+        sortedByDist.find((c) => this.findAdjacentWallDir(c.gx, c.gz) !== null) ??
+        sortedByDist[0] ?? { gx: this.gridSize - 2, gz: this.gridSize - 2 };
+      exitWallDir = this.findAdjacentWallDir(bestCell.gx, bestCell.gz);
     }
 
     // エレベーター階層（Level 1 Stage 1 / Level 3 / Level 4）は壁の中にエレベーターのかご空間を予約して中に入れるようにする！
@@ -1501,14 +1524,16 @@ export class LevelManager {
       const faceX = nc.fromGx * CELL_SIZE + nc.dx * (CELL_SIZE / 2);
       const faceZ = nc.fromGz * CELL_SIZE + nc.dz * (CELL_SIZE / 2);
 
-      // 1. 当たり判定のない「偽の壁」（他の壁より圧倒的に解像度が粗い12×12モザイク＆動く砂嵐ノイズ壁！）
+      // 1. 当たり判定のない「偽の壁」（他の512pxリアル壁より圧倒的に粗い10×10モザイク＆凸凹バンプ＆動く砂嵐ノイズ壁！）
       const roughNoclipTex = createRoughNoclipWallTexture(def);
       this.noclipWallTex = roughNoclipTex;
       const fakeWallMat = new THREE.MeshStandardMaterial({
         map: roughNoclipTex,
+        bumpMap: roughNoclipTex,
+        bumpScale: 0.26,
         color: 0xffffff,
         emissive: 0x26220c,
-        emissiveIntensity: 0.4,
+        emissiveIntensity: 0.45,
         roughness: 1.0,
         metalness: 0.0,
         side: THREE.DoubleSide,
