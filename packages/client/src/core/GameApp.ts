@@ -51,6 +51,7 @@ import {
   CookingLabModal,
   ExchangeModal,
   PlayHubModal,
+  SerialCodeModal,
   WeaponLabModal,
 } from '../ui/PlayRoomsModal';
 import { SettingsModal } from '../ui/SettingsModal';
@@ -160,6 +161,7 @@ export class GameApp {
   private readonly weaponLabModal: WeaponLabModal;
   private readonly cookingLabModal: CookingLabModal;
   private readonly playHubModal: PlayHubModal;
+  private readonly serialCodeModal: SerialCodeModal;
   private readonly shopModal: ShopModal;
   private readonly mapViewerModal: MapViewerModal;
   private readonly encyclopediaModal: EncyclopediaModal;
@@ -275,6 +277,7 @@ export class GameApp {
       onOpenMaps: () => this.openMaps(),
       onOpenEncyclopedia: () => this.openEncyclopedia(),
       onOpenBackupCode: () => this.backupCodeModal.open(),
+      onOpenSerialCode: () => this.serialCodeModal.open(),
       onOpenAdminWarp: () => this.adminWarpModal.open(),
       onOpenSettings: () => this.openSettings(),
       onShowUpdateModal: (hasUpdate, changelog) => {
@@ -401,6 +404,7 @@ export class GameApp {
     this.exchangeModal = new ExchangeModal(this.inventory, onPlayModalClose);
     this.weaponLabModal = new WeaponLabModal(this.inventory, onPlayModalClose);
     this.cookingLabModal = new CookingLabModal(this.inventory, onPlayModalClose);
+    this.serialCodeModal = new SerialCodeModal(this.inventory, onPlayModalClose);
     this.playHubModal = new PlayHubModal({
       onOpenCrane: () => this.openCrane(),
       onOpenBreeding: () => {
@@ -675,6 +679,7 @@ export class GameApp {
     this.container.appendChild(this.weaponLabModal.root);
     this.container.appendChild(this.cookingLabModal.root);
     this.container.appendChild(this.playHubModal.root);
+    this.container.appendChild(this.serialCodeModal.root);
     this.container.appendChild(this.shopModal.root);
     this.container.appendChild(this.mapViewerModal.root);
     this.container.appendChild(this.encyclopediaModal.root);
@@ -2962,7 +2967,8 @@ export class GameApp {
       !this.exchangeModal.root.classList.contains('hidden') ||
       !this.weaponLabModal.root.classList.contains('hidden') ||
       !this.cookingLabModal.root.classList.contains('hidden') ||
-      !this.playHubModal.root.classList.contains('hidden')
+      !this.playHubModal.root.classList.contains('hidden') ||
+      !this.serialCodeModal.root.classList.contains('hidden')
     );
   }
 

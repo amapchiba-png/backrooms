@@ -181,6 +181,7 @@ export interface SerializedInventoryState {
   redCoins?: number;
   blueCoins?: number;
   entityBreeding?: EntityBreedingSave;
+  redeemedSerialCodes?: string[];
   bestClearedDifficulty: string | null;
   playerName: string;
   roomId: string;
@@ -235,6 +236,8 @@ export class InventoryManager {
   blueCoins = 0;
   /** エンティティ育成・武器開発室・料理開発室のセーブデータ */
   entityBreeding: EntityBreedingSave = createEmptyBreedingSave();
+  /** 使用済みシリアルナンバー（正規化済みコード一覧） */
+  redeemedSerialCodes: string[] = [];
   bestClearedDifficulty: string | null = null;
   playerName = 'Wanderer';
   roomId = 'default';
@@ -1677,6 +1680,7 @@ export class InventoryManager {
         redCoins: this.redCoins,
         blueCoins: this.blueCoins,
         entityBreeding: this.entityBreeding,
+        redeemedSerialCodes: this.redeemedSerialCodes,
         bestClearedDifficulty: this.bestClearedDifficulty,
         playerName: this.playerName,
         roomId: this.roomId,
@@ -1950,6 +1954,9 @@ export class InventoryManager {
         } else {
           this.entityBreeding = createEmptyBreedingSave();
         }
+        this.redeemedSerialCodes = Array.isArray(data.redeemedSerialCodes)
+          ? data.redeemedSerialCodes.filter((c): c is string => typeof c === 'string')
+          : [];
         // この更新を適用した際に一度だけコインの数を 100 にする！
         if (!data.coinUpdate100Applied) {
           this.craneCredits = 100;

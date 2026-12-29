@@ -593,3 +593,242 @@ export class PlayHubModal {
     this.callbacks.onClose();
   }
 }
+
+/* =========================================================
+ * 5. シリアルナンバー入力モーダル（最初から使える1000コイン特典あり！）
+ * ========================================================= */
+export interface SerialCodeRewardDef {
+  code: string;
+  title: string;
+  description: string;
+  publicStarter?: boolean;
+  grant: (inventory: InventoryManager) => string;
+}
+
+export function normalizeSerialCode(raw: string): string {
+  // 全角英数字を半角に変換し、空白・ハイフンを除いて大文字化
+  return raw
+    .replace(/[Ａ-Ｚａ-ｚ０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
+    .replace(/[\s\-_ー－]/g, '')
+    .toUpperCase()
+    .trim();
+}
+
+export const STARTER_1000_SERIAL_CODE = 'BACKROOMS1000';
+
+export const SERIAL_CODE_CATALOG: SerialCodeRewardDef[] = [
+  {
+    code: STARTER_1000_SERIAL_CODE,
+    title: '初回スタート特典（1,000コイン）',
+    description: '最初から全員使える特別シリアルナンバー！通常コイン 1,000枚プレゼント！',
+    publicStarter: true,
+    grant: (inv) => {
+      inv.addCraneCredits(1000);
+      return '🪙 通常コイン +1,000枚 を受け取りました！';
+    },
+  },
+  {
+    code: 'WELCOME3999',
+    title: '迷宮ウェルカムパック',
+    description: '通常コイン 300枚 ＋ アーモンドウォーター×1',
+    grant: (inv) => {
+      inv.addCraneCredits(300);
+      const added = inv.addItem('almond_water');
+      return added
+        ? '🪙 通常コイン +300枚 ＆ 🧴 アーモンドウォーター×1 を受け取りました！'
+        : '🪙 通常コイン +300枚 を受け取りました！（※カバン満杯のためアーモンドウォーター分＋20コイン還元）';
+    },
+  },
+  {
+    code: 'HAZMAT',
+    title: '防護服チーム救急セット',
+    description: '医療キット×1 ＋ 電池×3',
+    grant: (inv) => {
+      const m = inv.addItem('medkit');
+      let bCount = 0;
+      for (let i = 0; i < 3; i++) {
+        if (inv.addItem('battery')) bCount++;
+      }
+      if (!m) inv.addCraneCredits(50);
+      return `🏥 医療キット${m ? '×1' : '（満杯のため+50🪙）'} ＆ 🔋 電池×${bCount} を受け取りました！`;
+    },
+  },
+  {
+    code: 'DESTROYER',
+    title: 'パーティーデストロイヤー応援セット',
+    description: '青い箱×1（好きなエンティティを選べる）＋ 赤いコイン×2',
+    grant: (inv) => {
+      inv.entityBreeding.blueBoxes = (inv.entityBreeding.blueBoxes ?? 0) + 1;
+      inv.addRedCoins(2);
+      inv.commitBreedingState();
+      return '🟦 青い箱×1 ＆ 🔴 赤いコイン×2（100コイン分）を受け取りました！';
+    },
+  },
+  {
+    code: 'COOKING',
+    title: '料理開発室スペシャル試食券',
+    description: 'レッチの激辛スタミナラーメン×1（7×7特製料理・安全性に問題はない！）',
+    grant: (inv) => {
+      const added = inv.addItem('dish_wretch_ramen');
+      if (!added) {
+        inv.entityBreeding.cookedDishes['wretch_ramen'] =
+          (inv.entityBreeding.cookedDishes['wretch_ramen'] ?? 0) + 1;
+        inv.commitBreedingState();
+        return '🍜 レッチの激辛スタミナラーメン×1 を料理開発室の料理ストックへ届けました！';
+      }
+      return '🍜 レッチの激辛スタミナラーメン×1（7×7）をカバンに受け取りました！';
+    },
+  },
+];
+
+export class SerialCodeModal {
+  readonly root: HTMLDivElement;
+  private readonly inventory: InventoryManager;
+  private readonly onClose: () => void;
+  private readonly inputEl: HTMLInputElement;
+  private readonly msgEl: HTMLDivElement;
+  private readonly starterBannerEl: HTMLDivElement;
+  private readonly historyEl: HTMLDivElement;
+  private lastMsg = 'シリアルナンバーを入力して「🎁 受け取る」を押してください。';
+
+  constructor(inventory: InventoryManager, onClose: () => void) {
+    this.inventory = inventory;
+    this.onClose = onClose;
+
+    this.root = document.createElement('div');
+    this.root.className = 'modal-overlay hidden';
+    this.root.innerHTML = `
+      <div class="modal-card" style="width:min(580px,100%);">
+        <div class="modal-header">
+          <div>
+            <h2>🎁 シリアルナンバー入力</h2>
+            <p class="modal-sub">特典シリアルナンバーを入力すると、コインやレアアイテムを受け取れます！</p>
+          </div>
+          <button class="btn btn-secondary" data-action="close">閉じる</button>
+        </div>
+
+        <div class="play-highlight-box" data-starter-banner style="border-color:#facc15;background:rgba(113,63,18,0.42);flex-direction:column;align-items:stretch;gap:8px;"></div>
+
+        <div class="play-status-banner" data-sc-msg></div>
+
+        <form data-sc-form style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;">
+          <input
+            type="text"
+            data-sc-input
+            maxlength="32"
+            placeholder="例: BACKROOMS1000"
+            style="flex:1;min-width:200px;padding:10px 12px;border-radius:10px;border:1px solid rgba(250,204,21,0.45);background:rgba(15,23,42,0.85);color:#f8fafc;font-size:15px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;"
+          />
+          <button type="submit" class="btn btn-primary">🎁 受け取る</button>
+        </form>
+
+        <div data-sc-history style="font-size:12.5px;color:#cbd5e1;"></div>
+      </div>
+    `;
+
+    this.inputEl = this.root.querySelector('[data-sc-input]')!;
+    this.msgEl = this.root.querySelector('[data-sc-msg]')!;
+    this.starterBannerEl = this.root.querySelector('[data-starter-banner]')!;
+    this.historyEl = this.root.querySelector('[data-sc-history]')!;
+
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    this.root.querySelector('[data-sc-form]')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.redeem(this.inputEl.value);
+    });
+  }
+
+  open(): void {
+    this.root.classList.remove('hidden');
+    this.render();
+    this.inputEl.focus();
+  }
+
+  close(): void {
+    this.root.classList.add('hidden');
+    this.onClose();
+  }
+
+  private redeem(rawInput: string): void {
+    const normalized = normalizeSerialCode(rawInput);
+    if (!normalized) {
+      this.lastMsg = '⚠ シリアルナンバーを入力してください。';
+      this.render();
+      return;
+    }
+
+    const spec = SERIAL_CODE_CATALOG.find((c) => normalizeSerialCode(c.code) === normalized);
+    if (!spec) {
+      this.lastMsg = `❌ 「${rawInput.trim()}」は無効なシリアルナンバーです。スペルを確認してね！`;
+      this.render();
+      return;
+    }
+
+    const already = this.inventory.redeemedSerialCodes.some(
+      (c) => normalizeSerialCode(c) === normalized,
+    );
+    if (already) {
+      this.lastMsg = `⚠ シリアルナンバー「${spec.code}」（${spec.title}）はすでに受け取り済みです！`;
+      this.render();
+      return;
+    }
+
+    const rewardSummary = spec.grant(this.inventory);
+    this.inventory.redeemedSerialCodes.push(spec.code);
+    this.inventory.save();
+    this.inputEl.value = '';
+    this.lastMsg = `🎉 <strong>${spec.title}</strong> を受け取りました！ ${rewardSummary}`;
+    this.render();
+  }
+
+  private render(): void {
+    this.msgEl.innerHTML = this.lastMsg;
+
+    const starterClaimed = this.inventory.redeemedSerialCodes.some(
+      (c) => normalizeSerialCode(c) === normalizeSerialCode(STARTER_1000_SERIAL_CODE),
+    );
+    if (!starterClaimed) {
+      this.starterBannerEl.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div>
+            <div style="font-size:14px;font-weight:800;color:#fef08a;">🎉 最初からもらえる特典シリアルナンバー！</div>
+            <div style="font-size:12.5px;color:#fef9c3;margin-top:2px;">
+              シリアルナンバー：<code style="font-size:14px;padding:2px 8px;border-radius:6px;background:rgba(15,23,42,0.8);color:#fde047;font-weight:800;">${STARTER_1000_SERIAL_CODE}</code>
+              → <strong>🪙 1,000コイン</strong> プレゼント！
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-small" data-fill-starter>📋 入力欄にセット</button>
+            <button type="button" class="btn btn-accent btn-small" data-claim-starter>🎁 今すぐ1,000コイン受取</button>
+          </div>
+        </div>
+      `;
+      this.starterBannerEl.querySelector('[data-fill-starter]')?.addEventListener('click', () => {
+        this.inputEl.value = STARTER_1000_SERIAL_CODE;
+        this.inputEl.focus();
+      });
+      this.starterBannerEl.querySelector('[data-claim-starter]')?.addEventListener('click', () => {
+        this.redeem(STARTER_1000_SERIAL_CODE);
+      });
+    } else {
+      this.starterBannerEl.innerHTML = `
+        <div style="font-size:13px;color:#86efac;">
+          ✅ <strong>初回スタート特典（${STARTER_1000_SERIAL_CODE}：1,000コイン）</strong>は受け取り済みです！他にもシリアルナンバーがあれば下の入力欄から使えます。
+        </div>
+      `;
+    }
+
+    const redeemed = this.inventory.redeemedSerialCodes;
+    if (redeemed.length === 0) {
+      this.historyEl.innerHTML = `<div style="color:#94a3b8;">📜 受け取り済みのシリアルナンバーはまだありません。まずは上の <strong>${STARTER_1000_SERIAL_CODE}</strong> で 1,000コイン を受け取ろう！</div>`;
+    } else {
+      const itemsHtml = redeemed
+        .map((code) => {
+          const spec = SERIAL_CODE_CATALOG.find((s) => normalizeSerialCode(s.code) === normalizeSerialCode(code));
+          return `<span style="display:inline-block;padding:3px 8px;border-radius:999px;background:rgba(30,41,59,0.85);border:1px solid rgba(148,163,184,0.3);margin:2px 4px 2px 0;">✅ ${code}${spec ? `（${spec.title}）` : ''}</span>`;
+        })
+        .join('');
+      this.historyEl.innerHTML = `<div style="margin-bottom:4px;color:#94a3b8;">📜 受け取り済みシリアルナンバー（${redeemed.length}件）</div><div>${itemsHtml}</div>`;
+    }
+  }
+}

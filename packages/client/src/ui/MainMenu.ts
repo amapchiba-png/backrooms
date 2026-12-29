@@ -4,6 +4,7 @@ import {
   type DifficultyId,
 } from '@backrooms/shared';
 import type { InventoryManager } from '../inventory/InventoryManager';
+import { normalizeSerialCode, STARTER_1000_SERIAL_CODE } from './PlayRoomsModal';
 import { fetchLatestUpdateInfo, type UpdateChangelog } from './UpdateNotesModal';
 
 export interface MainMenuCallbacks {
@@ -20,6 +21,7 @@ export interface MainMenuCallbacks {
   onOpenMaps: () => void;
   onOpenEncyclopedia: () => void;
   onOpenBackupCode: () => void;
+  onOpenSerialCode: () => void;
   onOpenAdminWarp: () => void;
   onOpenSettings: () => void;
   onShowUpdateModal: (hasUpdate: boolean, changelog: UpdateChangelog | null) => void;
@@ -44,6 +46,7 @@ export class MainMenu {
   private readonly onlineStatusEl: HTMLSpanElement;
   private readonly updateBtn: HTMLButtonElement;
   private readonly installAppBtn: HTMLButtonElement;
+  private readonly serialBadgeEl: HTMLSpanElement;
 
   private readonly homeCenterEl: HTMLDivElement;
   private readonly movieBadgeEl: HTMLDivElement;
@@ -210,6 +213,7 @@ export class MainMenu {
               </div>
               <div class="menu-settings-stack">
                 <button type="button" class="btn btn-accent btn-lg" data-action="backup-code">💾 セーブデータの読み込み・引継ぎ</button>
+                <button type="button" class="btn btn-primary btn-lg" data-action="serial-code-settings">🎁 シリアルナンバー入力（初回1000🪙特典あり）</button>
                 <button type="button" class="btn btn-secondary btn-lg" data-action="install-app">📲 ホーム画面 / デスクトップに追加</button>
                 <button type="button" class="btn btn-primary btn-lg" data-action="settings-modal">⚙️ 設定・音楽</button>
                 <button type="button" class="btn btn-secondary btn-lg" data-action="check-update">🔄 更新確認</button>
@@ -232,6 +236,11 @@ export class MainMenu {
               <span class="menu-side-ico">⚙️</span>
               <span>設定</span>
             </button>
+            <button type="button" class="menu-side-btn primary" data-action="serial-code" style="position:relative;">
+              <span class="menu-side-ico">🎁</span>
+              <span>シリアルコード</span>
+              <span data-serial-badge style="font-size:10px;padding:2px 6px;border-radius:999px;background:#facc15;color:#1c1917;font-weight:800;margin-left:auto;">1000🪙</span>
+            </button>
           </nav>
         </div>
       </div>
@@ -246,6 +255,7 @@ export class MainMenu {
     this.onlineStatusEl = this.root.querySelector('[data-online-status]')!;
     this.updateBtn = this.root.querySelector('[data-action="check-update"]')!;
     this.installAppBtn = this.root.querySelector('[data-action="install-app"]')!;
+    this.serialBadgeEl = this.root.querySelector('[data-serial-badge]')!;
 
     this.homeCenterEl = this.root.querySelector('[data-view-home]')!;
     this.movieBadgeEl = this.root.querySelector('[data-movie-badge]')!;
@@ -371,6 +381,8 @@ export class MainMenu {
     this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => this.callbacks.onOpenShop());
 
     this.root.querySelector('[data-action="backup-code"]')?.addEventListener('click', () => this.callbacks.onOpenBackupCode());
+    this.root.querySelector('[data-action="serial-code"]')?.addEventListener('click', () => this.callbacks.onOpenSerialCode());
+    this.root.querySelector('[data-action="serial-code-settings"]')?.addEventListener('click', () => this.callbacks.onOpenSerialCode());
     this.root.querySelector('[data-action="settings-modal"]')?.addEventListener('click', () => this.callbacks.onOpenSettings());
 
     this.updateBtn.addEventListener('click', () => {
@@ -493,5 +505,9 @@ export class MainMenu {
       <span>🔵 青コイン: <strong>${this.inventory.blueCoins}</strong></span>
       <span>👾 育成仲間: <strong>${companions}体</strong></span>
     `;
+    const starterClaimed = this.inventory.redeemedSerialCodes.some(
+      (c) => normalizeSerialCode(c) === normalizeSerialCode(STARTER_1000_SERIAL_CODE),
+    );
+    this.serialBadgeEl.classList.toggle('hidden', starterClaimed);
   }
 }
