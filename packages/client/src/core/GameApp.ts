@@ -217,6 +217,10 @@ export class GameApp {
   private menuStageTimer = 0;
   private menuStatusBanner = '';
   private menuStatusHoldTimer = 0;
+  private menuPovCycleTimer = 0;
+  private menuIsPov = false;
+  private menuChatTimer = 1.6;
+  private menuPanicSpokenCooldown = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -2984,7 +2988,7 @@ export class GameApp {
 
     if (this.mode === 'menu') {
       this.audio.setStaticNoiseLevel(0);
-      this.levels.setCeilingVisible(false);
+      this.levels.setCeilingVisible(this.menuIsPov);
       this.menuSquadRoot.visible = true;
       this.updateMenuExplorerMovie(dt);
       return;
@@ -3903,6 +3907,12 @@ export class GameApp {
     this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${spec.label} — チーム3人で探索中`;
     this.menuStatusHoldTimer = 2.6;
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
+    this.mainMenu.pushMovieDialogue(
+      'Hazmat-1',
+      `次のエリア「${spec.label}」に入ったぞ！みんな固まって進もう`,
+      'normal',
+    );
+    this.menuChatTimer = 3.8;
     this.menuExplorerInitialized = true;
   }
 
@@ -3911,8 +3921,23 @@ export class GameApp {
       this.initMenuMovieStage(this.menuStageIndex);
     }
     this.menuStageTimer += dt;
+    this.menuPovCycleTimer += dt;
     if (this.menuStatusHoldTimer > 0) {
       this.menuStatusHoldTimer = Math.max(0, this.menuStatusHoldTimer - dt);
+    }
+    if (this.menuPanicSpokenCooldown > 0) {
+      this.menuPanicSpokenCooldown = Math.max(0, this.menuPanicSpokenCooldown - dt);
+    }
+
+    // 13.5秒周期：前半9秒は俯瞰カメラ、後半4.5秒はプレイヤーの一人称プレイ画面(POV)へ自動切替！
+    const povPhase = this.menuPovCycleTimer % 13.5;
+    const nextPov = povPhase >= 9.0;
+    if (nextPov !== this.menuIsPov) {
+      this.menuIsPov = nextPov;
+      this.levels.setCeilingVisible(nextPov);
+      if (this.menuExplorers[0]) {
+        this.menuExplorers[0].group.visible = !nextPov;
+      }
     }
 
     const leader = this.menuExplorers[0];
@@ -3922,6 +3947,7 @@ export class GameApp {
     const exitPos = this.levels.getExitPosition();
     const distToExit = Math.hypot(leader.pos.x - exitPos.x, leader.pos.z - exitPos.z);
     if (this.menuStageTimer >= 24 || distToExit < 2.2) {
+      this.mainMenu.pushMovieDialogue('Hazmat-2', '出口を見つけた！次のステージへ急ごう！', 'item');
       this.initMenuMovieStage(this.menuStageIndex + 1);
       return;
     }
@@ -3942,6 +3968,16 @@ export class GameApp {
         this.menuStatusBanner = `⚠️ 敵に発見された！防護服チームが全力逃走中！`;
         this.menuStatusHoldTimer = 2.2;
       }
+      if (this.menuPanicSpokenCooldown <= 0) {
+        this.menuPanicSpokenCooldown = 5.5;
+        const panicLines: Array<[string, string]> = [
+          ['Hazmat-1', 'うわっ、敵が来た！！みんなダッシュで逃げろ！！'],
+          ['Hazmat-2', 'すぐ後ろにいる！角を曲がって視線を切ろう！'],
+          ['Hazmat-3', 'スタミナ温存して！こっちの通路に逃げ込もう！'],
+        ];
+        const [spk, txt] = panicLines[Math.floor(Math.random() * panicLines.length)];
+        this.mainMenu.pushMovieDialogue(spk, txt, 'alert');
+      }
     }
 
     // 誰かが敵に捕まったらうずくまり演出（4.5秒後に仲間が救助して復帰）
@@ -3951,6 +3987,9 @@ export class GameApp {
       this.enemies.repelEnemy(enemyRes.caughtBy, this.levels);
       this.menuStatusBanner = `🩹 ${victim.name} が敵に襲われてうずくまった！仲間が駆けつけて救助中…`;
       this.menuStatusHoldTimer = 3.2;
+      this.mainMenu.pushMovieDialogue(victim.name, 'くっ…やられた、動けない…！誰か助けて！', 'alert');
+      const rescuer = this.menuExplorers.find((m) => m !== victim)?.name ?? 'Hazmat-3';
+      this.mainMenu.pushMovieDialogue(rescuer, '今行く！医療キットで直ぐに治すから待ってて！', 'normal');
     }
 
     // 各プレイヤーの移動・アイテム獲得・うずくまり/歩行アニメーション
@@ -3975,6 +4014,7 @@ export class GameApp {
         if (m.downedTimer <= 0) {
           this.menuStatusBanner = `💖 ${m.name} が仲間の治療で復活！探索を再開！`;
           this.menuStatusHoldTimer = 2.0;
+          this.mainMenu.pushMovieDialogue(m.name, 'ありがとう、助かったよ！先へ進もう！', 'item');
         }
         return;
       }
@@ -4028,6 +4068,7 @@ export class GameApp {
                 : 'アイテム';
         this.menuStatusBanner = `🎒 ${m.name} が「${label}」をゲット！`;
         this.menuStatusHoldTimer = 2.2;
+        this.mainMenu.pushMovieDialogue(m.name, `おっ、「${label}」を見つけたよ！回収しておくね`, 'item');
       }
 
       m.group.position.copy(m.pos);
@@ -4054,20 +4095,56 @@ export class GameApp {
       r.headGroup.rotation.y = Math.sin(this.elapsed * 1.0 + idx * 1.4) * 0.35;
     });
 
+    // 探索中の自然な無線会話（4.4秒おき）
+    this.menuChatTimer -= dt;
+    if (this.menuChatTimer <= 0) {
+      this.menuChatTimer = 4.4 + Math.random() * 2.2;
+      const ambientLines: Array<[string, string]> = [
+        ['Hazmat-1', 'この角の先に何かあるかも…ライト照らして'],
+        ['Hazmat-2', '了解、後ろはちゃんと見張ってるよ'],
+        ['Hazmat-3', '蛍光灯の音がずっと響いてるな…気をつけよう'],
+        ['Hazmat-2', 'さっきの部屋にまだアイテム残ってないかな？'],
+        ['Hazmat-1', '地図を確認しつつ出口を探そう'],
+        ['Hazmat-3', '正気度が減ったらアーモンドウォーター飲もうな'],
+      ];
+      const [spk, txt] = ambientLines[Math.floor(Math.random() * ambientLines.length)];
+      this.mainMenu.pushMovieDialogue(spk, txt, 'normal');
+    }
+
     if (this.menuStatusHoldTimer <= 0) {
       const rem = Math.max(1, Math.ceil(24 - this.menuStageTimer));
       const lvlLabel = (this.levels.levelId ?? 'level-0').replace('level-', 'LEVEL ').toUpperCase();
-      this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${lvlLabel} — チーム3人で探索中（次エリアまで約${rem}秒）`;
+      this.menuStatusBanner = this.menuIsPov
+        ? `🎮 POV PLAY CAM // ${leader.name} のプレイ画面 (${lvlLabel})`
+        : `🎥 CAM-0${this.menuStageIndex + 1} // ${lvlLabel} — チーム3人で探索中（次エリアまで約${rem}秒）`;
     }
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
+    this.mainMenu.setMoviePovMode(
+      this.menuIsPov,
+      leader.panicTimer > 0 ? 58 + Math.sin(this.elapsed * 3) * 8 : 88,
+      leader.panicTimer > 0 ? 45 + Math.cos(this.elapsed * 4) * 14 : 84,
+    );
 
-    // 上から見下ろす斜め俯瞰カメラ（チーム全体を映す高さ 11.4m）
-    const desiredCamX = leader.pos.x + Math.sin(this.elapsed * 0.14) * 1.9;
-    const desiredCamY = 11.4;
-    const desiredCamZ = leader.pos.z + 5.0;
-    this.menuCamGoal.set(desiredCamX, desiredCamY, desiredCamZ);
-    this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 3.0));
-    this.camera.lookAt(leader.pos.x, 1.0, leader.pos.z);
+    if (this.menuIsPov) {
+      // 時々切り替わる一人称プレイ画面（ボディカム／実プレイ視点）
+      const bobY = Math.abs(Math.cos(leader.walkPhase)) * 0.05;
+      const lookX = -Math.sin(leader.yaw);
+      const lookZ = -Math.cos(leader.yaw);
+      this.camera.position.set(leader.pos.x, 1.62 + bobY, leader.pos.z);
+      this.camera.lookAt(
+        leader.pos.x + lookX * 6 + Math.sin(this.elapsed * 1.1) * 0.45,
+        1.56 + Math.sin(this.elapsed * 1.8) * 0.06,
+        leader.pos.z + lookZ * 6 + Math.cos(this.elapsed * 1.1) * 0.45,
+      );
+    } else {
+      // 上から見下ろす斜め俯瞰カメラ（チーム全体を映す高さ 11.4m）
+      const desiredCamX = leader.pos.x + Math.sin(this.elapsed * 0.14) * 1.9;
+      const desiredCamY = 11.4;
+      const desiredCamZ = leader.pos.z + 5.0;
+      this.menuCamGoal.set(desiredCamX, desiredCamY, desiredCamZ);
+      this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 3.0));
+      this.camera.lookAt(leader.pos.x, 1.0, leader.pos.z);
+    }
     this.levels.updateLightCulling(this.menuLeaderWorld, dt);
   }
 

@@ -3029,3 +3029,119 @@ html.motion-sickness-mode .crosshair {
     font-size: 13.5px;
   }
 }
+
+/* Main Menu POV Play Screen & Squad Dialogue Overlay */
+.menu-pov-hud {
+  position: relative;
+  width: min(460px, 92%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.menu-pov-bars {
+  align-self: flex-start;
+  background: rgba(8, 12, 22, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 10px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 170px;
+}
+
+.menu-pov-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.menu-pov-row span {
+  width: 44px;
+}
+
+.menu-pov-track {
+  flex: 1;
+  height: 6px;
+  background: rgba(30, 41, 59, 0.9);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.menu-pov-fill.sanity {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  transition: width 0.25s linear;
+}
+
+.menu-pov-fill.stamina {
+  height: 100%;
+  background: linear-gradient(90deg, #4ade80, #facc15);
+  transition: width 0.25s linear;
+}
+
+.menu-pov-crosshair {
+  font-size: 24px;
+  font-weight: 300;
+  color: rgba(255, 255, 255, 0.75);
+  text-shadow: 0 0 6px rgba(0, 0, 0, 0.9);
+  margin: 8px 0;
+}
+
+.menu-speech-feed {
+  width: min(500px, 94%);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  pointer-events: none;
+  margin-top: auto;
+  margin-bottom: 8px;
+}
+
+.menu-speech-line {
+  background: rgba(10, 15, 28, 0.78);
+  border-left: 3px solid #38bdf8;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  color: #f8fafc;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(4px);
+  animation: speechPop 0.22s ease-out;
+}
+
+.menu-speech-line.tone-alert {
+  border-left-color: #ef4444;
+  background: rgba(69, 10, 10, 0.8);
+}
+
+.menu-speech-line.tone-item {
+  border-left-color: #facc15;
+  background: rgba(54, 42, 10, 0.8);
+}
+
+.menu-speech-speaker {
+  font-weight: 800;
+  color: #7dd3fc;
+  margin-right: 4px;
+}
+
+.menu-speech-line.tone-alert .menu-speech-speaker {
+  color: #fca5a5;
+}
+
+.menu-speech-line.tone-item .menu-speech-speaker {
+  color: #fef08a;
+}
+
+@keyframes speechPop {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}

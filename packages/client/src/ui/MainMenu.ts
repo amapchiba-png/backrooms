@@ -47,6 +47,11 @@ export class MainMenu {
 
   private readonly homeCenterEl: HTMLDivElement;
   private readonly movieBadgeEl: HTMLDivElement;
+  private readonly povHudEl: HTMLDivElement;
+  private readonly povCrosshairEl: HTMLDivElement;
+  private readonly povSanityEl: HTMLDivElement;
+  private readonly povStaminaEl: HTMLDivElement;
+  private readonly speechBoxEl: HTMLDivElement;
   private readonly playPanelEl: HTMLDivElement;
   private readonly funPanelEl: HTMLDivElement;
   private readonly settingsPanelEl: HTMLDivElement;
@@ -115,10 +120,19 @@ export class MainMenu {
             </button>
           </nav>
 
-          <!-- 中央エリア：通常時は背景の俯瞰ムービーを見せる -->
+          <!-- 中央エリア：通常時は背景の俯瞰ムービー／時々一人称プレイ画面＆会話を見せる -->
           <main class="menu-center-stage">
             <div class="menu-home-center" data-view-home>
               <div class="menu-movie-badge" data-movie-badge>🎥 CAM-01 // HAZMAT TEAM LIVE</div>
+              <!-- 時々切り替わる一人称プレイ画面風の軽量HUDオーバーレイ -->
+              <div class="menu-pov-hud hidden" data-pov-hud>
+                <div class="menu-pov-bars">
+                  <div class="menu-pov-row"><span>正気度</span><div class="menu-pov-track"><div class="menu-pov-fill sanity" data-pov-sanity style="width:88%;"></div></div></div>
+                  <div class="menu-pov-row"><span>スタミナ</span><div class="menu-pov-track"><div class="menu-pov-fill stamina" data-pov-stamina style="width:76%;"></div></div></div>
+                </div>
+                <div class="menu-pov-crosshair" data-pov-crosshair>+</div>
+              </div>
+              <div class="menu-speech-feed" data-speech-feed></div>
               <div class="menu-hero-title">
                 <h1>BACKROOMS <span>3999</span></h1>
                 <p>防護服を纏い、迷宮の奥へ — 左右のメニューから探索・ミニゲーム・設定を選択</p>
@@ -235,6 +249,11 @@ export class MainMenu {
 
     this.homeCenterEl = this.root.querySelector('[data-view-home]')!;
     this.movieBadgeEl = this.root.querySelector('[data-movie-badge]')!;
+    this.povHudEl = this.root.querySelector('[data-pov-hud]')!;
+    this.povCrosshairEl = this.root.querySelector('[data-pov-crosshair]')!;
+    this.povSanityEl = this.root.querySelector('[data-pov-sanity]')!;
+    this.povStaminaEl = this.root.querySelector('[data-pov-stamina]')!;
+    this.speechBoxEl = this.root.querySelector('[data-speech-feed]')!;
     this.playPanelEl = this.root.querySelector('[data-view-play]')!;
     this.funPanelEl = this.root.querySelector('[data-view-fun]')!;
     this.settingsPanelEl = this.root.querySelector('[data-view-settings]')!;
@@ -389,6 +408,25 @@ export class MainMenu {
   setMovieStatus(text: string): void {
     if (this.movieBadgeEl.textContent !== text) {
       this.movieBadgeEl.textContent = text;
+    }
+  }
+
+  setMoviePovMode(active: boolean, sanityPct = 90, staminaPct = 80): void {
+    this.povHudEl.classList.toggle('hidden', !active);
+    this.povCrosshairEl.classList.toggle('hidden', !active);
+    if (active) {
+      this.povSanityEl.style.width = `${Math.max(10, Math.min(100, Math.round(sanityPct)))}%`;
+      this.povStaminaEl.style.width = `${Math.max(10, Math.min(100, Math.round(staminaPct)))}%`;
+    }
+  }
+
+  pushMovieDialogue(speaker: string, text: string, tone: 'normal' | 'alert' | 'item' = 'normal'): void {
+    const line = document.createElement('div');
+    line.className = `menu-speech-line tone-${tone}`;
+    line.innerHTML = `<span class="menu-speech-speaker">${speaker}</span><span class="menu-speech-text">「${text}」</span>`;
+    this.speechBoxEl.appendChild(line);
+    while (this.speechBoxEl.children.length > 3) {
+      this.speechBoxEl.removeChild(this.speechBoxEl.firstElementChild!);
     }
   }
 
