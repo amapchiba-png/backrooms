@@ -1729,10 +1729,11 @@ html.motion-sickness-mode .crosshair {
 
 @media (max-width: 960px), (max-height: 540px) {
   .hud-minimap-wrap {
-    top: calc(max(4px, env(safe-area-inset-top)) + 38px);
+    top: calc(max(4px, env(safe-area-inset-top)) + 44px);
     right: max(6px, env(safe-area-inset-right));
     padding: 3px;
     z-index: 22;
+    touch-action: manipulation;
   }
   .hud-minimap-head {
     font-size: 9px;
@@ -1746,7 +1747,7 @@ html.motion-sickness-mode .crosshair {
 
 @media (max-height: 480px) {
   .hud-minimap-wrap {
-    top: calc(max(4px, env(safe-area-inset-top)) + 34px);
+    top: calc(max(4px, env(safe-area-inset-top)) + 42px);
     right: max(6px, env(safe-area-inset-right));
   }
   .hud-minimap-canvas {
@@ -2185,19 +2186,39 @@ html.motion-sickness-mode .crosshair {
 }
 
 @media (max-width: 960px), (max-height: 540px) {
+  .hud-btn,
+  .quick-slot-btn,
+  .hud-use-buttons .btn,
+  .hud-fl-btn,
+  .hud-quick-header .btn,
+  .hud-sprint-btn,
+  .hud-collapse-btn {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: rgba(56, 189, 248, 0.28);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .hud-btn *,
+  .quick-slot-btn *,
+  .hud-use-buttons .btn * {
+    pointer-events: none;
+  }
+
   .hud-top-right {
     top: max(4px, env(safe-area-inset-top));
     left: max(6px, env(safe-area-inset-left));
     right: max(6px, env(safe-area-inset-right));
     max-width: none;
-    gap: 4px;
+    gap: 5px;
     flex-wrap: nowrap;
     justify-content: flex-start;
     overflow-x: auto;
     overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
     scrollbar-width: none;
-    padding-bottom: 2px;
+    padding: 2px 0 3px;
     z-index: 26;
   }
 
@@ -2208,10 +2229,16 @@ html.motion-sickness-mode .crosshair {
   .hud-top-right .hud-btn {
     flex: 0 0 auto;
     white-space: nowrap;
+    min-height: 36px;
+    padding: 7px 10px;
+    font-size: 11.5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .hud-top-left {
-    top: calc(max(4px, env(safe-area-inset-top)) + 38px);
+    top: calc(max(4px, env(safe-area-inset-top)) + 44px);
     left: max(6px, env(safe-area-inset-left));
     min-width: 0;
     width: min(176px, 46vw);
@@ -2317,26 +2344,32 @@ html.motion-sickness-mode .crosshair {
   .hud-use-buttons .btn,
   .hud-fl-btn,
   .hud-quick-header .btn {
-    padding: 4px 7px;
-    font-size: 10.5px;
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  .hud-quick-bar {
+    touch-action: pan-x;
   }
 
   .quick-slot-btn {
-    width: clamp(32px, calc(40px * var(--icon-scale)), 54px);
-    height: clamp(34px, calc(42px * var(--icon-scale)), 56px);
-    font-size: 8.5px;
-    padding: 2px;
+    width: clamp(40px, calc(46px * var(--icon-scale)), 58px);
+    min-height: clamp(42px, calc(48px * var(--icon-scale)), 60px);
+    height: auto;
+    font-size: 9px;
+    padding: 3px 2px;
   }
 
   .quick-slot-btn img {
-    width: clamp(16px, calc(20px * var(--icon-scale)), 28px);
-    height: clamp(16px, calc(20px * var(--icon-scale)), 28px);
+    width: clamp(20px, calc(24px * var(--icon-scale)), 32px);
+    height: clamp(20px, calc(24px * var(--icon-scale)), 32px);
   }
 }
 
 @media (max-height: 480px) {
   .hud-top-left {
-    top: calc(max(4px, env(safe-area-inset-top)) + 34px);
+    top: calc(max(4px, env(safe-area-inset-top)) + 42px);
   }
   .hud-bottom-right {
     gap: 3px;

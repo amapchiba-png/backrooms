@@ -1305,7 +1305,7 @@ export class GameHud {
         if (
           target &&
           target.closest(
-            'button, input, textarea, select, .joystick-base, .hud-quick-bar, .modal-overlay:not(.hidden), .result-overlay:not(.hidden)',
+            'button, input, textarea, select, .joystick-base, .hud-quick-bar, .hud-top-right, .hud-top-left, .hud-bottom-left, .hud-bottom-right, .hud-minimap-wrap, .modal-overlay:not(.hidden), .result-overlay:not(.hidden)',
           )
         ) {
           return;
