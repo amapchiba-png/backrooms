@@ -101,6 +101,13 @@ interface ResumeAfterUpdateState {
   playerYaw: number;
   sanity: number;
   stamina: number;
+  isDowned?: boolean;
+  downedElapsedSec?: number;
+  selfReviveTimer?: number;
+  flashlightOn?: boolean;
+  level1KeysHeld?: number;
+  level1KeyholesInserted?: number;
+  exitUnlocked?: boolean;
   mapVersion: number;
 }
 
@@ -1349,6 +1356,13 @@ export class GameApp {
           playerYaw: this.player.yaw,
           sanity: this.player.sanity,
           stamina: this.player.stamina,
+          isDowned: this.player.isDowned,
+          downedElapsedSec: this.downedElapsedSec,
+          selfReviveTimer: this.selfReviveTimer,
+          flashlightOn: this.player.flashlightOn,
+          level1KeysHeld: this.levels.level1KeysHeld,
+          level1KeyholesInserted: this.levels.level1KeyholesInserted,
+          exitUnlocked: !this.levels.exitLocked,
           mapVersion: getLevelMapVersion(lvlId, this.levels.level1Stage),
         };
         sessionStorage.setItem(RESUME_AFTER_UPDATE_KEY, JSON.stringify(state));
@@ -1415,12 +1429,43 @@ export class GameApp {
           4200,
         );
       } else {
-        // マップ未変更の更新なので、そのままの座標・向き・ステータスで再開！
-        this.player.position.set(saved.playerPos.x, saved.playerPos.y, saved.playerPos.z);
+        // マップ未変更の更新なので、そのままの座標・向き・うずくまり状態・ステータスを完全に元の状態で再開！
+        const wasDowned = Boolean(saved.isDowned);
+        const restoredY = wasDowned
+          ? saved.playerPos.y
+          : this.levels.isLevel1MultiStoryParking
+            ? Math.max(0, Math.round((saved.playerPos.y - 1.0) / 4.2)) * 4.2 + 1.6
+            : 1.6;
+        this.player.position.set(saved.playerPos.x, restoredY, saved.playerPos.z);
         this.player.yaw = saved.playerYaw;
         this.player.sanity = saved.sanity;
         this.player.stamina = saved.stamina;
-        this.hud.showToast('🔄 最新版へ更新完了！そのままの場所で再開します。', 3200);
+        this.player.isDowned = wasDowned;
+        this.downedElapsedSec = wasDowned ? Math.max(0, saved.downedElapsedSec ?? 0) : 0;
+        this.selfReviveTimer = wasDowned ? Math.max(0, saved.selfReviveTimer ?? 0) : 0;
+        if (typeof saved.flashlightOn === 'boolean') {
+          this.player.flashlightOn = saved.flashlightOn;
+        }
+        if (typeof saved.level1KeysHeld === 'number') {
+          this.levels.level1KeysHeld = saved.level1KeysHeld;
+        }
+        if (typeof saved.level1KeyholesInserted === 'number') {
+          this.levels.level1KeyholesInserted = saved.level1KeyholesInserted;
+        }
+        if (saved.exitUnlocked && this.levels.exitLocked) {
+          this.levels.unlockExit();
+        }
+        if (wasDowned) {
+          const myId = this.myServerPlayerId || this.inventory.playerName;
+          this.broadcastWorldEvent('player_downed', `${myId}|${this.inventory.playerName}`, true, {
+            x: this.player.position.x,
+            y: this.player.position.y,
+            z: this.player.position.z,
+          });
+          this.hud.showToast('🔄 更新完了！うずくまり状態をそのまま引き継いで再開しました。', 3600);
+        } else {
+          this.hud.showToast('🔄 最新版へ更新完了！そのままの状態で再開します。', 3200);
+        }
       }
       this.player.setActive(true);
     } catch {

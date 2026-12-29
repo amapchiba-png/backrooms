@@ -20,3 +20,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+packages/desktop/app-dist/
+packages/desktop/release/
+packages/desktop/icon.png

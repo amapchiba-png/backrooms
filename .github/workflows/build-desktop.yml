@@ -1,0 +1,30 @@
+name: Build Standalone Windows App (.exe)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install workspace dependencies
+        run: npm install
+      - name: Build shared and client
+        run: |
+          npm run build -w @backrooms/shared
+          npm run build -w @backrooms/client
+      - name: Package standalone Windows exe (no Edge required)
+        run: npm run pack:win -w @backrooms/desktop
+      - name: Upload Backrooms3999-Windows.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Backrooms3999-Windows-App
+          path: packages/desktop/release/Backrooms3999-Windows.exe

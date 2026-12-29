@@ -237,10 +237,14 @@ export class MainMenu {
     this.funPanelEl = this.root.querySelector('[data-view-fun]')!;
     this.settingsPanelEl = this.root.querySelector('[data-view-settings]')!;
 
+    const isElectronApp = /electron/i.test(navigator.userAgent);
     const isStandaloneApp =
+      isElectronApp ||
       window.matchMedia('(display-mode: standalone)').matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    if (isStandaloneApp) {
+    if (isElectronApp) {
+      this.installAppBtn.textContent = '🖥️ 単体デスクトップアプリで起動中（Edge不要）';
+    } else if (isStandaloneApp) {
       this.installAppBtn.textContent = '✅ アプリとして起動中';
     }
 
