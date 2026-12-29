@@ -262,6 +262,12 @@ export class GameApp {
   private readonly menuStuckLastPos = new THREE.Vector3();
   /** 狭い通路で縦一列になるためのリーダーの移動軌跡 */
   private menuLeaderTrail: THREE.Vector3[] = [];
+  /** 出口到達後、「突入するぞ！」を言い切ってから次ステージへ切り替える遷移タイマー */
+  private menuStageTransitionPending = false;
+  private menuStageTransitionTimer = 0;
+  /** 3人が別れて手分け探索するモード */
+  private menuSplitExploreTimer = 0;
+  private menuSplitExploreCooldown = 16;
   private menuConversationQueue: Array<{
     speaker: string;
     text: string;
@@ -305,6 +311,10 @@ export class GameApp {
     this.playlist = new MusicPlaylist();
     this.player = new PlayerController(this.camera, this.scene, this.renderer.domElement);
     this.audio = new AmbientAudio();
+    const unlockMobileVoice = () => this.audio.unlockRadioVoice();
+    window.addEventListener('touchstart', unlockMobileVoice, { passive: true, once: true });
+    window.addEventListener('pointerdown', unlockMobileVoice, { passive: true, once: true });
+    window.addEventListener('click', unlockMobileVoice, { passive: true, once: true });
     this.player.setOnJump(() => this.audio.playJump(this.player.jumpBoostTimer > 0));
     this.network = new NetworkClient();
 
@@ -4138,6 +4148,10 @@ export class GameApp {
     this.menuSpokenNearExit = false;
     this.menuSafeRestTimer = 0;
     this.menuSafeRestCooldown = 12;
+    this.menuStageTransitionPending = false;
+    this.menuStageTransitionTimer = 0;
+    this.menuSplitExploreTimer = 0;
+    this.menuSplitExploreCooldown = 14;
     this.menuCaughtCooldown = 4.0;
     this.menuLockedGoalPos = null;
     this.menuGoalSwitchCooldown = 0;
@@ -4224,6 +4238,91 @@ export class GameApp {
     this.menuExplorerInitialized = true;
   }
 
+  /** 出口・当たり扉に到達した時、まず「突入するぞ！」（別れて探索中なら褒め言葉！）を言い切ってから次ステージへ遷移する */
+  private triggerMenuStageClear(finderName: string, clearText: string): void {
+    if (this.menuStageTransitionPending) return;
+    this.menuStageTransitionPending = true;
+    this.menuStageTransitionTimer = 2.6;
+    const wasSplit = this.menuSplitExploreTimer > 0;
+    this.menuSplitExploreTimer = 0;
+    const others = this.menuExplorers.filter((m) => m.name !== finderName);
+    const m1 = others[0]?.name ?? 'Hazmat-1';
+    const m2 = others[1]?.name ?? 'Hazmat-3';
+
+    if (wasSplit) {
+      this.menuStatusBanner = `🏆 手分け探索で大成功！${finderName} がクリア地点を発見！`;
+      this.menuStatusHoldTimer = 3.2;
+      this.startMenuConversation(
+        [
+          { speaker: finderName, text: clearText, tone: 'item', emotion: 'excited' },
+          {
+            speaker: m1,
+            text: `おおっ、${finderName}すげぇ！！手分けして大正解だったな！ナイス！！`,
+            tone: 'item',
+            emotion: 'excited',
+          },
+          {
+            speaker: m2,
+            text: `さすが${finderName}！見つけてくれてマジありがとう！よし、次のステージへ突入するぞ！`,
+            tone: 'normal',
+            emotion: 'excited',
+          },
+        ],
+        false,
+        true,
+      );
+    } else {
+      this.menuStatusBanner = `🎉 ステージクリア！次のエリアへ突入準備中…`;
+      this.menuStatusHoldTimer = 2.8;
+      this.startMenuConversation(
+        [
+          { speaker: finderName, text: clearText, tone: 'item', emotion: 'excited' },
+          { speaker: m1, text: 'よし、全員揃ったな！次のステージへ突入するぞ！', tone: 'normal', emotion: 'excited' },
+        ],
+        false,
+        true,
+      );
+    }
+  }
+
+  /** 手分け探索中に仲間2人が別の目標（色紙・鍵・ブレーカー・扉・別ルート）へ向かうターゲットを選ぶ */
+  private pickMenuSplitTargetForAlly(
+    member: { pos: THREE.Vector3; target: THREE.Vector3; lastGrid: { gx: number; gz: number } },
+    allyIdx: number,
+  ): void {
+    const unfoundClues = this.levels.colorClues.filter((c) => !c.discovered);
+    let altGoal: THREE.Vector3 | null = null;
+    if (unfoundClues.length > allyIdx) {
+      altGoal = unfoundClues[allyIdx].position;
+    } else if (this.levels.isLevel1Stage2Parking && this.levels.exitLocked) {
+      const keys = this.levels.pickups.filter((p) => p.kind === 'key');
+      if (keys.length > allyIdx) altGoal = keys[allyIdx].position;
+    } else if (this.levels.breakerPanels.some((b) => !b.fixed)) {
+      const unfixed = this.levels.breakerPanels.filter((b) => !b.fixed);
+      if (unfixed.length > allyIdx) altGoal = unfixed[allyIdx].position;
+    } else if (this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0) {
+      const untried = this.levels.randomDoors.filter((d) => !d.tried);
+      if (untried.length > allyIdx) altGoal = untried[allyIdx].position;
+    }
+
+    if (altGoal) {
+      if (this.levels.isLevel1Stage2Parking || this.levels.isLevel1MultiStoryParking) {
+        const routed = this.routeThroughShelterDoors(member.pos, altGoal);
+        member.target.set(routed.x, member.pos.y, routed.z);
+      } else {
+        const step = this.findNextGridStepBFS(member.pos, altGoal);
+        if (step) {
+          const w = this.levels.gridToWorld(step.gx, step.gz, 0);
+          member.target.set(w.x, member.pos.y, w.z);
+        } else {
+          this.pickNextMenuExplorerTarget(member);
+        }
+      }
+      return;
+    }
+    this.pickNextMenuExplorerTarget(member);
+  }
+
   private startMenuConversation(
     turns: Array<{
       speaker: string;
@@ -4235,23 +4334,51 @@ export class GameApp {
     interruptCurrent: boolean,
   ): void {
     if (turns.length === 0) return;
-    // 会話は絶対に上から下へ順番通り・1行も飛ばさずに言い切る！
+    const isPriority = turns.some((t) => t.tone === 'alert' || t.tone === 'item');
+    const copyTurns = turns.map((t) => ({ ...t }));
+
+    // 赤色(alert)・黄色(item)の文は何があっても最優先！雑談中なら自然なつなぎで即座に切り替える！
+    if (isPriority) {
+      if (this.menuConversationActive && this.menuConversationIsChatter) {
+        const first = copyTurns[0];
+        const bridge =
+          first.tone === 'alert' ? 'あっ、ちょっと待って！' : 'あっ、話の途中だけど！';
+        if (!first.text.startsWith('あっ') && !first.text.startsWith('うわ')) {
+          copyTurns[0] = { ...first, text: `${bridge}${first.text}` };
+        }
+        this.menuConversationToken += 1;
+        this.menuConversationQueue = copyTurns;
+        this.menuConversationIsChatter = false;
+        this.speakNextMenuConversationTurn(true);
+        return;
+      }
+      if (this.menuConversationActive) {
+        const onlyPriority = this.menuConversationQueue.filter(
+          (q) => q.tone === 'alert' || q.tone === 'item',
+        );
+        this.menuConversationQueue = [...copyTurns, ...onlyPriority].slice(0, 5);
+        this.menuConversationIsChatter = false;
+        this.syncMenuUpcomingDialogueUI();
+        return;
+      }
+    }
+
     if (this.menuConversationActive) {
-      if (interruptCurrent || this.menuConversationIsChatter) {
-        this.menuConversationQueue = turns.map((t) => ({ ...t }));
+      if (interruptCurrent && this.menuConversationIsChatter) {
+        this.menuConversationQueue = copyTurns;
         this.menuConversationIsChatter = isChatter;
         this.syncMenuUpcomingDialogueUI();
         return;
       }
-      if (this.menuConversationQueue.length < 6) {
-        this.menuConversationQueue.push(...turns.map((t) => ({ ...t })));
+      if (!isChatter && this.menuConversationQueue.length < 5) {
+        this.menuConversationQueue.push(...copyTurns);
         this.syncMenuUpcomingDialogueUI();
       }
       return;
     }
 
     this.menuConversationToken += 1;
-    this.menuConversationQueue = turns.map((t) => ({ ...t }));
+    this.menuConversationQueue = copyTurns;
     this.menuConversationIsChatter = isChatter;
     this.menuConversationActive = true;
     this.speakNextMenuConversationTurn(false);
@@ -5149,6 +5276,32 @@ export class GameApp {
     if (this.menuGoalSwitchCooldown > 0) {
       this.menuGoalSwitchCooldown = Math.max(0, this.menuGoalSwitchCooldown - dt);
     }
+    if (this.menuSplitExploreCooldown > 0) {
+      this.menuSplitExploreCooldown = Math.max(0, this.menuSplitExploreCooldown - dt);
+    }
+    if (this.menuSplitExploreTimer > 0) {
+      this.menuSplitExploreTimer = Math.max(0, this.menuSplitExploreTimer - dt);
+      if (this.menuSplitExploreTimer <= 0) {
+        this.startMenuConversation(
+          [
+            { speaker: 'Hazmat-1', text: 'よし、手分け探索はここまで！いったんみんな合流しよう！', tone: 'normal', emotion: 'calm' },
+          ],
+          false,
+          false,
+        );
+      }
+    }
+
+    // ステージ遷移待ち中（「突入するぞ！」や褒め言葉を言い切ってから次のステージへ切り替える！）
+    if (this.menuStageTransitionPending) {
+      this.menuStageTransitionTimer -= dt;
+      const finishedSaying = !this.audio.isRadioSpeaking() && this.menuConversationQueue.length === 0;
+      if ((this.menuStageTransitionTimer <= 0 && finishedSaying) || this.menuStageTransitionTimer <= -3.0) {
+        this.menuStageTransitionPending = false;
+        this.advanceMenuMovieStage();
+        return;
+      }
+    }
 
     // 時々3人の誰かの性格が自然に変化する！
     this.menuPersonalityShiftTimer -= dt;
@@ -5229,28 +5382,31 @@ export class GameApp {
     const leader = this.menuExplorers[0];
     if (!leader) return;
 
-    // 1. 実際のプレイと同じ攻略ギミックの達成チェック！
+    // 1. 実際のプレイと同じ攻略ギミックの達成チェック！（別れて探索中の仲間2人も発見・修理・クリア可能！）
     // (a) Level 1 Stage 1 の色紙発見（赤色・青色・黄色・緑色を違和感なく先に言う！）
     for (const clue of this.levels.colorClues) {
       if (clue.discovered) continue;
-      const d = Math.hypot(leader.pos.x - clue.position.x, leader.pos.z - clue.position.z);
-      if (d < 2.2) {
+      const finder = this.menuExplorers.find(
+        (m) => m.downedTimer <= 0 && Math.hypot(m.pos.x - clue.position.x, m.pos.z - clue.position.z) < 2.4,
+      );
+      if (finder) {
         clue.discovered = true;
         const foundCount = this.levels.colorClues.filter((c) => c.discovered).length;
         const colJp: Record<string, string> = { red: '赤色', blue: '青色', yellow: '黄色', green: '緑色' };
         const colWord = colJp[clue.color] ?? clue.color;
-        this.menuStatusBanner = `📝 ${colWord}の色紙（${clue.order}番）を発見！（${foundCount}/4）`;
+        this.menuStatusBanner = `📝 ${finder.name} が${colWord}の色紙（${clue.order}番）を発見！（${foundCount}/4）`;
         this.menuStatusHoldTimer = 2.6;
+        const buddy = this.menuExplorers.find((o) => o !== finder)?.name ?? 'Hazmat-2';
         this.startMenuConversation(
           [
             {
-              speaker: leader.name,
+              speaker: finder.name,
               text: `おっ、${colWord}の色紙みっけ！番号は${clue.order}番だよ！`,
               tone: 'item',
               emotion: 'excited',
             },
             {
-              speaker: 'Hazmat-2',
+              speaker: buddy,
               text:
                 foundCount >= 4
                   ? 'やったー！4枚全部揃ったね！エレベ横のパスポ入力しに行こっ！'
@@ -5260,7 +5416,7 @@ export class GameApp {
             },
           ],
           false,
-          this.menuConversationIsChatter,
+          true,
         );
         this.menuLockedGoalPos = null;
         this.pickMenuObjectiveTarget(leader, null);
@@ -5290,22 +5446,25 @@ export class GameApp {
       );
     }
 
-    // (c) Level 3 のブレーカー修理！
+    // (c) Level 3 のブレーカー修理！（別れて探索中の仲間も修理できる！）
     for (const panel of this.levels.breakerPanels) {
       if (panel.fixed) continue;
-      const d = Math.hypot(leader.pos.x - panel.position.x, leader.pos.z - panel.position.z);
-      if (d < 2.2) {
+      const fixer = this.menuExplorers.find(
+        (m) => m.downedTimer <= 0 && Math.hypot(m.pos.x - panel.position.x, m.pos.z - panel.position.z) < 2.4,
+      );
+      if (fixer) {
         const unlocked = this.levels.fixBreakerPanel(panel);
         const total = this.levels.breakerPanels.length;
         const fixed = this.levels.level3BreakersFixed;
         this.menuStatusBanner = unlocked
-          ? `⚡ 全ブレーカー修理完了！エレベーター解錠！`
-          : `🔧 ブレーカー修理完了！（${fixed}/${total}）`;
+          ? `⚡ ${fixer.name} が全ブレーカー修理完了！エレベーター解錠！`
+          : `🔧 ${fixer.name} がブレーカー修理完了！（${fixed}/${total}）`;
         this.menuStatusHoldTimer = 2.6;
+        const buddy = this.menuExplorers.find((o) => o !== fixer)?.name ?? 'Hazmat-2';
         this.startMenuConversation(
           [
             {
-              speaker: leader.name,
+              speaker: fixer.name,
               text: unlocked
                 ? '最後のブレーカー直したぞ！これでエレベが開いたはずだ！'
                 : `ブレーカー修理完了！（${fixed}/${total}）あと${total - fixed}個だな`,
@@ -5313,7 +5472,7 @@ export class GameApp {
               emotion: unlocked ? 'excited' : 'calm',
             },
             {
-              speaker: 'Hazmat-2',
+              speaker: buddy,
               text: unlocked
                 ? 'うわやったー！ハウンドに気をつけて出口へ急ごう！'
                 : 'ナイス！じゃあ次のブレーカー向かおっか！',
@@ -5322,7 +5481,7 @@ export class GameApp {
             },
           ],
           false,
-          this.menuConversationIsChatter,
+          true,
         );
         this.pickMenuObjectiveTarget(leader, null);
         break;
@@ -5350,23 +5509,24 @@ export class GameApp {
     }
 
     // (b-3) Level 1 Stage 4（停電2階建て駐車場）：安全地帯の扉を順番に調べて当たり扉を見つけたら次階層へ！
-    if (this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0) {
+    if (
+      !this.menuStageTransitionPending &&
+      this.levels.isLevel1MultiStoryParking &&
+      this.levels.randomDoors.length > 0
+    ) {
       for (const d of this.levels.randomDoors) {
         if (d.tried && !d.isRealExit) continue;
-        if (Math.abs(leader.pos.y - Math.max(0, d.position.y - 1.3)) > 2.4) continue;
-        if (Math.hypot(leader.pos.x - d.position.x, leader.pos.z - d.position.z) < 2.6) {
+        const finder = this.menuExplorers.find(
+          (m) =>
+            m.downedTimer <= 0 &&
+            Math.abs(m.pos.y - Math.max(0, d.position.y - 1.3)) <= 2.4 &&
+            Math.hypot(m.pos.x - d.position.x, m.pos.z - d.position.z) < 2.6,
+        );
+        if (finder) {
           d.tried = true;
           if (d.isRealExit) {
-            this.startMenuConversation(
-              [
-                { speaker: leader.name, text: '当たり扉みっけ！！ Level 2 への入口が開いたぞ！！', tone: 'item', emotion: 'excited' },
-                { speaker: 'Hazmat-2', text: 'やったー！停電駐車場ついに突破だね！', tone: 'normal', emotion: 'excited' },
-              ],
-              false,
-              true,
-            );
-            this.advanceMenuMovieStage();
-            return;
+            this.triggerMenuStageClear(finder.name, '当たり扉みっけ！！ Level 2 への入口が開いたぞ！！');
+            break;
           } else {
             this.menuStatusBanner = `🚪 ハズレ扉だった…別の安全地帯の扉を探し中！`;
             this.menuStatusHoldTimer = 2.0;
@@ -5400,22 +5560,21 @@ export class GameApp {
       }
     }
 
-    // (d) 出口が解錠済みで、実際に歩いて出口（ノークリップ壁・エレベーターかご含む）に到達した時だけ次のステージへ！
+    // (d) 出口が解錠済みで、実際に歩いて出口に到達したら「突入するぞ！」（別れて探索中なら褒め言葉！）を言い切ってから次ステージへ！
     if (
+      !this.menuStageTransitionPending &&
       !this.levels.exitLocked &&
-      !(this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0) &&
-      (distToExit < 2.4 || this.levels.isNearExit(new THREE.Vector3(leader.pos.x, leader.pos.y + 1.6, leader.pos.z)))
+      !(this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0)
     ) {
-      this.startMenuConversation(
-        [
-          { speaker: 'Hazmat-2', text: 'やった、出口にたどり着いたよ！ちゃんとクリアできたね！', tone: 'item', emotion: 'excited' },
-          { speaker: 'Hazmat-1', text: 'よし、次のステージへ突入するぞ！', tone: 'normal', emotion: 'excited' },
-        ],
-        false,
-        true,
+      const reacher = this.menuExplorers.find(
+        (m) =>
+          m.downedTimer <= 0 &&
+          (Math.hypot(m.pos.x - exitPos.x, m.pos.z - exitPos.z) < 2.4 ||
+            this.levels.isNearExit(new THREE.Vector3(m.pos.x, m.pos.y + 1.6, m.pos.z))),
       );
-      this.advanceMenuMovieStage();
-      return;
+      if (reacher) {
+        this.triggerMenuStageClear(reacher.name, 'やった、出口にたどり着いたよ！ちゃんとクリアできたね！');
+      }
     }
 
     // (e) 攻略の進み具合（フロア移動・50%突破・出口間近）に合わせて自動で話を進める！
@@ -5615,6 +5774,31 @@ export class GameApp {
           }
         }
       }
+    }
+
+    // 3.4 時々「手分けして別れて探索する」モードを発動！（敵が近くになく安全な時）
+    if (
+      !underThreat &&
+      !this.menuStageTransitionPending &&
+      this.menuSafeRestTimer <= 0 &&
+      this.menuSplitExploreTimer <= 0 &&
+      this.menuSplitExploreCooldown <= 0 &&
+      !this.levels.isLevel2Corridor &&
+      this.menuExplorers.every((m) => m.downedTimer <= 0)
+    ) {
+      this.menuSplitExploreTimer = 15.0;
+      this.menuSplitExploreCooldown = 34 + Math.random() * 16;
+      this.menuStatusBanner = `🔀 3人が別れて手分け探索を開始！`;
+      this.menuStatusHoldTimer = 2.8;
+      this.startMenuConversation(
+        [
+          { speaker: 'Hazmat-1', text: 'よし、効率よく行くために少し別れて手分け探索しようぜ！', tone: 'item', emotion: 'excited' },
+          { speaker: 'Hazmat-2', text: 'りょ！こっち側を調べてくるね、何か見つけたらすぐ呼ぶよ！', tone: 'normal', emotion: 'excited' },
+          { speaker: 'Hazmat-3', text: '俺も別ルート探ってくるわ！出口見つけたら褒めてくれよな！', tone: 'normal', emotion: 'excited' },
+        ],
+        false,
+        false,
+      );
     }
 
     // 3.5 安全地帯（シェルター内・または敵のいない安全エリア）で時々「🎒カバン整理 ＆ 🎮遊ぶ」タイム！
@@ -5883,35 +6067,71 @@ export class GameApp {
       } else {
         m.revivingTargetName = null;
         if (idx === 0) {
-          // 敵が近くにいない時だけ近くのアイテムに寄り道
+          // 敵が近くにいない時だけ近くのアイテムに寄り道（壁越し防止のため扉経由）
           if (!underThreat && m.panicTimer <= 0) {
-            const nearPickup = this.levels.checkPickup(m.pos, 3.0);
+            const nearPickup = this.levels.checkPickup(m.pos, 3.8);
             if (nearPickup) {
               const routedPick = this.routeThroughShelterDoors(m.pos, nearPickup.position);
               m.target.set(routedPick.x, m.pos.y, routedPick.z);
             }
           }
         } else {
-          // 仲間2人：狭い通路・扉・スロープでは綺麗に縦一列で追従！広い場所では横並びに展開！
-          const narrow = this.isMenuInNarrowPassage(leader.pos, leader.yaw);
-          if (narrow) {
-            const trailPt = this.getMenuTrailPointBehind(idx === 1 ? 1.15 : 2.25, leader.pos);
-            m.target.set(trailPt.x, leader.pos.y, trailPt.z);
-          } else if (underThreat && nearestEnemyPos) {
-            const awayX = leader.pos.x - nearestEnemyPos.x;
-            const awayZ = leader.pos.z - nearestEnemyPos.z;
-            const awayLen = Math.hypot(awayX, awayZ) || 1;
-            const sideSign = idx === 1 ? 1 : -1;
-            m.target.set(
-              leader.pos.x + (awayX / awayLen) * 1.1 + (-awayZ / awayLen) * 0.85 * sideSign,
-              leader.pos.y,
-              leader.pos.z + (awayZ / awayLen) * 1.1 + (awayX / awayLen) * 0.85 * sideSign,
-            );
+          // 仲間2人：
+          // (A) 近くにアイテムがあればちゃんと拾いに行く！
+          const nearAllyPickup =
+            !underThreat && m.panicTimer <= 0 ? this.levels.checkPickup(m.pos, 3.8) : null;
+          if (nearAllyPickup) {
+            const routedPick = this.routeThroughShelterDoors(m.pos, nearAllyPickup.position);
+            m.target.set(routedPick.x, m.pos.y, routedPick.z);
+          } else if (this.menuSplitExploreTimer > 0 && !underThreat) {
+            // (B) 手分け探索モード：各自が別の目標（色紙・鍵・ブレーカー・扉・別通路）へ向かって自力探索！
+            if (Math.hypot(m.target.x - m.pos.x, m.target.z - m.pos.z) < 0.8) {
+              this.pickMenuSplitTargetForAlly(m, idx);
+            }
           } else {
-            const followAngle = leader.yaw + (idx === 1 ? 0.65 : -0.65);
-            const desiredX = leader.pos.x + Math.sin(followAngle) * 1.45;
-            const desiredZ = leader.pos.z + Math.cos(followAngle) * 1.45;
-            m.target.set(desiredX, leader.pos.y, desiredZ);
+            const distToLeader = Math.hypot(m.pos.x - leader.pos.x, m.pos.z - leader.pos.z);
+            if (distToLeader > 9.5) {
+              // (C) リーダーと離れすぎたら自分でBFS／扉経由で戻ってくる！
+              if (
+                this.levels.isLevel1Stage2Parking ||
+                this.levels.isLevel1MultiStoryParking ||
+                this.levels.isLevel2Corridor ||
+                Boolean(this.levels.level7)
+              ) {
+                const back = this.routeThroughShelterDoors(m.pos, leader.pos);
+                m.target.set(back.x, leader.pos.y, back.z);
+              } else {
+                const backStep = this.findNextGridStepBFS(m.pos, leader.pos);
+                if (backStep) {
+                  const bw = this.levels.gridToWorld(backStep.gx, backStep.gz, 0);
+                  m.target.set(bw.x, leader.pos.y, bw.z);
+                } else {
+                  m.target.set(leader.pos.x, leader.pos.y, leader.pos.z);
+                }
+              }
+            } else {
+              // (D) 通常追従：狭い通路・扉・スロープでは綺麗に縦一列！広い場所では横並び！
+              const narrow = this.isMenuInNarrowPassage(leader.pos, leader.yaw);
+              if (narrow) {
+                const trailPt = this.getMenuTrailPointBehind(idx === 1 ? 1.15 : 2.25, leader.pos);
+                m.target.set(trailPt.x, leader.pos.y, trailPt.z);
+              } else if (underThreat && nearestEnemyPos) {
+                const awayX = leader.pos.x - nearestEnemyPos.x;
+                const awayZ = leader.pos.z - nearestEnemyPos.z;
+                const awayLen = Math.hypot(awayX, awayZ) || 1;
+                const sideSign = idx === 1 ? 1 : -1;
+                m.target.set(
+                  leader.pos.x + (awayX / awayLen) * 1.1 + (-awayZ / awayLen) * 0.85 * sideSign,
+                  leader.pos.y,
+                  leader.pos.z + (awayZ / awayLen) * 1.1 + (awayX / awayLen) * 0.85 * sideSign,
+                );
+              } else {
+                const followAngle = leader.yaw + (idx === 1 ? 0.65 : -0.65);
+                const desiredX = leader.pos.x + Math.sin(followAngle) * 1.45;
+                const desiredZ = leader.pos.z + Math.cos(followAngle) * 1.45;
+                m.target.set(desiredX, leader.pos.y, desiredZ);
+              }
+            }
           }
         }
       }
@@ -6056,33 +6276,63 @@ export class GameApp {
         }
       }
 
-      // アイテム獲得判定！拾ったアイテムは実際にカバンへ入れて後で使う！
-      const picked = this.levels.checkPickup(m.pos, 1.35);
+      // アイテム獲得判定！（3人全員が拾える！鍵は最優先の黄色セリフで即報告！）
+      const picked = this.levels.checkPickup(m.pos, 1.85);
       if (picked) {
         this.levels.removePickup(picked.id);
         m.itemFlashTimer = 1.4;
-        if (picked.typeId && m.bag.length < 10) {
-          m.bag.push(picked.typeId);
+        if (picked.kind === 'key') {
+          this.levels.level1KeysHeld += 1;
+          const remKeys = this.levels.pickups.filter((p) => p.kind === 'key').length;
+          const gotKeys = Math.max(1, 4 - remKeys);
+          this.menuStatusBanner = `🔑 ${m.name} が鍵をゲット！（${gotKeys}/4）`;
+          this.menuStatusHoldTimer = 2.6;
+          const mate = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-2';
+          this.startMenuConversation(
+            [
+              {
+                speaker: m.name,
+                text:
+                  remKeys === 0
+                    ? 'やったー！4つ目の最後の鍵ゲット！！中央の扉を開けに行こう！'
+                    : `よし、鍵ゲット！！これで${gotKeys}個目、あと${remKeys}個だぞ！`,
+                tone: 'item',
+                emotion: 'excited',
+              },
+              {
+                speaker: mate,
+                text: remKeys === 0 ? 'マジナイス！！一気に脱出しようぜ！' : 'おっ、早いじゃん！ナイス回収！',
+                tone: 'normal',
+                emotion: 'excited',
+              },
+            ],
+            false,
+            true,
+          );
+        } else {
+          if (picked.typeId && m.bag.length < 10) {
+            m.bag.push(picked.typeId);
+          }
+          const label =
+            picked.kind === 'coin'
+              ? 'コイン'
+              : picked.kind === 'map'
+                ? '地図'
+                : picked.typeId
+                  ? ITEM_DEFINITIONS[picked.typeId].shortName
+                  : 'アイテム';
+          this.menuStatusBanner = `🎒 ${m.name} が「${label}」をゲット！`;
+          this.menuStatusHoldTimer = 2.2;
+          const mate = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-2';
+          this.startMenuConversation(
+            [
+              { speaker: m.name, text: `おっ、「${label}」みっけ！拾っておくね！`, tone: 'item', emotion: 'excited' },
+              { speaker: mate, text: 'ナイス！それ後でマジで助かるやつじゃん！', tone: 'normal', emotion: 'excited' },
+            ],
+            false,
+            true,
+          );
         }
-        const label =
-          picked.kind === 'coin'
-            ? 'コイン'
-            : picked.kind === 'map'
-              ? '地図'
-              : picked.typeId
-                ? ITEM_DEFINITIONS[picked.typeId].shortName
-                : 'アイテム';
-        this.menuStatusBanner = `🎒 ${m.name} が「${label}」をゲット！`;
-        this.menuStatusHoldTimer = 2.2;
-        const mate = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-2';
-        this.startMenuConversation(
-          [
-            { speaker: m.name, text: `おっ、「${label}」みっけ！回収しとくね！`, tone: 'item', emotion: 'excited' },
-            { speaker: mate, text: 'ナイス！それ後でマジで助かるやつじゃん！', tone: 'normal', emotion: 'excited' },
-          ],
-          false,
-          this.menuConversationIsChatter,
-        );
       }
 
       m.group.position.copy(m.pos);

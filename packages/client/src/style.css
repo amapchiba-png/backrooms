@@ -3254,3 +3254,140 @@ html.motion-sickness-mode .crosshair {
   border-color: rgba(250, 204, 21, 0.8);
   background: linear-gradient(135deg, rgba(45, 24, 62, 0.88), rgba(64, 42, 12, 0.86));
 }
+
+/* =========================================================
+ * スマホ横画面（Landscape）専用：プレイしやすい広々レイアウト
+ * ========================================================= */
+@media (max-height: 520px) and (orientation: landscape) {
+  /* プレイ中HUDをコンパクトに圧縮し、中央の視界とタッチ操作性を確保 */
+  .hud-top-left {
+    top: 6px;
+    left: 6px;
+    padding: 5px 8px;
+    max-width: 44vw;
+    gap: 3px;
+  }
+  .hud-level-title {
+    font-size: 12px;
+  }
+  .hud-level-route,
+  .hud-hint {
+    font-size: 10px;
+  }
+  .hud-bars {
+    gap: 3px;
+  }
+  .hud-bar-row {
+    font-size: 10px;
+  }
+  .hud-top-right {
+    top: 6px;
+    right: 6px;
+    gap: 4px;
+    max-width: 50vw;
+  }
+  .hud-top-right .btn {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+  .hud-minimap-wrap {
+    top: 44px;
+    right: 6px;
+    width: 92px;
+    height: 92px;
+  }
+  .hud-bottom-left {
+    bottom: 8px;
+    left: 8px;
+    gap: 8px;
+  }
+  .joystick-base {
+    width: 84px;
+    height: 84px;
+  }
+  .joystick-knob {
+    width: 34px;
+    height: 34px;
+  }
+  .hud-sprint-btn {
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+  .hud-bottom-right {
+    bottom: 8px;
+    right: 8px;
+    gap: 5px;
+  }
+  .hud-hand-preview {
+    width: 46px;
+    height: 46px;
+  }
+  .hud-action-col .btn {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .hud-quick-bar {
+    bottom: 6px;
+    padding: 3px 5px;
+    gap: 4px;
+    max-width: 44vw;
+  }
+  .hud-quick-slot {
+    width: 34px;
+    height: 34px;
+  }
+
+  /* メインメニュー横画面：上部バー＆左右ナビをスリム化して中央3D画面を広く確保 */
+  .menu-hud-shell {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .menu-top-bar {
+    padding: 5px 8px;
+    gap: 4px;
+  }
+  .menu-online-bar.compact {
+    gap: 4px;
+  }
+  .online-field label {
+    font-size: 9.5px;
+  }
+  .online-field input {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .menu-carryover-bar.compact {
+    font-size: 10.5px;
+    gap: 6px;
+    padding: 3px 6px;
+  }
+  .menu-side-col {
+    width: 128px;
+    gap: 5px;
+  }
+  .menu-side-btn {
+    padding: 7px 8px;
+    font-size: 11.5px;
+    gap: 6px;
+  }
+  .menu-side-ico {
+    font-size: 14px;
+  }
+  .menu-hero-title {
+    padding: 5px 12px;
+  }
+  .menu-hero-title h1 {
+    font-size: 16px;
+  }
+  .menu-hero-title p {
+    display: none;
+  }
+  .menu-speech-line {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+  .menu-cam-btn {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+}

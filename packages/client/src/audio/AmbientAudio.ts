@@ -387,9 +387,8 @@ export class AmbientAudio {
         baseRate -= 0.04;
       }
 
-      const voices = synth.getVoices();
-      const jaVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
-      const chosenVoice = jaVoices.length > 0 ? jaVoices[(baseSpeaker - 1) % jaVoices.length] : null;
+      const voices = this.cachedJaVoices.length > 0 ? this.cachedJaVoices : synth.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
+      const chosenVoice = voices.length > 0 ? voices[(baseSpeaker - 1) % voices.length] : null;
 
       chunks.forEach((chunk, idx) => {
         const utter = new SpeechSynthesisUtterance(chunk);
@@ -428,6 +427,38 @@ export class AmbientAudio {
       });
     } catch {
       // Ignore speech synthesis errors on unsupported environments
+    }
+  }
+
+  private voiceUnlocked = false;
+  private cachedJaVoices: SpeechSynthesisVoice[] = [];
+
+  /** スマホ（iOS Safari / Android Chrome）の音声合成ロックを最初のタップで確実に解除する */
+  unlockRadioVoice(): void {
+    this.ensureContext();
+    if (this.voiceUnlocked) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      const loadVoices = () => {
+        const list = synth.getVoices();
+        if (list.length > 0) {
+          this.cachedJaVoices = list.filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
+        }
+      };
+      loadVoices();
+      if ('onvoiceschanged' in synth) {
+        synth.onvoiceschanged = loadVoices;
+      }
+      // 無音の極短発話をユーザージェスチャー内で1回だけ流し、以降の自動発話を許可させる
+      const silent = new SpeechSynthesisUtterance(' ');
+      silent.lang = 'ja-JP';
+      silent.volume = 0;
+      silent.rate = 2.0;
+      synth.speak(silent);
+      this.voiceUnlocked = true;
+    } catch {
+      // Ignore unsupported environments
     }
   }
 
