@@ -620,7 +620,7 @@ export class BagModal {
         el.style.boxShadow = 'inset 0 0 0 2px #38bdf8';
       }
       el.innerHTML = `
-        <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" style="${item.isMiniPlush ? 'transform:scale(0.75);' : ''}" />
+        <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" style="${item.isMiniPlush ? 'transform:scale(0.86);' : ''}" />
         <span class="bag-item-label">${labelText}</span>
       `;
 
@@ -919,7 +919,7 @@ export class BagModal {
     ghost.style.borderColor = item.isMiniPlush ? '#38bdf8' : def.accentColor;
     const labelText = item.isMiniPlush ? `【小】${def.shortName}` : def.shortName;
     ghost.innerHTML = `
-      <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" style="${item.isMiniPlush ? 'transform:scale(0.75);' : ''}" />
+      <img src="${getItemIconDataUrl(item.typeId)}" alt="${def.shortName}" draggable="false" style="${item.isMiniPlush ? 'transform:scale(0.86);' : ''}" />
       <span class="bag-item-label">${labelText}</span>
     `;
     document.body.appendChild(ghost);

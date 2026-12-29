@@ -29,6 +29,7 @@ import {
   PencilCaseModal,
 } from '../ui/BatteryAndAdminModals';
 import { CraneGameModal } from '../ui/CraneGameModal';
+import { CutsceneModal } from '../ui/CutsceneModal';
 import { EncyclopediaModal } from '../ui/EncyclopediaModal';
 import { GameHud } from '../ui/GameHud';
 import {
@@ -156,6 +157,7 @@ export class GameApp {
   private readonly keypadModal: KeypadModal;
   private readonly worldBasketModal: WorldBasketModal;
   private readonly updateNotesModal: UpdateNotesModal;
+  private readonly cutsceneModal: CutsceneModal;
   private readonly birdMailChannel: BroadcastChannel | null;
   private isTestRoomMode = false;
   private wasInPool = false;
@@ -544,6 +546,7 @@ export class GameApp {
     });
 
     this.updateNotesModal = new UpdateNotesModal();
+    this.cutsceneModal = new CutsceneModal();
 
     this.container.appendChild(this.hud.root);
     this.container.appendChild(this.mainMenu.root);
@@ -570,6 +573,7 @@ export class GameApp {
     this.container.appendChild(this.keypadModal.root);
     this.container.appendChild(this.worldBasketModal.root);
     this.container.appendChild(this.updateNotesModal.root);
+    this.container.appendChild(this.cutsceneModal.root);
 
     this.birdMailChannel =
       typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('backrooms_bird_mail') : null;
@@ -793,7 +797,13 @@ export class GameApp {
     this.hud.show();
     this.player.resetRunStats();
     this.loadCurrentRouteLevel();
-    this.player.setActive(true);
+    this.player.setActive(false);
+    // 来るときのVHSイントロビデオ（現実世界からBackroomsへのノークリップ落下）を再生！
+    this.cutsceneModal.play('intro', () => {
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      }
+    });
 
     if (this.inventory.overflowCompensationNotice) {
       this.inventory.overflowCompensationNotice = false;
@@ -3480,11 +3490,14 @@ export class GameApp {
     this.inventory.setBasketDropped(false);
     this.inventory.addCraneCredits(5);
     this.inventory.markDifficultyCleared(this.activeDifficulty.id);
-    this.hud.showResultScreen({
-      victory: true,
-      title: '🎉 LEVEL 3999 REACHED — THE TRUE ENDING!',
-      subtitle: `難易度「${this.activeDifficulty.label}」（全${this.activeDifficulty.route.length}階層）を踏破し、現実世界（Frontrooms）へ帰還した！ボーナスでクレーンコイン+5枚獲得！`,
-      onReturnToMenu: () => this.exitToMenuMidRun(),
+    // 帰った時のVHSエンディングビデオ（Level 3999から青空の現実世界へ帰還！）を再生！
+    this.cutsceneModal.play('ending', () => {
+      this.hud.showResultScreen({
+        victory: true,
+        title: '🎉 LEVEL 3999 REACHED — THE TRUE ENDING!',
+        subtitle: `難易度「${this.activeDifficulty.label}」（全${this.activeDifficulty.route.length}階層）を踏破し、現実世界（Frontrooms）へ帰還した！ボーナスでクレーンコイン+5枚獲得！`,
+        onReturnToMenu: () => this.exitToMenuMidRun(),
+      });
     });
   }
 

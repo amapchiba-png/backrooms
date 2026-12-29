@@ -327,7 +327,7 @@ export class InventoryManager {
     rotated: boolean,
     isMiniPlush = false,
   ): { w: number; h: number } {
-    if (isMiniPlush) return { w: 2, h: 2 };
+    if (isMiniPlush) return { w: 3, h: 3 };
     const def = ITEM_DEFINITIONS[typeId];
     return rotated ? { w: def.height, h: def.width } : { w: def.width, h: def.height };
   }

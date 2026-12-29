@@ -878,7 +878,7 @@ export class GameHud {
   }
 
   private getItemSizeClass(typeId: ItemTypeId, isMiniPlush = false): 'small' | 'medium' | 'large' {
-    if (isMiniPlush) return 'small';
+    if (isMiniPlush) return 'medium';
     const def = ITEM_DEFINITIONS[typeId];
     if (def.twoHanded) return 'large';
     const area = def.width * def.height;
@@ -1088,7 +1088,7 @@ export class GameHud {
       btn.style.borderColor = entry.isMiniPlush ? '#38bdf8' : def.accentColor;
       const countHtml = entry.count > 1 ? `<span class="qs-count">*${entry.count}</span>` : '';
       const label = entry.isMiniPlush ? `【小】${def.shortName}` : def.shortName;
-      btn.innerHTML = `<img src="${getItemIconDataUrl(def.id)}" alt="${label}" style="${entry.isMiniPlush ? 'transform:scale(0.75);' : ''}" /><span class="qs-name">${label}</span>${countHtml}`;
+      btn.innerHTML = `<img src="${getItemIconDataUrl(def.id)}" alt="${label}" style="${entry.isMiniPlush ? 'transform:scale(0.86);' : ''}" /><span class="qs-name">${label}</span>${countHtml}`;
       btn.addEventListener('click', () =>
         this.callbacks.onSelectHandItem(entry.instanceId, this.equipTargetHand),
       );
