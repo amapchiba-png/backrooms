@@ -5354,7 +5354,8 @@ export class LevelManager {
       this.exitPos.set(0, ELEV_Y + 1.6, 30.8);
     } else {
       // ステージ4（停電する2階建て駐車場）：
-      // 壁に「ト」の字型のへこみ安全地帯を6か所（1Fに3つ、2Fに3つ）配置！各安全地帯に2つの扉＆ランダムアイテム入り段ボール箱あり！
+      // 各フロア6個ずつ（1Fに6個・2Fに6個＝合計12個！）の「ト」の字型安全地帯を配置！
+      // 東側スロープ（1F Z=-10 / 2F Z=+14）からギリギリにならず余裕を持って駆け込める位置にも安全地帯を設置！
       const alcoveSpecs: Array<{
         x: number;
         y: number;
@@ -5362,12 +5363,20 @@ export class LevelManager {
         rotY: number;
         label: string;
       }> = [
-        { x: -25.4, y: 0, z: -18, rotY: Math.PI / 2, label: 'SAFE ZONE 1F-A (段ボール物資)' },
-        { x: -25.4, y: 0, z: 0, rotY: Math.PI / 2, label: 'SAFE ZONE 1F-B (段ボール物資)' },
-        { x: -25.4, y: 0, z: 18, rotY: Math.PI / 2, label: 'SAFE ZONE 1F-C (段ボール物資)' },
-        { x: -25.4, y: FLOOR_STEP, z: -18, rotY: Math.PI / 2, label: 'SAFE ZONE 2F-A (段ボール物資)' },
-        { x: -25.4, y: FLOOR_STEP, z: 0, rotY: Math.PI / 2, label: 'SAFE ZONE 2F-B (段ボール物資)' },
-        { x: -25.4, y: FLOOR_STEP, z: 18, rotY: Math.PI / 2, label: 'SAFE ZONE 2F-C (段ボール物資)' },
+        // 1F (6か所)
+        { x: -25.4, y: 0, z: -18, rotY: Math.PI / 2, label: 'SAFE ZONE 1F-1 (段ボール物資)' },
+        { x: -25.4, y: 0, z: 0, rotY: Math.PI / 2, label: 'SAFE ZONE 1F-2 (段ボール物資)' },
+        { x: -25.4, y: 0, z: 18, rotY: Math.PI / 2, label: 'SAFE ZONE 1F-3 (段ボール物資)' },
+        { x: 18, y: 0, z: -25.4, rotY: 0, label: 'SAFE ZONE 1F-4 (スロープ近く)' },
+        { x: -4, y: 0, z: -25.4, rotY: 0, label: 'SAFE ZONE 1F-5 (南中央)' },
+        { x: 8, y: 0, z: 25.4, rotY: Math.PI, label: 'SAFE ZONE 1F-6 (北側)' },
+        // 2F (6か所)
+        { x: -25.4, y: FLOOR_STEP, z: -18, rotY: Math.PI / 2, label: 'SAFE ZONE 2F-1 (段ボール物資)' },
+        { x: -25.4, y: FLOOR_STEP, z: 0, rotY: Math.PI / 2, label: 'SAFE ZONE 2F-2 (段ボール物資)' },
+        { x: -25.4, y: FLOOR_STEP, z: 18, rotY: Math.PI / 2, label: 'SAFE ZONE 2F-3 (段ボール物資)' },
+        { x: 18, y: FLOOR_STEP, z: 25.4, rotY: Math.PI, label: 'SAFE ZONE 2F-4 (スロープ近く)' },
+        { x: -4, y: FLOOR_STEP, z: 25.4, rotY: Math.PI, label: 'SAFE ZONE 2F-5 (北中央)' },
+        { x: 8, y: FLOOR_STEP, z: -25.4, rotY: 0, label: 'SAFE ZONE 2F-6 (南側)' },
       ];
       alcoveSpecs.forEach((a, idx) => {
         const center = this.buildStage4ToShapedSafeAlcove(
@@ -5381,9 +5390,8 @@ export class LevelManager {
         this.safeRefugePositions.push(center);
       });
 
-      // ステージ4の出口（ランダム当たり扉）は安全地帯の中に配置（ルーム共有シードで全員同じ当たり扉！）
-      const randDoor = this.createSeededRand('stage4_real_door');
-      const realIdx = Math.floor(randDoor() * alcoveSpecs.length);
+      // Level 2 の入口（本物の当たり扉）は全12か所の安全地帯の中から毎回完全ランダムで決定！
+      const realIdx = Math.floor(Math.random() * alcoveSpecs.length);
       const dMatBase = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x0284c7,
@@ -5391,28 +5399,40 @@ export class LevelManager {
       });
       this.disposables.push(dMatBase);
 
+      const yAxis = new THREE.Vector3(0, 1, 0);
       alcoveSpecs.forEach((a, i) => {
         const dMat = dMatBase.clone();
         this.disposables.push(dMat);
-        // 「ト」のへこみ安全地帯の奥壁（local x=0, z=-3.98 → world x = a.x - 3.98）に出口扉を設置！
-        const dx = a.x - 3.98;
-        const dz = a.z;
+        // 「ト」のへこみ安全地帯の奥壁（local x=0, z=-3.98）に各安全地帯の向き(rotY)に合わせて扉を設置！
+        const doorOffset = new THREE.Vector3(0, 0, -3.98).applyAxisAngle(yAxis, a.rotY);
+        const lightOffset = new THREE.Vector3(0, 0, -3.13).applyAxisAngle(yAxis, a.rotY);
+        const interactOffset = new THREE.Vector3(0, 0, -2.83).applyAxisAngle(yAxis, a.rotY);
+
+        const dx = a.x + doorOffset.x;
+        const dz = a.z + doorOffset.z;
         const dMesh = new THREE.Mesh(new THREE.BoxGeometry(1.55, 2.65, 0.26), dMat);
         dMesh.position.set(dx, a.y + 1.33, dz);
         dMesh.rotation.y = a.rotY;
         const dLight = new THREE.PointLight(0x38bdf8, 1.8, 9);
-        dLight.position.set(dx + 0.85, a.y + 2.3, dz);
+        dLight.position.set(a.x + lightOffset.x, a.y + 2.3, a.z + lightOffset.z);
         this.root.add(dMesh, dLight);
+
+        const interactPos = new THREE.Vector3(
+          a.x + interactOffset.x,
+          a.y + 1.5,
+          a.z + interactOffset.z,
+        );
         this.randomDoors.push({
           id: `rdoor_${i}`,
-          position: new THREE.Vector3(dx + 1.15, a.y + 1.5, dz),
+          position: interactPos,
           doorMesh: dMesh,
           isRealExit: i === realIdx,
           tried: false,
         });
+        if (i === realIdx) {
+          this.exitPos.copy(interactPos);
+        }
       });
-
-      this.exitPos.set(-28.2, FLOOR_STEP + 1.6, 0);
     }
 
     // 20%の確率でステージ3/4の地図を4つ配置！
