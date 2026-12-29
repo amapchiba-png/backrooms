@@ -7,8 +7,12 @@ export interface EnemyAnimParts {
   torso?: THREE.Object3D;
   leftArm?: THREE.Object3D;
   rightArm?: THREE.Object3D;
+  leftForearm?: THREE.Object3D;
+  rightForearm?: THREE.Object3D;
   leftLeg?: THREE.Object3D;
   rightLeg?: THREE.Object3D;
+  leftLowerLeg?: THREE.Object3D;
+  rightLowerLeg?: THREE.Object3D;
   extraLimbs?: THREE.Object3D[];
   aura?: THREE.Object3D;
 }
@@ -359,28 +363,32 @@ export class EnemyManager {
         enemy.mesh.rotation.y = Math.atan2(toTargetX, toTargetZ);
       }
 
-      // Archetype-specific motion + articulated limb/head/breathing animations!
+      // Archetype-specific motion + natural articulated limb/elbow/knee/head/breathing animations!
       const baseY = enemy.position.y;
       const isUrgent = enemy.state === 'chase' || enemy.state === 'flee';
-      const strideFreq = isUrgent ? 11.5 : 5.8;
-      const strideAmp = isUrgent ? 0.58 : 0.3;
+      const strideFreq = isUrgent ? 9.5 : 5.4;
+      const strideAmp = isUrgent ? 0.54 : 0.36;
       const swing = Math.sin(elapsed * strideFreq + enemy.phase) * strideAmp;
       const ap = enemy.animParts;
 
       if (ap) {
-        if (ap.leftLeg) ap.leftLeg.rotation.x = swing;
-        if (ap.rightLeg) ap.rightLeg.rotation.x = -swing;
-        if (ap.leftArm) ap.leftArm.rotation.x = -0.35 - swing * 0.85;
-        if (ap.rightArm) ap.rightArm.rotation.x = -0.35 + swing * 0.85;
+        if (ap.leftLeg) ap.leftLeg.rotation.x = -swing;
+        if (ap.rightLeg) ap.rightLeg.rotation.x = swing;
+        if (ap.leftLowerLeg) ap.leftLowerLeg.rotation.x = 0.08 + Math.max(0, swing) * 0.85;
+        if (ap.rightLowerLeg) ap.rightLowerLeg.rotation.x = 0.08 + Math.max(0, -swing) * 0.85;
+        if (ap.leftArm) ap.leftArm.rotation.x = swing * 0.65 - (isUrgent ? 0.25 : 0.05);
+        if (ap.rightArm) ap.rightArm.rotation.x = -swing * 0.65 - (isUrgent ? 0.25 : 0.05);
+        if (ap.leftForearm) ap.leftForearm.rotation.x = -0.22 - Math.max(0, -swing) * 0.45;
+        if (ap.rightForearm) ap.rightForearm.rotation.x = -0.22 - Math.max(0, swing) * 0.45;
         if (ap.head) {
-          // 不気味な首のかしげ＋時折ピクッと痙攣するホラー演出
-          const twitch = Math.sin(elapsed * 19 + enemy.phase * 3) > 0.96 ? 0.24 : 0;
-          ap.head.rotation.z = Math.sin(elapsed * 2.2 + enemy.phase) * 0.14 + twitch;
-          ap.head.rotation.x = Math.sin(elapsed * 3.1 + enemy.phase) * 0.08;
+          const twitch = Math.sin(elapsed * 19 + enemy.phase * 3) > 0.96 ? 0.16 : 0;
+          ap.head.rotation.z = Math.sin(elapsed * 2.2 + enemy.phase) * 0.09 + twitch;
+          ap.head.rotation.x = Math.sin(elapsed * 3.1 + enemy.phase) * 0.06;
         }
         if (ap.torso) {
-          const breath = 1 + Math.sin(elapsed * (isUrgent ? 7.5 : 3.2) + enemy.phase) * 0.045;
+          const breath = 1 + Math.sin(elapsed * (isUrgent ? 7.5 : 3.2) + enemy.phase) * 0.035;
           ap.torso.scale.set(breath, 1, breath);
+          ap.torso.rotation.z = Math.sin(elapsed * strideFreq + enemy.phase) * 0.035;
         }
         if (ap.extraLimbs) {
           ap.extraLimbs.forEach((limb, idx) => {
@@ -699,6 +707,65 @@ export class EnemyManager {
     return tex;
   }
 
+  /**
+   * 肩・肘（または股関節・膝）の関節付きで自然に曲がる3D手足を生成するヘルパー
+   */
+  private buildArticulatedLimb(opts: {
+    x: number;
+    y: number;
+    z?: number;
+    upperLen: number;
+    lowerLen: number;
+    topRadius: number;
+    midRadius: number;
+    endRadius: number;
+    material: THREE.Material;
+    handOrFootMat?: THREE.Material;
+    isLeg: boolean;
+    outwardTilt?: number;
+  }): { root: THREE.Group; lower: THREE.Group } {
+    const root = new THREE.Group();
+    root.position.set(opts.x, opts.y, opts.z ?? 0);
+    if (opts.outwardTilt) root.rotation.z = opts.outwardTilt;
+
+    const jointGeo = new THREE.SphereGeometry(opts.topRadius * 1.04, 10, 10);
+    const upperGeo = new THREE.CylinderGeometry(opts.topRadius, opts.midRadius, opts.upperLen, 10);
+    const midJointGeo = new THREE.SphereGeometry(opts.midRadius * 1.05, 10, 10);
+    const lowerGeo = new THREE.CylinderGeometry(opts.midRadius, opts.endRadius, opts.lowerLen, 10);
+    this.disposables.push(jointGeo, upperGeo, midJointGeo, lowerGeo);
+
+    const topJoint = new THREE.Mesh(jointGeo, opts.material);
+    const upper = new THREE.Mesh(upperGeo, opts.material);
+    upper.position.y = -opts.upperLen / 2;
+    root.add(topJoint, upper);
+
+    const lower = new THREE.Group();
+    lower.position.y = -opts.upperLen;
+    const midJoint = new THREE.Mesh(midJointGeo, opts.material);
+    const lowerMesh = new THREE.Mesh(lowerGeo, opts.material);
+    lowerMesh.position.y = -opts.lowerLen / 2;
+    lower.add(midJoint, lowerMesh);
+
+    const endMat = opts.handOrFootMat ?? opts.material;
+    if (opts.isLeg) {
+      const footGeo = new THREE.BoxGeometry(opts.endRadius * 2.1, opts.endRadius * 1.1, opts.endRadius * 3.4);
+      this.disposables.push(footGeo);
+      const foot = new THREE.Mesh(footGeo, endMat);
+      foot.position.set(0, -opts.lowerLen - opts.endRadius * 0.3, opts.endRadius * 0.85);
+      lower.add(foot);
+    } else {
+      const handGeo = new THREE.SphereGeometry(opts.endRadius * 1.25, 8, 8);
+      this.disposables.push(handGeo);
+      const hand = new THREE.Mesh(handGeo, endMat);
+      hand.scale.set(0.9, 1.2, 0.75);
+      hand.position.set(0, -opts.lowerLen - opts.endRadius * 0.4, 0);
+      lower.add(hand);
+    }
+
+    root.add(lower);
+    return { root, lower };
+  }
+
   private buildEnemyMesh(style: EnemyArchetype): {
     group: THREE.Group;
     eyeMaterial: THREE.MeshBasicMaterial;
@@ -757,83 +824,155 @@ export class EnemyManager {
       headGroup.add(hood, mask, lEye, rEye, frown);
       group.add(headGroup);
 
-      const leftArm = new THREE.Group();
-      leftArm.position.set(-0.36, 1.62, 0);
-      const la = new THREE.Mesh(limbGeo, hoodieMat);
-      la.position.y = -0.36;
-      leftArm.add(la);
-      const rightArm = new THREE.Group();
-      rightArm.position.set(0.36, 1.62, 0);
-      const ra = new THREE.Mesh(limbGeo, hoodieMat);
-      ra.position.y = -0.36;
-      rightArm.add(ra);
+      const lArm = this.buildArticulatedLimb({
+        x: -0.34,
+        y: 1.66,
+        upperLen: 0.39,
+        lowerLen: 0.37,
+        topRadius: 0.082,
+        midRadius: 0.072,
+        endRadius: 0.062,
+        material: hoodieMat,
+        handOrFootMat: maskMat,
+        isLeg: false,
+        outwardTilt: 0.08,
+      });
+      const rArm = this.buildArticulatedLimb({
+        x: 0.34,
+        y: 1.66,
+        upperLen: 0.39,
+        lowerLen: 0.37,
+        topRadius: 0.082,
+        midRadius: 0.072,
+        endRadius: 0.062,
+        material: hoodieMat,
+        handOrFootMat: maskMat,
+        isLeg: false,
+        outwardTilt: -0.08,
+      });
+      const lLeg = this.buildArticulatedLimb({
+        x: -0.15,
+        y: 0.86,
+        upperLen: 0.44,
+        lowerLen: 0.42,
+        topRadius: 0.1,
+        midRadius: 0.088,
+        endRadius: 0.074,
+        material: pantsMat,
+        isLeg: true,
+      });
+      const rLeg = this.buildArticulatedLimb({
+        x: 0.15,
+        y: 0.86,
+        upperLen: 0.44,
+        lowerLen: 0.42,
+        topRadius: 0.1,
+        midRadius: 0.088,
+        endRadius: 0.074,
+        material: pantsMat,
+        isLeg: true,
+      });
 
-      const leftLeg = new THREE.Group();
-      leftLeg.position.set(-0.15, 0.84, 0);
-      const ll = new THREE.Mesh(legGeo, pantsMat);
-      ll.position.y = -0.42;
-      leftLeg.add(ll);
-      const rightLeg = new THREE.Group();
-      rightLeg.position.set(0.15, 0.84, 0);
-      const rl = new THREE.Mesh(legGeo, pantsMat);
-      rl.position.y = -0.42;
-      rightLeg.add(rl);
-
-      group.add(leftArm, rightArm, leftLeg, rightLeg);
+      group.add(lArm.root, rArm.root, lLeg.root, rLeg.root);
       return {
         group,
         eyeMaterial: blueGlowMat,
-        animParts: { torso, head: headGroup, leftArm, rightArm, leftLeg, rightLeg },
+        animParts: {
+          torso,
+          head: headGroup,
+          leftArm: lArm.root,
+          rightArm: rArm.root,
+          leftForearm: lArm.lower,
+          rightForearm: rArm.lower,
+          leftLeg: lLeg.root,
+          rightLeg: rLeg.root,
+          leftLowerLeg: lLeg.lower,
+          rightLowerLeg: rLeg.lower,
+        },
       };
     }
 
     if (style === 'duller') {
-      // Entity 14: Duller（ダルラー）— のっぺりした灰色の細長い人型（壁から静かに現れる）
+      // Entity 14: Duller（ダルラー）— のっぺりした灰色の細長い人型（関節付き自然な手足）
       const grayMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.1 });
-      const torsoGeo = new THREE.CylinderGeometry(0.18, 0.14, 1.25, 12);
+      const torsoGeo = new THREE.CylinderGeometry(0.18, 0.14, 1.22, 12);
       const headGeo = new THREE.SphereGeometry(0.24, 14, 14);
-      const armGeo = new THREE.CylinderGeometry(0.06, 0.045, 1.28, 8);
-      const legGeo = new THREE.CylinderGeometry(0.075, 0.055, 1.15, 8);
-      this.disposables.push(grayMat, torsoGeo, headGeo, armGeo, legGeo);
+      this.disposables.push(grayMat, torsoGeo, headGeo);
 
       const torso = new THREE.Mesh(torsoGeo, grayMat);
-      torso.position.y = 1.68;
+      torso.position.y = 1.66;
       group.add(torso);
 
       const headGroup = new THREE.Group();
-      headGroup.position.set(0, 2.48, 0);
+      headGroup.position.set(0, 2.46, 0);
       const head = new THREE.Mesh(headGeo, grayMat);
       head.scale.set(0.88, 1.2, 0.9);
       headGroup.add(head);
       group.add(headGroup);
 
-      const leftArm = new THREE.Group();
-      leftArm.position.set(-0.26, 2.18, 0);
-      const la = new THREE.Mesh(armGeo, grayMat);
-      la.position.y = -0.62;
-      leftArm.add(la);
-      const rightArm = new THREE.Group();
-      rightArm.position.set(0.26, 2.18, 0);
-      const ra = new THREE.Mesh(armGeo, grayMat);
-      ra.position.y = -0.62;
-      rightArm.add(ra);
+      const lArm = this.buildArticulatedLimb({
+        x: -0.24,
+        y: 2.18,
+        upperLen: 0.62,
+        lowerLen: 0.62,
+        topRadius: 0.058,
+        midRadius: 0.048,
+        endRadius: 0.04,
+        material: grayMat,
+        isLeg: false,
+        outwardTilt: 0.07,
+      });
+      const rArm = this.buildArticulatedLimb({
+        x: 0.24,
+        y: 2.18,
+        upperLen: 0.62,
+        lowerLen: 0.62,
+        topRadius: 0.058,
+        midRadius: 0.048,
+        endRadius: 0.04,
+        material: grayMat,
+        isLeg: false,
+        outwardTilt: -0.07,
+      });
+      const lLeg = this.buildArticulatedLimb({
+        x: -0.12,
+        y: 1.1,
+        upperLen: 0.56,
+        lowerLen: 0.54,
+        topRadius: 0.074,
+        midRadius: 0.062,
+        endRadius: 0.05,
+        material: grayMat,
+        isLeg: true,
+      });
+      const rLeg = this.buildArticulatedLimb({
+        x: 0.12,
+        y: 1.1,
+        upperLen: 0.56,
+        lowerLen: 0.54,
+        topRadius: 0.074,
+        midRadius: 0.062,
+        endRadius: 0.05,
+        material: grayMat,
+        isLeg: true,
+      });
 
-      const leftLeg = new THREE.Group();
-      leftLeg.position.set(-0.12, 1.12, 0);
-      const ll = new THREE.Mesh(legGeo, grayMat);
-      ll.position.y = -0.56;
-      leftLeg.add(ll);
-      const rightLeg = new THREE.Group();
-      rightLeg.position.set(0.12, 1.12, 0);
-      const rl = new THREE.Mesh(legGeo, grayMat);
-      rl.position.y = -0.56;
-      rightLeg.add(rl);
-
-      group.add(leftArm, rightArm, leftLeg, rightLeg);
+      group.add(lArm.root, rArm.root, lLeg.root, rLeg.root);
       return {
         group,
         eyeMaterial,
-        animParts: { torso, head: headGroup, leftArm, rightArm, leftLeg, rightLeg },
+        animParts: {
+          torso,
+          head: headGroup,
+          leftArm: lArm.root,
+          rightArm: rArm.root,
+          leftForearm: lArm.lower,
+          rightForearm: rArm.lower,
+          leftLeg: lLeg.root,
+          rightLeg: rLeg.root,
+          leftLowerLeg: lLeg.lower,
+          rightLowerLeg: rLeg.lower,
+        },
       };
     }
 
@@ -965,33 +1104,69 @@ export class EnemyManager {
       headGroup.add(bowL, bowR);
       group.add(headGroup);
 
-      const leftArm = new THREE.Group();
-      leftArm.position.set(-0.24, 2.58, 0);
-      const laMesh = new THREE.Mesh(limbGeo, bodyMat);
-      laMesh.position.y = -0.7;
-      leftArm.add(laMesh);
-      const rightArm = new THREE.Group();
-      rightArm.position.set(0.24, 2.58, 0);
-      const raMesh = new THREE.Mesh(limbGeo, bodyMat);
-      raMesh.position.y = -0.7;
-      rightArm.add(raMesh);
+      const lArm = this.buildArticulatedLimb({
+        x: -0.22,
+        y: 2.58,
+        upperLen: 0.7,
+        lowerLen: 0.7,
+        topRadius: 0.054,
+        midRadius: 0.046,
+        endRadius: 0.038,
+        material: bodyMat,
+        isLeg: false,
+        outwardTilt: 0.06,
+      });
+      const rArm = this.buildArticulatedLimb({
+        x: 0.22,
+        y: 2.58,
+        upperLen: 0.7,
+        lowerLen: 0.7,
+        topRadius: 0.054,
+        midRadius: 0.046,
+        endRadius: 0.038,
+        material: bodyMat,
+        isLeg: false,
+        outwardTilt: -0.06,
+      });
+      const lLeg = this.buildArticulatedLimb({
+        x: -0.11,
+        y: 1.42,
+        upperLen: 0.72,
+        lowerLen: 0.7,
+        topRadius: 0.066,
+        midRadius: 0.056,
+        endRadius: 0.046,
+        material: bodyMat,
+        isLeg: true,
+      });
+      const rLeg = this.buildArticulatedLimb({
+        x: 0.11,
+        y: 1.42,
+        upperLen: 0.72,
+        lowerLen: 0.7,
+        topRadius: 0.066,
+        midRadius: 0.056,
+        endRadius: 0.046,
+        material: bodyMat,
+        isLeg: true,
+      });
 
-      const leftLeg = new THREE.Group();
-      leftLeg.position.set(-0.11, 1.42, 0);
-      const llMesh = new THREE.Mesh(legGeo, bodyMat);
-      llMesh.position.y = -0.75;
-      leftLeg.add(llMesh);
-      const rightLeg = new THREE.Group();
-      rightLeg.position.set(0.11, 1.42, 0);
-      const rlMesh = new THREE.Mesh(legGeo, bodyMat);
-      rlMesh.position.y = -0.75;
-      rightLeg.add(rlMesh);
-
-      group.add(leftArm, rightArm, leftLeg, rightLeg);
+      group.add(lArm.root, rArm.root, lLeg.root, rLeg.root);
       return {
         group,
         eyeMaterial,
-        animParts: { torso, head: headGroup, leftArm, rightArm, leftLeg, rightLeg },
+        animParts: {
+          torso,
+          head: headGroup,
+          leftArm: lArm.root,
+          rightArm: rArm.root,
+          leftForearm: lArm.lower,
+          rightForearm: rArm.lower,
+          leftLeg: lLeg.root,
+          rightLeg: rLeg.root,
+          leftLowerLeg: lLeg.lower,
+          rightLowerLeg: rLeg.lower,
+        },
       };
     }
 
@@ -1379,21 +1554,59 @@ export class EnemyManager {
       this.disposables.push(paleMat, darkPitMat, mouthMat, torsoGeo, legGeo, armGeo, headGeo);
 
       const torso = new THREE.Mesh(torsoGeo, paleMat);
-      torso.position.set(0, 1.52, 0.06);
-      torso.rotation.x = 0.14;
-      const legL = new THREE.Mesh(legGeo, paleMat);
-      legL.position.set(-0.16, 0.52, 0);
-      const legR = new THREE.Mesh(legGeo, paleMat);
-      legR.position.set(0.16, 0.52, 0);
-      const armL = new THREE.Mesh(armGeo, paleMat);
-      armL.position.set(-0.36, 1.36, 0.18);
-      armL.rotation.x = -0.3;
-      const armR = new THREE.Mesh(armGeo, paleMat);
-      armR.position.set(0.36, 1.36, 0.18);
-      armR.rotation.x = -0.3;
+      torso.position.set(0, 1.54, 0.05);
+      torso.rotation.x = 0.1;
+      const lLeg = this.buildArticulatedLimb({
+        x: -0.15,
+        y: 0.96,
+        upperLen: 0.48,
+        lowerLen: 0.46,
+        topRadius: 0.085,
+        midRadius: 0.072,
+        endRadius: 0.058,
+        material: paleMat,
+        isLeg: true,
+      });
+      const rLeg = this.buildArticulatedLimb({
+        x: 0.15,
+        y: 0.96,
+        upperLen: 0.48,
+        lowerLen: 0.46,
+        topRadius: 0.085,
+        midRadius: 0.072,
+        endRadius: 0.058,
+        material: paleMat,
+        isLeg: true,
+      });
+      const lArm = this.buildArticulatedLimb({
+        x: -0.32,
+        y: 2.06,
+        z: 0.06,
+        upperLen: 0.54,
+        lowerLen: 0.52,
+        topRadius: 0.064,
+        midRadius: 0.052,
+        endRadius: 0.044,
+        material: paleMat,
+        isLeg: false,
+        outwardTilt: 0.08,
+      });
+      const rArm = this.buildArticulatedLimb({
+        x: 0.32,
+        y: 2.06,
+        z: 0.06,
+        upperLen: 0.54,
+        lowerLen: 0.52,
+        topRadius: 0.064,
+        midRadius: 0.052,
+        endRadius: 0.044,
+        material: paleMat,
+        isLeg: false,
+        outwardTilt: -0.08,
+      });
 
       const headGroup = new THREE.Group();
-      headGroup.position.set(0, 2.32, 0.16);
+      headGroup.position.set(0, 2.34, 0.12);
       const head = new THREE.Mesh(headGeo, paleMat);
       head.scale.set(0.92, 1.15, 0.95);
       const socketGeo = new THREE.SphereGeometry(0.065, 8, 8);
@@ -1409,15 +1622,26 @@ export class EnemyManager {
       mouth.position.set(0, -0.14, 0.22);
       headGroup.add(head, sockL, sockR, lEye, rEye, mouth);
 
-      group.add(torso, legL, legR, armL, armR, headGroup);
+      group.add(torso, lLeg.root, rLeg.root, lArm.root, rArm.root, headGroup);
       return {
         group,
         eyeMaterial,
-        animParts: { torso, head: headGroup, leftArm: armL, rightArm: armR, leftLeg: legL, rightLeg: legR },
+        animParts: {
+          torso,
+          head: headGroup,
+          leftArm: lArm.root,
+          rightArm: rArm.root,
+          leftForearm: lArm.lower,
+          rightForearm: rArm.lower,
+          leftLeg: lLeg.root,
+          rightLeg: rLeg.root,
+          leftLowerLeg: lLeg.lower,
+          rightLowerLeg: rLeg.lower,
+        },
       };
     }
 
-    // Humanoid Backrooms entities: partygoer, shadow, faceling, wretch (with realistic organic textures & animated limbs!)
+    // Humanoid Backrooms entities: partygoer, shadow, faceling, wretch (with realistic organic textures & articulated shoulder/elbow/hip/knee limbs!)
     const hexMap: Record<string, [string, string, string]> = {
       bacteria: ['#161614', '#27272a', '#09090b'],
       partygoer: ['#d9b83c', '#92400e', '#78350f'],
@@ -1437,35 +1661,66 @@ export class EnemyManager {
     this.disposables.push(bodyMat);
 
     const tallFactor = style === 'wretch' ? 0.9 : 1.0;
-    const torsoGeo = new THREE.CylinderGeometry(0.22, 0.28, 1.05 * tallFactor, 12);
+    const torsoGeo = new THREE.CylinderGeometry(0.24, 0.22, 0.96 * tallFactor, 12);
     const torso = new THREE.Mesh(torsoGeo, bodyMat);
-    torso.position.y = 1.42 * tallFactor;
+    torso.position.y = 1.4 * tallFactor;
     group.add(torso);
 
-    const legGeo = new THREE.CylinderGeometry(0.08, 0.065, 0.92 * tallFactor, 8);
-    const leftLeg = new THREE.Mesh(legGeo, bodyMat);
-    leftLeg.position.set(-0.15, 0.46 * tallFactor, 0);
-    const rightLeg = new THREE.Mesh(legGeo, bodyMat);
-    rightLeg.position.set(0.15, 0.46 * tallFactor, 0);
-    group.add(leftLeg, rightLeg);
+    const lLeg = this.buildArticulatedLimb({
+      x: -0.14,
+      y: 0.92 * tallFactor,
+      upperLen: 0.46 * tallFactor,
+      lowerLen: 0.44 * tallFactor,
+      topRadius: 0.084,
+      midRadius: 0.072,
+      endRadius: 0.058,
+      material: bodyMat,
+      isLeg: true,
+    });
+    const rLeg = this.buildArticulatedLimb({
+      x: 0.14,
+      y: 0.92 * tallFactor,
+      upperLen: 0.46 * tallFactor,
+      lowerLen: 0.44 * tallFactor,
+      topRadius: 0.084,
+      midRadius: 0.072,
+      endRadius: 0.058,
+      material: bodyMat,
+      isLeg: true,
+    });
 
     const headGroup = new THREE.Group();
-    headGroup.position.y = 2.1 * tallFactor;
-    const headGeo = new THREE.SphereGeometry(0.28, 14, 14);
+    headGroup.position.y = 2.08 * tallFactor;
+    const headGeo = new THREE.SphereGeometry(0.26, 14, 14);
     const head = new THREE.Mesh(headGeo, bodyMat);
     headGroup.add(head);
 
-    const armGeo = new THREE.CylinderGeometry(0.055, 0.045, 1.2 * tallFactor, 8);
-    const leftArm = new THREE.Mesh(armGeo, bodyMat);
-    leftArm.position.set(-0.36, 1.35 * tallFactor, 0.12);
-    leftArm.rotation.z = 0.2;
-    leftArm.rotation.x = -0.35;
-    const rightArm = new THREE.Mesh(armGeo, bodyMat);
-    rightArm.position.set(0.36, 1.35 * tallFactor, 0.12);
-    rightArm.rotation.z = -0.2;
-    rightArm.rotation.x = -0.35;
-    group.add(leftArm, rightArm, headGroup);
-    this.disposables.push(torsoGeo, legGeo, headGeo, armGeo);
+    const lArm = this.buildArticulatedLimb({
+      x: -0.3,
+      y: 1.82 * tallFactor,
+      upperLen: 0.46 * tallFactor,
+      lowerLen: 0.44 * tallFactor,
+      topRadius: 0.065,
+      midRadius: 0.055,
+      endRadius: 0.046,
+      material: bodyMat,
+      isLeg: false,
+      outwardTilt: 0.09,
+    });
+    const rArm = this.buildArticulatedLimb({
+      x: 0.3,
+      y: 1.82 * tallFactor,
+      upperLen: 0.46 * tallFactor,
+      lowerLen: 0.44 * tallFactor,
+      topRadius: 0.065,
+      midRadius: 0.055,
+      endRadius: 0.046,
+      material: bodyMat,
+      isLeg: false,
+      outwardTilt: -0.09,
+    });
+    group.add(lLeg.root, rLeg.root, lArm.root, rArm.root, headGroup);
+    this.disposables.push(torsoGeo, headGeo);
 
     if (style !== 'faceling') {
       const leftEye = new THREE.Mesh(eyeGeo, eyeMaterial);
@@ -1488,7 +1743,18 @@ export class EnemyManager {
     return {
       group,
       eyeMaterial,
-      animParts: { torso, head: headGroup, leftArm, rightArm, leftLeg, rightLeg },
+      animParts: {
+        torso,
+        head: headGroup,
+        leftArm: lArm.root,
+        rightArm: rArm.root,
+        leftForearm: lArm.lower,
+        rightForearm: rArm.lower,
+        leftLeg: lLeg.root,
+        rightLeg: rLeg.root,
+        leftLowerLeg: lLeg.lower,
+        rightLowerLeg: rLeg.lower,
+      },
     };
   }
 
@@ -1586,23 +1852,28 @@ export function animateEnemyWalkPreview(
   entityId: string,
   elapsed: number,
 ): void {
-  const strideFreq = 6.2;
-  const strideAmp = 0.52;
+  const strideFreq = 5.4;
+  const strideAmp = 0.4;
   const swing = Math.sin(elapsed * strideFreq) * strideAmp;
 
   const ap = model.animParts;
   if (ap) {
-    if (ap.leftLeg) ap.leftLeg.rotation.x = swing;
-    if (ap.rightLeg) ap.rightLeg.rotation.x = -swing;
-    if (ap.leftArm) ap.leftArm.rotation.x = -0.35 - swing * 0.85;
-    if (ap.rightArm) ap.rightArm.rotation.x = -0.35 + swing * 0.85;
+    if (ap.leftLeg) ap.leftLeg.rotation.x = -swing;
+    if (ap.rightLeg) ap.rightLeg.rotation.x = swing;
+    if (ap.leftLowerLeg) ap.leftLowerLeg.rotation.x = 0.08 + Math.max(0, swing) * 0.85;
+    if (ap.rightLowerLeg) ap.rightLowerLeg.rotation.x = 0.08 + Math.max(0, -swing) * 0.85;
+    if (ap.leftArm) ap.leftArm.rotation.x = swing * 0.65 - 0.05;
+    if (ap.rightArm) ap.rightArm.rotation.x = -swing * 0.65 - 0.05;
+    if (ap.leftForearm) ap.leftForearm.rotation.x = -0.22 - Math.max(0, -swing) * 0.45;
+    if (ap.rightForearm) ap.rightForearm.rotation.x = -0.22 - Math.max(0, swing) * 0.45;
     if (ap.head) {
-      ap.head.rotation.z = Math.sin(elapsed * 2.2) * 0.14;
-      ap.head.rotation.x = Math.sin(elapsed * 3.1) * 0.08;
+      ap.head.rotation.z = Math.sin(elapsed * 2.2) * 0.09;
+      ap.head.rotation.x = Math.sin(elapsed * 3.1) * 0.06;
     }
     if (ap.torso) {
-      const breath = 1 + Math.sin(elapsed * 3.2) * 0.04;
+      const breath = 1 + Math.sin(elapsed * 3.2) * 0.035;
       ap.torso.scale.set(breath, 1, breath);
+      ap.torso.rotation.z = Math.sin(elapsed * strideFreq) * 0.035;
     }
     if (ap.extraLimbs) {
       ap.extraLimbs.forEach((limb, idx) => {
