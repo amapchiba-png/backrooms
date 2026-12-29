@@ -124,6 +124,8 @@ export interface EntityAdventureState {
   boostLabel: string;
   powerBonus: number;
   luckBonus: number;
+  /** この冒険で戦う敵アーキタイプ */
+  targetEnemy?: string;
 }
 
 export interface EntityBreedingSave {
@@ -133,6 +135,8 @@ export interface EntityBreedingSave {
   weapons: CraftedEntityWeapon[];
   cookedDishes: Record<string, number>;
   adventure: EntityAdventureState | null;
+  /** 育成ゲームで現在選択中の対戦相手の敵 */
+  selectedTargetEnemy?: string;
 }
 
 export function createEmptyBreedingSave(): EntityBreedingSave {
@@ -143,6 +147,7 @@ export function createEmptyBreedingSave(): EntityBreedingSave {
     weapons: [],
     cookedDishes: {},
     adventure: null,
+    selectedTargetEnemy: 'bacteria',
   };
 }
 
@@ -1930,6 +1935,10 @@ export class InventoryManager {
                 ? { ...data.entityBreeding.cookedDishes }
                 : {},
             adventure: data.entityBreeding.adventure ?? null,
+            selectedTargetEnemy:
+              typeof data.entityBreeding.selectedTargetEnemy === 'string'
+                ? data.entityBreeding.selectedTargetEnemy
+                : 'bacteria',
           };
         } else {
           this.entityBreeding = createEmptyBreedingSave();
