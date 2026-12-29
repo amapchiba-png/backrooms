@@ -1684,8 +1684,7 @@ export class GameApp {
       () => {
         this.levels.unlockExit();
         this.broadcastWorldEvent('exit_unlocked');
-        this.audio.playElevatorChime();
-        this.audio.playElevatorDoor(false);
+        this.audio.playElevatorDoor(false, 'ドアが開きます。お乗りください。');
         this.hud.showToast('🔓 色パスワード認証成功！エレベーターの扉が開いた！乗ってボタンを押そう！', 3400);
       },
     );
@@ -1726,7 +1725,11 @@ export class GameApp {
 
     this.levelTransitionLock = true;
     this.levels.closeElevatorDoors();
-    this.audio.playElevatorDoor(true);
+    const goingDown = this.levels.levelId === 'level-1' && this.levels.level1Stage === 1;
+    this.audio.playElevatorDoor(
+      true,
+      goingDown ? 'ドアが閉まります。下にまいります。' : 'ドアが閉まります。上にまいります。',
+    );
     this.hud.showToast('🛗 エレベーターの扉が閉まっている…（3秒後に移動します）', 3000);
 
     const isL1 = this.levels.levelId === 'level-1';
@@ -1745,6 +1748,7 @@ export class GameApp {
       window.setTimeout(() => {
         this.hud.playLevelTransition(narrative, title, () => {
           this.loadCurrentRouteLevel(nextStage);
+          this.audio.playElevatorArrival(nextStage === 2 ? '地下駐車場' : '停電駐車場');
         });
         window.setTimeout(() => {
           this.levelTransitionLock = false;
@@ -1768,9 +1772,11 @@ export class GameApp {
       }
       const narrative = this.getTransitionNarrative(fromId, nextLevelId);
       const nextLabel = nextLevelId.replace('level-', 'Level ');
+      const arrivalVoiceLabel = nextLevelId.replace('level-', 'レベル');
       this.hud.playLevelTransition(narrative, nextLabel, () => {
         this.currentStepIndex = nextStep;
         this.loadCurrentRouteLevel(1);
+        this.audio.playElevatorArrival(arrivalVoiceLabel);
       });
       window.setTimeout(() => {
         this.levelTransitionLock = false;
@@ -1857,6 +1863,7 @@ export class GameApp {
     this.broadcastWorldEvent('breaker_fixed', breaker.id);
     if (allFixed) {
       this.audio.playLevelClear();
+      this.audio.playElevatorDoor(false, 'エレベーターが復旧しました。ドアが開きます。');
       this.hud.showToast(
         '⚡🔓 9つの配電盤をすべて修理完了！エレベーターが直った！',
         4200,
@@ -2064,6 +2071,7 @@ export class GameApp {
         const allFixed = this.levels.fixBreakerPanel(panel);
         if (allFixed) {
           this.audio.playLevelClear();
+          this.audio.playElevatorDoor(false, 'エレベーターが復旧しました。ドアが開きます。');
           this.hud.showToast('⚡🔓 仲間が最後の配電盤を修理！エレベーターが直った！', 4000);
         } else {
           this.hud.showToast(
@@ -2180,8 +2188,10 @@ export class GameApp {
     this.levelTransitionLock = true;
     if (isElevatorSync) {
       this.levels.closeElevatorDoors();
+      this.audio.playElevatorDoor(true, 'ドアが閉まります。ご注意ください。');
+    } else {
+      this.audio.playLevelClear();
     }
-    this.audio.playLevelClear();
     this.hud.showToast(
       isElevatorSync
         ? '🛗 エレベーターが作動！仲間と一緒に次のエリアへ移動します！'

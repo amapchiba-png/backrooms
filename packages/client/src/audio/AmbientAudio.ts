@@ -215,14 +215,77 @@ export class AmbientAudio {
     sub.stop(t0 + 1.8);
   }
 
-  /** 三菱製エレベーターの電動スライド扉音（到着チャイム／閉扉確認音＋インバーター静音モーター＋ソフト着床音） */
-  playElevatorDoor(closing: boolean): void {
-    if (!closing) {
-      // 開扉時：三菱製の澄んだ到着チャイム「ポーン・ポーーーン♪」
-      this.playElevatorChime();
+  /** 三菱製エレベーター風の女性アナウンス音声（アクシーズ／ネクスキューブ風の上品で落ち着いた日本語アナウンス） */
+  speakElevatorAnnouncement(text: string, delayMs = 0): void {
+    if (this.muted || this.volumeScale <= 0.02) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const speakNow = () => {
+      if (this.muted || this.volumeScale <= 0.02) return;
+      try {
+        const synth = window.speechSynthesis;
+        if (synth.paused) synth.resume();
+        const voices =
+          this.cachedJaVoices.length > 0
+            ? this.cachedJaVoices
+            : synth.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
+        const isMobile = this.isMobileDevice();
+        const safeVoices = isMobile ? voices.filter((v) => v.localService) : voices;
+        // 三菱製エレベーターの澄んだ女性アナウンスに近い日本語女性音声を優先選択
+        const preferredFemaleRe = /(nanami|kyoko|haruka|ayumi|sayaka|o-ren|google 日本語|female|woman)/i;
+        const chosenVoice =
+          safeVoices.find((v) => preferredFemaleRe.test(v.name)) ??
+          (safeVoices.length > 0 ? safeVoices[0] : null);
+
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'ja-JP';
+        utter.volume = Math.max(0.12, Math.min(1, this.volumeScale * 0.96));
+        // 上品で聞き取りやすい三菱エレベーター風の落ち着いた音程・速度
+        utter.pitch = isMobile ? 1.1 : 1.12;
+        utter.rate = isMobile ? 0.96 : 0.93;
+        if (chosenVoice) {
+          utter.voice = chosenVoice;
+        }
+        this.activeUtterances.push(utter);
+        const removeRef = () => {
+          const pos = this.activeUtterances.indexOf(utter);
+          if (pos !== -1) this.activeUtterances.splice(pos, 1);
+        };
+        utter.onstart = () => {
+          this.voiceUnlocked = true;
+        };
+        utter.onend = removeRef;
+        utter.onerror = removeRef;
+        synth.speak(utter);
+      } catch {
+        // Ignore unsupported speechSynthesis environments
+      }
+    };
+    if (delayMs > 0) {
+      window.setTimeout(speakNow, delayMs);
     } else {
-      // 閉扉時：三菱製の戸閉め確認電子音「ピッ♪」
+      speakNow();
+    }
+  }
+
+  /** 三菱製エレベーターの到着チャイム＋アナウンス音声 */
+  playElevatorArrival(floorLabel?: string): void {
+    this.playElevatorChime();
+    const msg = floorLabel
+      ? `${floorLabel}に、到着しました。ドアが開きます。`
+      : '到着しました。ドアが開きます。';
+    this.speakElevatorAnnouncement(msg, 460);
+  }
+
+  /** 三菱製エレベーターの電動スライド扉音（到着チャイム／閉扉確認音＋インバーター静音モーター＋三菱風アナウンス音声＋ソフト着床音） */
+  playElevatorDoor(closing: boolean, announcement?: string): void {
+    if (!closing) {
+      // 開扉時：三菱製の澄んだ到着チャイム「ポーン・ポーーーン♪」＋三菱風開扉アナウンス
+      this.playElevatorChime();
+      this.speakElevatorAnnouncement(announcement ?? 'ドアが開きます。', 440);
+    } else {
+      // 閉扉時：三菱製の戸閉め確認電子音「ピッ♪」＋三菱風閉扉アナウンス
       this.playMitsubishiBellNote(1046.5, 0.16, 0.085, 0);
+      this.speakElevatorAnnouncement(announcement ?? 'ドアが閉まります。ご注意ください。', 180);
     }
 
     // 滑らかなVVVFインバーター制御ドアモーター音＋静かなレールの滑り音
