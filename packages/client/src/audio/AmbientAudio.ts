@@ -252,8 +252,24 @@ export class AmbientAudio {
   }
 
   /** 無線機（トランシーバー）の軽い発信音＋日本語音声合成で探索員の声を再生 */
-  speakRadioLine(speaker: string, text: string, tone: 'normal' | 'alert' | 'item' = 'normal'): void {
-    if (this.muted || this.volumeScale <= 0.02) return;
+  speakRadioLine(
+    speaker: string,
+    text: string,
+    tone: 'normal' | 'alert' | 'item' = 'normal',
+    opts?: { interrupt?: boolean; onEnd?: () => void },
+  ): void {
+    const finishOnce = (() => {
+      let called = false;
+      return () => {
+        if (called) return;
+        called = true;
+        opts?.onEnd?.();
+      };
+    })();
+
+    if (this.muted || this.volumeScale <= 0.02) {
+      return;
+    }
     // 無線機の「ピッ・ザッ」発信音（AudioContextが既に起動済みなら鳴る）
     if (this.ctx && this.ctx.state === 'running') {
       this.playTone(tone === 'alert' ? 1280 : 980, 0.045, 'square', 0.028);
@@ -263,14 +279,16 @@ export class AmbientAudio {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
-      // 声はかぶったり連続してもOK！スキップや途中キャンセルせず、出た言葉はすべて喋らせる
-      if (synth.paused) {
+      if (opts?.interrupt) {
+        // 別の話へ乗り移る・緊急割り込み時は前の話し合いを止めて即座に切り替える
+        synth.cancel();
+      } else if (synth.paused) {
         synth.resume();
       }
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'ja-JP';
       utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.88));
-      // 3人の隊員ごとに声の高さ・速さを変えて掛け合い感を演出（少しテンポ良く全セリフを再生）
+      // 3人の隊員ごとに声の高さ・速さを変えて掛け合い感を演出
       if (speaker === 'Hazmat-1') {
         utter.pitch = tone === 'alert' ? 1.04 : 0.9;
         utter.rate = tone === 'alert' ? 1.24 : 1.12;
@@ -287,6 +305,8 @@ export class AmbientAudio {
         const idx = speaker === 'Hazmat-1' ? 0 : speaker === 'Hazmat-2' ? 1 : 2;
         utter.voice = jaVoices[idx % jaVoices.length];
       }
+      utter.onend = () => finishOnce();
+      utter.onerror = () => finishOnce();
       synth.speak(utter);
     } catch {
       // Ignore speech synthesis errors on unsupported environments

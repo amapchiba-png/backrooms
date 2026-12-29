@@ -222,6 +222,12 @@ export class GameApp {
   private menuIsPov = false;
   private menuChatTimer = 1.6;
   private menuPanicSpokenCooldown = 0;
+  private menuConversationQueue: Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }> = [];
+  private menuConversationIsChatter = false;
+  private menuConversationActive = false;
+  private menuNextTurnTimer = 0;
+  private menuConversationToken = 0;
+  private menuLastConversationIdx = -1;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -3943,30 +3949,161 @@ export class GameApp {
     this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${spec.label} — チーム3人で探索中`;
     this.menuStatusHoldTimer = 2.6;
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
-    const enterLines: Array<[string, string]> = [
-      ['Hazmat-1', `次のエリア「${spec.label}」に入ったぞ！みんな固まって進もう`],
-      ['Hazmat-2', `ここが「${spec.label}」か…ライトの電池、まだ余裕ある？`],
-      ['Hazmat-3', `「${spec.label}」に到着！周囲の気配に気をつけて探索しよう`],
-      ['Hazmat-1', `よし、「${spec.label}」だ。はぐれないように声掛け合っていこうぜ`],
-      ['Hazmat-2', `うわ、空気変わったね…「${spec.label}」の出口を早く見つけよう！`],
-      ['Hazmat-3', `「${spec.label}」突入！アイテム見つけたらすぐ共有してな`],
+    const enterConvos: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
+      [
+        { speaker: 'Hazmat-1', text: `次のエリア「${spec.label}」に入ったぞ！みんな固まって進もう`, tone: 'normal' },
+        { speaker: 'Hazmat-2', text: '了解！ライトの電池もまだ余裕あるよ', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: `うわ、空気変わったね…ここが「${spec.label}」か`, tone: 'normal' },
+        { speaker: 'Hazmat-3', text: '気を引き締めて出口を探そう。後ろは俺が見張るよ', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: `「${spec.label}」に到着！アイテム見つけたらすぐ共有してな`, tone: 'normal' },
+        { speaker: 'Hazmat-1', text: 'よし、手分けせず3人で声掛け合っていこうぜ', tone: 'normal' },
+      ],
     ];
-    const [enterSpk, enterTxt] = enterLines[Math.floor(Math.random() * enterLines.length)];
-    this.sayMenuSquadLine(enterSpk, enterTxt, 'normal');
-    this.menuChatTimer = 3.8;
+    this.startMenuConversation(
+      enterConvos[Math.floor(Math.random() * enterConvos.length)],
+      false,
+      this.menuConversationIsChatter,
+    );
+    this.menuChatTimer = 3.2;
     this.menuExplorerInitialized = true;
   }
 
-  private sayMenuSquadLine(
-    speaker: string,
-    text: string,
-    tone: 'normal' | 'alert' | 'item' = 'normal',
+  private startMenuConversation(
+    turns: Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>,
+    isChatter: boolean,
+    interruptCurrent: boolean,
   ): void {
-    this.mainMenu.pushMovieDialogue(speaker, text, tone);
-    // メインメニューが表示中で全画面モーダルが開いていない時だけ音声再生
-    if (this.mode === 'menu' && !this.isFullscreenModalCovering3D()) {
-      this.audio.speakRadioLine(speaker, text, tone);
+    if (turns.length === 0) return;
+    if (interruptCurrent) {
+      this.menuConversationToken += 1;
+      this.menuConversationQueue = turns.map((t) => ({ ...t }));
+      this.menuConversationIsChatter = isChatter;
+      this.menuConversationActive = true;
+      this.speakNextMenuConversationTurn(true);
+      return;
     }
+    // すでに別の話し合い中なら、その話をやめて新しい話題へ乗り移る
+    if (this.menuConversationActive && this.menuConversationIsChatter) {
+      this.menuConversationToken += 1;
+      this.menuConversationQueue = turns.map((t) => ({ ...t }));
+      this.menuConversationIsChatter = isChatter;
+      this.speakNextMenuConversationTurn(true);
+      return;
+    }
+    this.menuConversationToken += 1;
+    this.menuConversationQueue = turns.map((t) => ({ ...t }));
+    this.menuConversationIsChatter = isChatter;
+    this.menuConversationActive = true;
+    this.speakNextMenuConversationTurn(false);
+  }
+
+  private speakNextMenuConversationTurn(interruptAudio: boolean): void {
+    const next = this.menuConversationQueue.shift();
+    if (!next) {
+      this.menuConversationActive = false;
+      this.menuConversationIsChatter = false;
+      this.menuNextTurnTimer = 0;
+      this.menuChatTimer = 2.6 + Math.random() * 2.0;
+      return;
+    }
+
+    const token = this.menuConversationToken;
+    this.mainMenu.pushMovieDialogue(next.speaker, next.text, next.tone);
+
+    // 言い切るまでのフォールバック待ち時間（文字数に応じて自然に確保）
+    const estSec = Math.max(2.2, Math.min(7.5, next.text.length * 0.145 + 1.1));
+    this.menuNextTurnTimer = estSec;
+
+    if (this.mode === 'menu' && !this.isFullscreenModalCovering3D()) {
+      this.audio.speakRadioLine(next.speaker, next.text, next.tone, {
+        interrupt: interruptAudio,
+        onEnd: () => {
+          if (this.menuConversationToken !== token) return;
+          // 言い切ったら少し間（0.35秒）を置いて次の返答へ自然につなぐ
+          this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, 0.35);
+        },
+      });
+    }
+  }
+
+  private pickRandomChatterConversation(): Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }> {
+    const conversations: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
+      [
+        { speaker: 'Hazmat-1', text: 'この黄色い壁紙、どこまでも続いてて方向感覚が狂いそうだな', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'ほんとだよね…さっきと同じ角を曲がった気がするよ', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: '大丈夫、地図を確認しつつペンで壁に目印を書けば迷わないさ', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: 'よし、それなら安心だ。次の角も慎重にいこう', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'ねえ、料理開発室で作る特製料理って本当に安全性に問題ないのかな？', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: '俺も最初はビビったけど、食べたら正気度もスタミナも全回復したぜ', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: 'しかも料理ごとに無敵や超加速やジャンプ力アップまで付くから最強だよな', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'へえー！帰ったら絶対みんなで作って食べようよ！', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: 'そういえば、パーティープーパーに特製料理を渡したって聞いたぞ？', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: 'ああ！そしたら一気にパーティーデストロイヤーへ覚醒進化したんだ！', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'えっ、あの悲しげな子が！？攻撃力もすごく上がったの？', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: '基本戦力が跳ね上がって、強敵相手でもガンガン倒せるようになったぜ', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'クレーンゲームで取れるぬいぐるみ、どれを連れていくのが一番おすすめ？', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: '1回だけ助けてくれるウーパールーパーのぬいぐるみは外せないな', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: '移動を速くしたいなら猫のぬいぐるみだが、スタミナ消費が3倍だから気をつけろよ', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'なるほど！犬のぬいぐるみと使い分けるのが良さそうだね', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-1', text: '誰か医療キットはちゃんとカバンに入ってるか？', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'うん、ばっちり入れてるよ！うずくまってもすぐ治せるからね', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: '仲間だけじゃなく自分にも使えるのが本当に心強いよな', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: 'コインプッシャーで青いコインを落とした時の爽快感、たまらないよな', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: '赤いコインが12枚、通常コイン600枚分も一気に増えるんでしょ！？', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: 'エンティティ育成ゲームで青いコインを拾ってきたらすぐ挑戦しようぜ', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: '武器開発室のフェイスリング、ずっと無言だけどすごくいい武器を作ってくれるよね', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: '電池ケースやライトケースを渡すと、かなり強力な装備に鍛えてくれるぞ', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: '作った武器は育成ゲームのリーダーに優先して装備させるのがコツだな', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-1', text: '最近ジャンプできるようになって、探索がだいぶ快適になったよな', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'うん！スペースキーでも左下のボタンでもぴょんって跳べるし楽しいよ', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: 'ケーキや羽チップを食べるとジャンプ力がさらに上がるから試してみてくれ', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'ねえ、新しく増えた真の攻略者コースって300階層近くあるんだって！', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: '298階層だぞ…熟練やベテラン、ラスボスを制覇してから挑む長旅だな', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: 'でも大きいカバンや入れ物を揃えて準備すれば、俺たちなら絶対クリアできるさ', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-3', text: '育成ゲームでリーダーがやられると冒険失敗になっちゃうんだよな', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'でも代わりにアーモンドウォーターを1個くれるの、ちょっと優しいよね', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: '次は武器と料理でしっかり強化して、青い箱や段ボールを狙おうぜ', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-1', text: '蛍光灯のジーッて音、ずっと聞いてると正気度がじわじわ削られるな', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'そういう時は早めにアーモンドウォーターを飲もうね！ライトも点けておくと安心だよ', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: 'クランプの濃厚シチューがあれば60秒も正気度が減らなくなるからおすすめだぞ', tone: 'normal' },
+      ],
+      [
+        { speaker: 'Hazmat-2', text: 'さっきから遠くでコツコツ足音が聞こえる気がするんだけど…', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: '気のせいじゃないかもな。いつでもダッシュで逃げられるようにスタミナ残しておけ', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: '了解、敵に追われたら角を曲がって一気に振り切ろう', tone: 'normal' },
+      ],
+    ];
+
+    let idx = Math.floor(Math.random() * conversations.length);
+    if (conversations.length > 1 && idx === this.menuLastConversationIdx) {
+      idx = (idx + 1) % conversations.length;
+    }
+    this.menuLastConversationIdx = idx;
+    return conversations[idx];
   }
 
   private updateMenuExplorerMovie(dt: number): void {
@@ -3980,6 +4117,31 @@ export class GameApp {
     }
     if (this.menuPanicSpokenCooldown > 0) {
       this.menuPanicSpokenCooldown = Math.max(0, this.menuPanicSpokenCooldown - dt);
+    }
+
+    // 会話（掛け合い）の進行：1セリフ言い切ったら次へ！また話し合い中ならたまに別の話題へ乗り移る！
+    if (this.menuConversationActive) {
+      this.menuNextTurnTimer -= dt;
+      if (this.menuNextTurnTimer <= 0) {
+        if (this.menuConversationIsChatter && this.menuConversationQueue.length >= 2 && Math.random() < 0.24) {
+          // 話し合いの途中で「あ、それよりさ…」と別の話題へ乗り移る！
+          const nextTopic = this.pickRandomChatterConversation();
+          const pivotSpeaker = nextTopic[0]?.speaker ?? 'Hazmat-2';
+          const pivotPrefix = [
+            'あっ、ごめん話の途中だけど別の話していい？',
+            'あ、そういえば急に思い出したんだけどさ！',
+            'ちょっと話変えていい？さっき気になったことがあってさ',
+          ];
+          const bridge = pivotPrefix[Math.floor(Math.random() * pivotPrefix.length)];
+          this.startMenuConversation(
+            [{ speaker: pivotSpeaker, text: bridge, tone: 'normal' }, ...nextTopic],
+            true,
+            true,
+          );
+        } else {
+          this.speakNextMenuConversationTurn(false);
+        }
+      }
     }
 
     // 13.5秒周期：前半9秒は俯瞰カメラ、後半4.5秒はプレイヤーの一人称プレイ画面(POV)へ自動切替！
@@ -4005,11 +4167,9 @@ export class GameApp {
         ['Hazmat-1', 'ここが次の階層への抜け道だ！全員ついてこい！'],
         ['Hazmat-3', 'よし、突破口発見！後ろを確認してから飛び込むぞ！'],
         ['Hazmat-2', 'やっと出られる！次のエリアも油断しないでいこう！'],
-        ['Hazmat-1', '出口開いたぞ！置いていかれないように急げ！'],
-        ['Hazmat-3', 'ナイス発見！このまま一気に次のフロアへ進もう！'],
       ];
       const [eSpk, eTxt] = exitLines[Math.floor(Math.random() * exitLines.length)];
-      this.sayMenuSquadLine(eSpk, eTxt, 'item');
+      this.startMenuConversation([{ speaker: eSpk, text: eTxt, tone: 'item' }], false, true);
       this.initMenuMovieStage(this.menuStageIndex + 1);
       return;
     }
@@ -4031,23 +4191,31 @@ export class GameApp {
         this.menuStatusHoldTimer = 2.2;
       }
       if (this.menuPanicSpokenCooldown <= 0) {
-        this.menuPanicSpokenCooldown = 5.5;
-        const panicLines: Array<[string, string]> = [
-          ['Hazmat-1', 'うわっ、敵が来た！！みんなダッシュで逃げろ！！'],
-          ['Hazmat-2', 'すぐ後ろにいる！角を曲がって視線を切ろう！'],
-          ['Hazmat-3', 'スタミナ温存して！こっちの通路に逃げ込もう！'],
-          ['Hazmat-1', '足音が近い！振り返るな、前だけ見て走れ！！'],
-          ['Hazmat-2', 'きゃっ、見つかっちゃった！誰かライト照らして！'],
-          ['Hazmat-3', 'やばい、めちゃくちゃ速いぞ！散開して撒こう！'],
-          ['Hazmat-1', 'ジュース飲むなら今だ！全力で振り切るぞ！'],
-          ['Hazmat-2', 'こっちこっち！袋小路に入らないように気をつけて！'],
-          ['Hazmat-3', 'エンティティ接近中！距離を取って安全地帯を探そう！'],
-          ['Hazmat-1', 'くそっ、しつこいな！コーナーを連続で曲がれ！'],
-          ['Hazmat-2', '心臓バクバクする…！お願い、追ってこないで！'],
-          ['Hazmat-3', 'ジャンプでリズム変えて逃げろ！絶対捕まるなよ！'],
+        this.menuPanicSpokenCooldown = 7.0;
+        const panicConvos: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
+          [
+            { speaker: 'Hazmat-1', text: 'うわっ、敵が来た！！話してる場合じゃない、全員ダッシュで逃げろ！！', tone: 'alert' },
+            { speaker: 'Hazmat-2', text: 'すぐ後ろにいる！角を曲がって視線を切ろう！', tone: 'alert' },
+          ],
+          [
+            { speaker: 'Hazmat-2', text: 'きゃっ、見つかっちゃった！こっちに向かってきてるよ！', tone: 'alert' },
+            { speaker: 'Hazmat-3', text: 'スタミナ温存して！こっちの通路に逃げ込むぞ！', tone: 'alert' },
+          ],
+          [
+            { speaker: 'Hazmat-3', text: 'エンティティ接近中！やばい、めちゃくちゃ速いぞ！', tone: 'alert' },
+            { speaker: 'Hazmat-1', text: '振り返るな！ジュース飲むなら今だ、全力で振り切るぞ！！', tone: 'alert' },
+          ],
+          [
+            { speaker: 'Hazmat-1', text: '足音が近い！袋小路に入らないように気をつけて走れ！', tone: 'alert' },
+            { speaker: 'Hazmat-2', text: '心臓バクバクする…！お願い、このまま撒ききって！', tone: 'alert' },
+          ],
         ];
-        const [spk, txt] = panicLines[Math.floor(Math.random() * panicLines.length)];
-        this.sayMenuSquadLine(spk, txt, 'alert');
+        // 話し合い中なら即座に話をやめて敵襲撃の会話へ乗り移る！
+        this.startMenuConversation(
+          panicConvos[Math.floor(Math.random() * panicConvos.length)],
+          false,
+          true,
+        );
       }
     }
 
@@ -4063,20 +4231,22 @@ export class GameApp {
         'ううっ、足が…うずくまっちゃった！助けてくれ！',
         'ごめん、捕まった…！誰か医療キット持ってない！？',
         'いてて…立ち上がれない！すぐ近くにいるから来てくれ！',
-        'やばい、視界が暗い…！みんな、置いていかないで！',
-        'くそっ、油断した…！誰か手当てを頼む！',
       ];
       const rescueLines = [
         '今行く！医療キットで直ぐに治すから待ってて！',
         'しっかりしろ！すぐそっちに駆けつけるぞ！',
         '大丈夫、僕が助けるから動かないで待ってて！',
-        '医療キット用意した！あと数秒で治してやる！',
         '敵は追い払ったぞ！今すぐ応急処置するからな！',
-        '絶対見捨てない！今そっちへ全力で向かってる！',
       ];
-      this.sayMenuSquadLine(victim.name, downedLines[Math.floor(Math.random() * downedLines.length)], 'alert');
       const rescuer = this.menuExplorers.find((m) => m !== victim)?.name ?? 'Hazmat-3';
-      this.sayMenuSquadLine(rescuer, rescueLines[Math.floor(Math.random() * rescueLines.length)], 'normal');
+      this.startMenuConversation(
+        [
+          { speaker: victim.name, text: downedLines[Math.floor(Math.random() * downedLines.length)], tone: 'alert' },
+          { speaker: rescuer, text: rescueLines[Math.floor(Math.random() * rescueLines.length)], tone: 'normal' },
+        ],
+        false,
+        true,
+      );
     }
 
     // 各プレイヤーの移動・アイテム獲得・うずくまり/歩行アニメーション
@@ -4101,15 +4271,22 @@ export class GameApp {
         if (m.downedTimer <= 0) {
           this.menuStatusBanner = `💖 ${m.name} が仲間の治療で復活！探索を再開！`;
           this.menuStatusHoldTimer = 2.0;
-          const reviveLines = [
-            'ありがとう、助かったよ！先へ進もう！',
-            'ふう、なんとか立てた！本当にありがとう！',
-            '医療キット最高だな…！よし、探索を再開しよう！',
-            '危なかった〜！恩に着るよ、次は気をつける！',
-            'もう平気！みんな、また隊列組んで行こうぜ！',
-            '完全に復活した！さあ、出口を探しに行こう！',
+          const buddy = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-1';
+          const reviveConvos: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
+            [
+              { speaker: m.name, text: 'ありがとう、助かったよ！もう立てる！', tone: 'item' },
+              { speaker: buddy, text: 'よかった！無理せず先へ進もうぜ！', tone: 'normal' },
+            ],
+            [
+              { speaker: m.name, text: '医療キット最高だな…！完全に復活したよ！', tone: 'item' },
+              { speaker: buddy, text: '無事で何よりだ。さあ隊列組んで行こう！', tone: 'normal' },
+            ],
           ];
-          this.sayMenuSquadLine(m.name, reviveLines[Math.floor(Math.random() * reviveLines.length)], 'item');
+          this.startMenuConversation(
+            reviveConvos[Math.floor(Math.random() * reviveConvos.length)],
+            false,
+            this.menuConversationIsChatter,
+          );
         }
         return;
       }
@@ -4163,17 +4340,27 @@ export class GameApp {
                 : 'アイテム';
         this.menuStatusBanner = `🎒 ${m.name} が「${label}」をゲット！`;
         this.menuStatusHoldTimer = 2.2;
-        const itemLines = [
-          `おっ、「${label}」を見つけたよ！回収しておくね`,
-          `やった！「${label}」が落ちてた！ラッキー！`,
-          `「${label}」をゲット！カバンにしまっておくぞ`,
-          `ここに「${label}」があったよ！あとで役立ちそう！`,
-          `ナイス！「${label}」確保！どんどん集めよう`,
-          `見て見て、「${label}」発見！これは嬉しいな`,
-          `「${label}」を拾ったぞ！まだ近くに何かあるかも`,
-          `おおっ、ちょうど欲しかった「${label}」だ！`,
+        const mate = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-2';
+        const itemConvos: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
+          [
+            { speaker: m.name, text: `おっ、「${label}」を見つけたよ！回収しておくね`, tone: 'item' },
+            { speaker: mate, text: 'ナイス！それ絶対あとで役に立つよ！', tone: 'normal' },
+          ],
+          [
+            { speaker: m.name, text: `やった！「${label}」が落ちてた！ラッキー！`, tone: 'item' },
+            { speaker: mate, text: 'おおっ、いい収穫だな！どんどん集めようぜ', tone: 'normal' },
+          ],
+          [
+            { speaker: m.name, text: `見て見て、「${label}」発見！カバンにしまっておくぞ`, tone: 'item' },
+            { speaker: mate, text: 'ありがとう！まだ近くにも何か落ちてないかな？', tone: 'normal' },
+          ],
         ];
-        this.sayMenuSquadLine(m.name, itemLines[Math.floor(Math.random() * itemLines.length)], 'item');
+        // 雑談の話し合い中なら中断してアイテム発見の会話へ乗り移る！
+        this.startMenuConversation(
+          itemConvos[Math.floor(Math.random() * itemConvos.length)],
+          false,
+          this.menuConversationIsChatter,
+        );
       }
 
       m.group.position.copy(m.pos);
@@ -4201,46 +4388,12 @@ export class GameApp {
       r.headGroup.rotation.y = Math.sin(this.elapsed * 1.0 + idx * 1.4) * 0.35;
     });
 
-    // 探索中の自然な無線会話（4.0秒おき・種類豊富！）
-    this.menuChatTimer -= dt;
-    if (this.menuChatTimer <= 0) {
-      this.menuChatTimer = 3.8 + Math.random() * 2.0;
-      const ambientLines: Array<[string, string]> = [
-        ['Hazmat-1', 'この角の先に何かあるかも…ライト照らして'],
-        ['Hazmat-2', '了解、後ろはちゃんと見張ってるよ'],
-        ['Hazmat-3', '蛍光灯の音がずっと響いてるな…気をつけよう'],
-        ['Hazmat-2', 'さっきの部屋にまだアイテム残ってないかな？'],
-        ['Hazmat-1', '地図を確認しつつ出口を探そう'],
-        ['Hazmat-3', '正気度が減ったらアーモンドウォーター飲もうな'],
-        ['Hazmat-1', 'この壁紙、どこまでも続いてて方向感覚が狂いそうだ'],
-        ['Hazmat-2', 'ねえ、さっき遠くで足音しなかった？気のせいかな…'],
-        ['Hazmat-3', '電池の残量チェックしとけよ、暗闇は危険だからな'],
-        ['Hazmat-1', 'カバンの空きはまだあるか？かご整理も大事だぞ'],
-        ['Hazmat-2', '医療キットがあると、もしもの時も安心だよね'],
-        ['Hazmat-3', '帰ったら料理開発室で特製料理を作ってもらおうぜ'],
-        ['Hazmat-2', '特製料理って本当に安全性に問題ないのかな…でも美味しいよね！'],
-        ['Hazmat-1', 'パーティープーパーに特製料理を渡すと凄いことになるらしいぞ'],
-        ['Hazmat-3', 'パーティーデストロイヤーってやつだろ？攻撃力が桁違いなんだってな'],
-        ['Hazmat-2', 'クレーンゲームで可愛いぬいぐるみも集めたいな〜'],
-        ['Hazmat-1', 'ウーパールーパーのぬいぐるみがあれば1回助かるから心強いぞ'],
-        ['Hazmat-3', '猫のぬいぐるみは速いけどスタミナが一気に減るから注意な'],
-        ['Hazmat-2', 'コインプッシャーで青いコイン落とせたら大フィーバーだね！'],
-        ['Hazmat-1', '武器開発室のフェイスリング、無口だけど腕は確かだよな'],
-        ['Hazmat-3', '育成ゲームのリーダーがやられてもアーモンドウォーターくれるの優しいよな'],
-        ['Hazmat-2', 'あっ、ジャンプしたら視界が少し高くなって見やすいかも！'],
-        ['Hazmat-1', '壁にペンで目印を書いておけば迷わずに済みそうだな'],
-        ['Hazmat-3', 'トランシーバーの感度は良好だ。いつでも連絡くれ'],
-        ['Hazmat-2', '真の攻略者コースって300階層近くあるんでしょ？凄すぎる…'],
-        ['Hazmat-1', '一歩ずつ着実に進めば、きっと出口にたどり着けるさ'],
-        ['Hazmat-3', 'おっ、床がちょっと湿ってるな…滑らないように気をつけて'],
-        ['Hazmat-2', 'みんなと一緒なら、こんな迷宮でも怖くないよ！'],
-        ['Hazmat-1', 'よし、次の交差点で右と左を軽く確認してから進もう'],
-        ['Hazmat-3', '誰かエネルギーバー余ってない？ちょっとお腹空いてきたな'],
-        ['Hazmat-2', 'ほら、あっちの光が少し違うよ！出口の手がかりかも！'],
-        ['Hazmat-1', '防護服のバイザー曇ってないか？視界は常にクリアにな'],
-      ];
-      const [spk, txt] = ambientLines[Math.floor(Math.random() * ambientLines.length)];
-      this.sayMenuSquadLine(spk, txt, 'normal');
+    // 会話が一段落したら、次の掛け合い（話し合い）を自然にスタート！
+    if (!this.menuConversationActive) {
+      this.menuChatTimer -= dt;
+      if (this.menuChatTimer <= 0) {
+        this.startMenuConversation(this.pickRandomChatterConversation(), true, false);
+      }
     }
 
     if (this.menuStatusHoldTimer <= 0) {
