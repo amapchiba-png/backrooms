@@ -992,6 +992,20 @@ export class LevelManager {
     return this.exitPos.clone();
   }
 
+  /** プレイヤーに最も近い出口（メイン＋追加エレベーター含む）の座標を返す */
+  getNearestExitPosition(playerPos: THREE.Vector3): THREE.Vector3 {
+    let best = this.exitPos;
+    let bestDist = Math.hypot(playerPos.x - best.x, playerPos.z - best.z);
+    for (const ex of this.extraExitPositions) {
+      const d = Math.hypot(playerPos.x - ex.x, playerPos.z - ex.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = ex;
+      }
+    }
+    return best.clone();
+  }
+
   getNoclipPocketEntry(): { pos: THREE.Vector3; yaw: number } | null {
     if (!this.noclipWallCell) return null;
     const { fromGx, fromGz, dx, dz } = this.noclipWallCell;
@@ -3826,7 +3840,11 @@ export class LevelManager {
   }
 
   isNearExit(playerPos: THREE.Vector3, radius = 1.95): boolean {
-    const r = this.noclipWallCell ? Math.min(radius, 1.45) : radius;
+    const r = this.noclipWallCell
+      ? Math.min(radius, 1.45)
+      : this.hasWalkInElevator()
+        ? Math.max(radius, 2.65)
+        : radius;
     const checkOne = (target: THREE.Vector3): boolean => {
       if (this.isLevel1MultiStoryParking && Math.abs(playerPos.y - target.y) > 2.2) {
         return false;

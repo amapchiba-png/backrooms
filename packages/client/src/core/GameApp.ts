@@ -1385,26 +1385,29 @@ export class GameApp {
     if (!this.levels.hasWalkInElevator() || this.levels.exitLocked) return;
 
     const myKey = this.getCurrentLevelKey();
-    const exitPos = this.levels.getExitPosition();
-    const sameLevelPeers = this.lastServerPlayers.filter(
-      (p) => p.id !== this.myServerPlayerId && (p.levelKey ?? 'menu') === myKey,
-    );
-    const totalSameLevel = 1 + sameLevelPeers.length;
-    const requiredPlayers = Math.min(4, totalSameLevel);
-    let insideCount = 1;
-    for (const p of sameLevelPeers) {
-      const d = Math.hypot(p.position.x - exitPos.x, p.position.z - exitPos.z);
-      const dy = Math.abs(p.position.y - exitPos.y);
-      if (d <= 2.9 && dy <= 2.2) {
-        insideCount += 1;
-      }
-    }
-    if (insideCount < requiredPlayers) {
-      this.hud.showToast(
-        `🛗 エレベーター待機中（${insideCount} / ${requiredPlayers}人）— 同じレベルのプレイヤー（最大4人）が入ると動かせます！`,
-        3200,
+    const nearestElevPos = this.levels.getNearestExitPosition(this.player.position);
+    const inParty = Boolean(this.inventory.partyName.trim());
+    if (!inParty) {
+      const sameLevelPeers = this.lastServerPlayers.filter(
+        (p) => p.id !== this.myServerPlayerId && (p.levelKey ?? 'menu') === myKey,
       );
-      return;
+      const totalSameLevel = 1 + sameLevelPeers.length;
+      const requiredPlayers = Math.min(4, totalSameLevel);
+      let insideCount = 1;
+      for (const p of sameLevelPeers) {
+        const d = Math.hypot(p.position.x - nearestElevPos.x, p.position.z - nearestElevPos.z);
+        const dy = Math.abs(p.position.y - nearestElevPos.y);
+        if (d <= 3.2 && dy <= 2.4) {
+          insideCount += 1;
+        }
+      }
+      if (insideCount < requiredPlayers) {
+        this.hud.showToast(
+          `🛗 エレベーター待機中（${insideCount} / ${requiredPlayers}人）— 同じレベルのプレイヤー（最大4人）が入ると動かせます！`,
+          3200,
+        );
+        return;
+      }
     }
 
     this.levelTransitionLock = true;
