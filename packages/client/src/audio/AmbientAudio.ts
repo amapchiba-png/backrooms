@@ -135,6 +135,11 @@ export class AmbientAudio {
     setTimeout(() => this.playTone(660, 0.14, 'sine', 0.07), 80);
   }
 
+  playJump(boosted = false): void {
+    this.playTone(boosted ? 260 : 195, 0.08, 'triangle', 0.075);
+    setTimeout(() => this.playTone(boosted ? 460 : 320, 0.11, 'sine', 0.06), 45);
+  }
+
   playFlashlightClick(): void {
     this.playFilteredNoise(0.045, 'highpass', 2400, 1200, 0.14, 1.5);
     this.playTone(1050, 0.035, 'square', 0.045);

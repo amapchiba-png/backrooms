@@ -392,11 +392,11 @@ export class CookingLabModal {
 
     b.defeatedEnemies[archetype] = count - 1;
     if (b.defeatedEnemies[archetype] <= 0) delete b.defeatedEnemies[archetype];
-    // 調理した料理はまず 7×7 のアイテム（特製エンティティ料理）としてカバンへ入れる！入らなければ料理ストックに保管
-    const addedToBag = this.inventory.addItem('entity_dish');
+    // 調理した料理は対応する専用 7×7 特製料理アイテムとしてカバンへ入れる！入らなければ料理ストックに保管
+    const addedToBag = this.inventory.addItem(dish.itemTypeId);
     if (addedToBag) {
       this.inventory.commitBreedingState();
-      this.lastLog = `🍳 <strong>${dish.emoji} ${dish.name}</strong> が完成し、<strong>7×7 サイズの特製料理</strong>としてカバンに入りました！（※安全性に問題はない！）`;
+      this.lastLog = `🍳 <strong>${dish.emoji} ${dish.name}</strong> が完成し、<strong>7×7 サイズの特製料理</strong>としてカバンに入りました！（効果：${dish.exploreEffect} ／ ※安全性に問題はない！）`;
     } else {
       b.cookedDishes[dishId] = (b.cookedDishes[dishId] ?? 0) + 1;
       this.inventory.commitBreedingState();
@@ -410,8 +410,8 @@ export class CookingLabModal {
     const count = b.cookedDishes[dishId] ?? 0;
     const dish = COOKED_DISH_CATALOG[dishId];
     if (count <= 0 || !dish) return;
-    // 7×7 の特製料理アイテムとしてカバンへ入れる！
-    const added = this.inventory.addItem('entity_dish');
+    // 対応する 7×7 の特製料理アイテムとしてカバンへ入れる！
+    const added = this.inventory.addItem(dish.itemTypeId);
     if (!added) {
       this.lastLog = '⚠ カバンに 7×7 の空きスペースがありません！カバンを整理してからもう一度試してね。';
       this.render();
@@ -420,7 +420,7 @@ export class CookingLabModal {
     b.cookedDishes[dishId] = count - 1;
     if (b.cookedDishes[dishId] <= 0) delete b.cookedDishes[dishId];
     this.inventory.commitBreedingState();
-    this.lastLog = `🍽️ ${dish.name} を <strong>7×7 の特製料理</strong>としてカバンに入れました！安全性に問題はない！`;
+    this.lastLog = `🍽️ ${dish.emoji} ${dish.name} を <strong>7×7 の特製料理</strong>としてカバンに入れました！（効果：${dish.exploreEffect} ／ 安全性に問題はない！）`;
     this.render();
   }
 
@@ -453,7 +453,9 @@ export class CookingLabModal {
         card.innerHTML = `
           <div class="play-card-title">${foe.emoji} ${foe.name} ×${qty}</div>
           <div class="play-card-sub">→ ${dish.emoji} ${dish.name}</div>
-          <div style="font-size:11px;color:#86efac;">戦力+${dish.powerBonus} / 幸運+${dish.luckBonus} / 時短-${dish.speedCutSec}秒</div>
+          <div style="font-size:11px;color:#fde047;">🍽️ 探索効果: ${dish.exploreEffect}</div>
+          <div style="font-size:11px;color:#86efac;">⚔️ 育成: 戦力+${dish.powerBonus} / 幸運+${dish.luckBonus} / 時短-${dish.speedCutSec}秒</div>
+          <div style="font-size:10.5px;color:#fca5a5;">💥 パーティープーパーに渡すとパーティーデストロイヤーに進化！</div>
           <button type="button" class="btn btn-primary btn-small">🍳 調理する（安全）</button>
         `;
         card.querySelector('button')?.addEventListener('click', () => this.cookEnemy(archetype));
@@ -484,7 +486,8 @@ export class CookingLabModal {
         card.innerHTML = `
           <div style="font-size:24px;">${dish.emoji}</div>
           <div class="play-card-title">${dish.name} ×${qty}</div>
-          <div class="play-card-sub">育成ゲームの冒険でそのまま与えられます！</div>
+          <div style="font-size:11px;color:#fde047;">🍽️ 探索効果: ${dish.exploreEffect}</div>
+          <div class="play-card-sub">育成でそのまま渡せます（パーティープーパー進化OK）！</div>
           <button type="button" class="btn btn-secondary btn-small">🍽️ 7×7でカバンへ入れる</button>
         `;
         card.querySelector('button')?.addEventListener('click', () => this.packDishForExploration(dishId));

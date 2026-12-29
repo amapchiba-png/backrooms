@@ -32,7 +32,15 @@ export type ItemTypeId =
   | 'pencil_case'
   | 'paper'
   | 'medkit'
-  | 'entity_dish';
+  | 'entity_dish'
+  | 'dish_bacteria_pasta'
+  | 'dish_hound_grill'
+  | 'dish_skin_stealer_steak'
+  | 'dish_smiler_curry'
+  | 'dish_partygoer_cake'
+  | 'dish_deathmoth_chips'
+  | 'dish_clump_stew'
+  | 'dish_wretch_ramen';
 
 export type ItemCategory = 'consumable' | 'battery' | 'bag' | 'helper' | 'plush' | 'material';
 
@@ -85,6 +93,12 @@ export interface ItemDefinition {
     wallPaper?: boolean;
     isMedkit?: boolean;
     isEntityDish?: boolean;
+    invincibleSeconds?: number;
+    rechargeFlashlightFull?: boolean;
+    bonusCoins?: number;
+    jumpBoostDuration?: number;
+    sanityShieldDuration?: number;
+    reviveSelfIfDowned?: boolean;
   };
 }
 
@@ -685,7 +699,7 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     width: 7,
     height: 7,
     category: 'consumable',
-    description: '料理開発室で倒した敵から作った絶品料理（※安全性に問題はない）。食べると正気度＆スタミナ全回復、育成ゲームで与えると超強化！（サイズ 7×7）',
+    description: '料理開発室で倒した敵から作った絶品料理（※安全性に問題はない）。食べると正気度＆スタミナ全回復、パーティープーパーに渡すと進化！（サイズ 7×7）',
     cranePrize: false,
     craneWeight: 0,
     accentColor: '#fb923c',
@@ -693,6 +707,171 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     effects: {
       sanity: 100,
       stamina: 100,
+      isEntityDish: true,
+    },
+  },
+  dish_bacteria_pasta: {
+    id: 'dish_bacteria_pasta',
+    name: 'バクテリアの黒ゴマ風パスタ',
+    shortName: '黒ゴマパスタ',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '【特製料理・安全】正気度＆スタミナ全回復＋40秒間、移動速度+35%＆スタミナ無限！パーティープーパーに渡すとパーティーデストロイヤーに進化！（7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#a1a1aa',
+    bgColor: '#27272a',
+    effects: {
+      sanity: 100,
+      stamina: 100,
+      speedBoost: 0.35,
+      speedDuration: 40,
+      isJuice: true,
+      isEntityDish: true,
+    },
+  },
+  dish_hound_grill: {
+    id: 'dish_hound_grill',
+    name: 'ハウンドの香草グリル',
+    shortName: '香草グリル',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '【特製料理・安全】スタミナ全回復＆正気度+60＋35秒間、野獣のように移動速度+60%！パーティープーパーに渡すと進化！（7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#f59e0b',
+    bgColor: '#451a03',
+    effects: {
+      sanity: 60,
+      stamina: 100,
+      speedBoost: 0.6,
+      speedDuration: 35,
+      isEntityDish: true,
+    },
+  },
+  dish_skin_stealer_steak: {
+    id: 'dish_skin_stealer_steak',
+    name: 'スキンスティーラーの熟成ステーキ',
+    shortName: '熟成ステーキ',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '【特製料理・安全】正気度＆スタミナ全回復＋18秒間、無敵シールドで敵に捕まらない！パーティープーパーに渡すと進化！（7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#ef4444',
+    bgColor: '#450a0a',
+    effects: {
+      sanity: 100,
+      stamina: 100,
+      invincibleSeconds: 18,
+      isEntityDish: true,
+    },
+  },
+  dish_smiler_curry: {
+    id: 'dish_smiler_curry',
+    name: 'スマイラーの漆黒スパイスカレー',
+    shortName: '漆黒カレー',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '【特製料理・安全】正気度＆スタミナ全回復＋懐中電灯の電池を満タン充電＋25秒間、速度+35%！パーティープーパーに渡すと進化！（7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#eab308',
+    bgColor: '#1e1b4b',
+    effects: {
+      sanity: 100,
+      stamina: 100,
+      speedBoost: 0.35,
+      speedDuration: 25,
+      rechargeFlashlightFull: true,
+      isEntityDish: true,
+    },
+  },
+  dish_partygoer_cake: {
+    id: 'dish_partygoer_cake',
+    name: 'パーティーゴアーの特製ケーキ',
+    shortName: '特製ケーキ',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '【特製料理・安全】正気度＆スタミナ全回復＋通常コイン15枚ゲット＋25秒間ジャンプ力大幅UP！パーティープーパーに渡すと進化！（7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#f472b6',
+    bgColor: '#500724',
+    effects: {
+      sanity: 100,
+      stamina: 100,
+      bonusCoins: 15,
+      jumpBoostDuration: 25,
+      isEntityDish: true,
+    },
+  },
+  dish_deathmoth_chips: {
+    id: 'dish_deathmoth_chips',
+    name: 'デスモスのサクサク羽チップ',
+    shortName: '羽チップ',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '【特製料理・安全】スタミナ全回復＆正気度+50＋45秒間、羽のように軽くなりジャンプ力大幅UP＆速度+30%！パーティープーパーに渡すと進化！（7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#d97706',
+    bgColor: '#422006',
+    effects: {
+      sanity: 50,
+      stamina: 100,
+      speedBoost: 0.3,
+      speedDuration: 45,
+      jumpBoostDuration: 45,
+      isEntityDish: true,
+    },
+  },
+  dish_clump_stew: {
+    id: 'dish_clump_stew',
+    name: 'クランプの濃厚煮込みシチュー',
+    shortName: '濃厚シチュー',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '【特製料理・安全】正気度＆スタミナ全回復＋60秒間、正気度が一切減らない＆うずくまり中も即復活！パーティープーパーに渡すと進化！（7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#fb7185',
+    bgColor: '#4c0519',
+    effects: {
+      sanity: 100,
+      stamina: 100,
+      sanityShieldDuration: 60,
+      reviveSelfIfDowned: true,
+      isEntityDish: true,
+    },
+  },
+  dish_wretch_ramen: {
+    id: 'dish_wretch_ramen',
+    name: 'レッチの激辛スタミナラーメン',
+    shortName: '激辛ラーメン',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '【特製料理・安全】最強の一杯！正気度＆スタミナ全回復＋45秒間、無敵＆速度+55%＆スタミナ無限＆ジャンプ力UP！パーティープーパーに渡すと進化！（7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#dc2626',
+    bgColor: '#450a0a',
+    effects: {
+      sanity: 100,
+      stamina: 100,
+      speedBoost: 0.55,
+      speedDuration: 45,
+      isJuice: true,
+      invincibleSeconds: 45,
+      jumpBoostDuration: 45,
       isEntityDish: true,
     },
   },

@@ -4,6 +4,7 @@ import {
   LEVEL_CATALOG,
   type DifficultyConfig,
   type DifficultyId,
+  type ItemDefinition,
   type ItemTypeId,
   type LevelId,
   type PlayerState,
@@ -251,6 +252,7 @@ export class GameApp {
     this.playlist = new MusicPlaylist();
     this.player = new PlayerController(this.camera, this.scene, this.renderer.domElement);
     this.audio = new AmbientAudio();
+    this.player.setOnJump(() => this.audio.playJump(this.player.jumpBoostTimer > 0));
     this.network = new NetworkClient();
 
     this.mainMenu = new MainMenu(this.inventory, {
@@ -346,6 +348,7 @@ export class GameApp {
       onMoveVector: (x, y) => this.player.setTouchMove(x, y),
       onLookDelta: (dx, dy) => this.player.addLookDelta(dx, dy),
       onSprintChange: (sprinting) => this.player.setTouchSprint(sprinting),
+      onJump: () => this.player.triggerJump(),
       onSpectateStep: (dir) => this.cycleSpectateTarget(dir),
       onSelfRevive: () => this.startSelfRevive(),
       onUseMedkitSelf: () => this.useMedkitOnSelfFromHud(),
@@ -2292,6 +2295,58 @@ export class GameApp {
     this.hud.showToast('🤿 海に潜った！水中洞窟を進み、水に満たされていない乾いた空間を目指そう！', 4000);
   }
 
+  private applyConsumableItemEffects(def: ItemDefinition, fromContainer: boolean): void {
+    const eff = def.effects;
+    if (!eff) return;
+
+    this.player.applyConsumable({
+      sanity: eff.sanity,
+      stamina: eff.stamina,
+      speedBoost: eff.speedBoost,
+      speedDuration: eff.speedDuration,
+      isJuice: eff.isJuice,
+      invincibleSeconds: eff.invincibleSeconds,
+      jumpBoostDuration: eff.jumpBoostDuration,
+      sanityShieldDuration: eff.sanityShieldDuration,
+    });
+
+    if (eff.rechargeFlashlightFull) {
+      this.inventory.rechargeFlashlight();
+    }
+    if (eff.bonusCoins && eff.bonusCoins > 0) {
+      this.inventory.addCraneCredits(eff.bonusCoins);
+    }
+    if (eff.reviveSelfIfDowned && this.player.isDowned) {
+      this.completeReviveSelf(`🍲 ${def.name}の温かさでうずくまり状態から即復活した！`);
+    }
+
+    this.audio.playUseItem();
+
+    const prefix = fromContainer ? '📦 入れ物から' : '';
+    if (eff.isEntityDish) {
+      const bonusNotes: string[] = [];
+      if (eff.invincibleSeconds) bonusNotes.push(`${eff.invincibleSeconds}秒無敵`);
+      if (eff.speedBoost && eff.speedDuration) {
+        bonusNotes.push(`${eff.speedDuration}秒 速度+${Math.round(eff.speedBoost * 100)}%`);
+      }
+      if (eff.isJuice) bonusNotes.push('スタミナ無限');
+      if (eff.rechargeFlashlightFull) bonusNotes.push('懐中電灯フル充電');
+      if (eff.bonusCoins) bonusNotes.push(`🪙+${eff.bonusCoins}コイン`);
+      if (eff.jumpBoostDuration) bonusNotes.push(`${eff.jumpBoostDuration}秒ジャンプ力UP`);
+      if (eff.sanityShieldDuration) bonusNotes.push(`${eff.sanityShieldDuration}秒正気度保護`);
+      const noteStr = bonusNotes.length > 0 ? `（${bonusNotes.join(' / ')}）` : '（正気度＆スタミナ全回復）';
+      this.hud.showToast(`🍽️ ${prefix}「${def.name}」を食べた！${noteStr} ※安全性に問題はない！`, 3600);
+      return;
+    }
+
+    this.hud.showToast(
+      eff.isJuice
+        ? `🍊 ${prefix}ジュースを使用！効果中はスタミナが減らず、回復中でもジュース速度で走れます！`
+        : `${prefix}${def.name}を使用！ 正気度+${eff.sanity ?? 0} / スタミナ+${eff.stamina ?? 0}${eff.speedBoost ? ' / 速度UP!' : ''}`,
+      2800,
+    );
+  }
+
   private useItem(item: InventoryItem): void {
     const def = ITEM_DEFINITIONS[item.typeId];
     const eff = def.effects;
@@ -2330,20 +2385,8 @@ export class GameApp {
         this.hud.showToast('🤿 潜水用ヘルメット装着中は食べ物を食べられません！外してから使ってください。', 3000);
         return;
       }
-      this.player.applyConsumable({
-        sanity: eff.sanity,
-        stamina: eff.stamina,
-        speedBoost: eff.speedBoost,
-        speedDuration: eff.speedDuration,
-        isJuice: eff.isJuice,
-      });
       this.inventory.removeItem(item.instanceId);
-      this.audio.playUseItem();
-      this.hud.showToast(
-        eff.isJuice
-          ? '🍊 ジュースを使用！効果中はスタミナが減らず、回復中でもジュース速度で走れます！'
-          : `${def.name}を使用！ 正気度+${eff.sanity ?? 0} / スタミナ+${eff.stamina ?? 0} / 速度UP!`,
-      );
+      this.applyConsumableItemEffects(def, false);
       return;
     }
 
@@ -2760,20 +2803,7 @@ export class GameApp {
         return;
       }
       if (!consumeOne()) return;
-      this.player.applyConsumable({
-        sanity: def.effects.sanity,
-        stamina: def.effects.stamina,
-        speedBoost: def.effects.speedBoost,
-        speedDuration: def.effects.speedDuration,
-        isJuice: def.effects.isJuice,
-      });
-      this.audio.playUseItem();
-      this.hud.showToast(
-        def.effects.isJuice
-          ? `🍊 入れ物から「${def.name}」を使用！効果中は速度UP＆スタミナ無限！`
-          : `📦 入れ物から「${def.name}」を使用しました！`,
-        2600,
-      );
+      this.applyConsumableItemEffects(def, true);
       return;
     }
 

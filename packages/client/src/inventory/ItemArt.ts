@@ -2105,6 +2105,236 @@ function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {
       ctx.restore();
       break;
     }
+
+    case 'dish_bacteria_pasta':
+    case 'dish_hound_grill':
+    case 'dish_skin_stealer_steak':
+    case 'dish_smiler_curry':
+    case 'dish_partygoer_cake':
+    case 'dish_deathmoth_chips':
+    case 'dish_clump_stew':
+    case 'dish_wretch_ramen': {
+      ctx.save();
+      // 影と白い洋食皿・丼ベース
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
+      ctx.beginPath();
+      ctx.ellipse(32 * s, 52 * s, 23 * s, 7 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const isBowl = itemType === 'dish_clump_stew' || itemType === 'dish_wretch_ramen';
+      if (isBowl) {
+        ctx.fillStyle = itemType === 'dish_wretch_ramen' ? '#991b1b' : '#78350f';
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.arc(32 * s, 36 * s, 21 * s, 0, Math.PI);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = itemType === 'dish_wretch_ramen' ? '#dc2626' : '#b45309';
+        ctx.beginPath();
+        ctx.ellipse(32 * s, 36 * s, 21 * s, 9 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#f8fafc';
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.ellipse(32 * s, 40 * s, 24 * s, 14 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.2 * s;
+        ctx.beginPath();
+        ctx.ellipse(32 * s, 40 * s, 18 * s, 10 * s, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (itemType === 'dish_bacteria_pasta') {
+        // 黒ゴマソースの渦巻きパスタ＋パセリ
+        ctx.strokeStyle = '#18181b';
+        ctx.lineWidth = 3.2 * s;
+        for (let i = 0; i < 6; i++) {
+          ctx.beginPath();
+          ctx.arc(32 * s, 37 * s, (5 + i * 2.2) * s, 0.2 * i, Math.PI * 1.45 + 0.2 * i);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(32 * s, 35 * s, 4.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#4ade80';
+        ctx.beginPath();
+        ctx.arc(28 * s, 33 * s, 2.2 * s, 0, Math.PI * 2);
+        ctx.arc(36 * s, 34 * s, 2 * s, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (itemType === 'dish_hound_grill') {
+        // 骨付き香草グリル肉＋焼き目＋ローズマリー
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath();
+        ctx.roundRect(42 * s, 35 * s, 12 * s, 5 * s, 2 * s);
+        ctx.fill();
+        ctx.fillStyle = '#b45309';
+        ctx.strokeStyle = '#78350f';
+        ctx.lineWidth = 1.8 * s;
+        ctx.beginPath();
+        ctx.ellipse(30 * s, 38 * s, 15 * s, 10 * s, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#451a03';
+        ctx.lineWidth = 2 * s;
+        for (const gx of [23, 29, 35]) {
+          ctx.beginPath();
+          ctx.moveTo(gx * s, 31 * s);
+          ctx.lineTo((gx + 3) * s, 44 * s);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.ellipse(27 * s, 35 * s, 5 * s, 2 * s, -0.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (itemType === 'dish_skin_stealer_steak') {
+        // 熟成ステーキ＋バター＋ニンジン添え
+        ctx.fillStyle = '#991b1b';
+        ctx.strokeStyle = '#450a0a';
+        ctx.lineWidth = 2 * s;
+        ctx.beginPath();
+        ctx.roundRect(16 * s, 29 * s, 31 * s, 17 * s, 7 * s);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.roundRect(27 * s, 33 * s, 9 * s, 6 * s, 2 * s);
+        ctx.fill();
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(44 * s, 42 * s, 3.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (itemType === 'dish_smiler_curry') {
+        // 白いライスと漆黒カレー＋スマイル模様
+        ctx.fillStyle = '#f8fafc';
+        ctx.beginPath();
+        ctx.ellipse(23 * s, 39 * s, 10 * s, 8 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#18181b';
+        ctx.beginPath();
+        ctx.ellipse(36 * s, 40 * s, 13 * s, 9 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // カレーの上に光るスマイルクリーム
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(33 * s, 37 * s, 1.5 * s, 0, Math.PI * 2);
+        ctx.arc(39 * s, 37 * s, 1.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 1.6 * s;
+        ctx.beginPath();
+        ctx.arc(36 * s, 40 * s, 4 * s, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      } else if (itemType === 'dish_partygoer_cake') {
+        // 黄色クリーム＋いちご＋赤いスマイルの豪華ホールケーキ
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = '#a16207';
+        ctx.lineWidth = 1.8 * s;
+        ctx.beginPath();
+        ctx.roundRect(18 * s, 24 * s, 28 * s, 19 * s, 5 * s);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fffbeb';
+        ctx.fillRect(18 * s, 24 * s, 28 * s, 6 * s);
+        // いちご
+        ctx.fillStyle = '#ef4444';
+        for (const sx of [24, 32, 40]) {
+          ctx.beginPath();
+          ctx.arc(sx * s, 22 * s, 3.3 * s, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // 可愛いスマイル
+        ctx.strokeStyle = '#dc2626';
+        ctx.lineWidth = 1.8 * s;
+        ctx.beginPath();
+        ctx.arc(32 * s, 35 * s, 4.5 * s, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      } else if (itemType === 'dish_deathmoth_chips') {
+        // サクサク黄金色の羽チップス盛り合わせ
+        ctx.fillStyle = '#f59e0b';
+        ctx.strokeStyle = '#92400e';
+        ctx.lineWidth = 1.6 * s;
+        for (const [cx, cy, ang] of [
+          [24, 38, -0.4],
+          [32, 34, 0.1],
+          [40, 38, 0.45],
+          [28, 42, -0.15],
+          [36, 42, 0.2],
+        ]) {
+          ctx.save();
+          ctx.translate(cx * s, cy * s);
+          ctx.rotate(ang);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 8 * s, 5 * s, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else if (itemType === 'dish_clump_stew') {
+        // 濃厚シチューの具材（肉・人参・ブロッコリー）
+        ctx.fillStyle = '#7c2d12';
+        ctx.beginPath();
+        ctx.ellipse(32 * s, 36 * s, 18 * s, 7 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(24 * s, 35 * s, 3.2 * s, 0, Math.PI * 2);
+        ctx.arc(38 * s, 37 * s, 3 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#22c55e';
+        ctx.beginPath();
+        ctx.arc(32 * s, 34 * s, 3.4 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath();
+        ctx.arc(28 * s, 38 * s, 2.8 * s, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (itemType === 'dish_wretch_ramen') {
+        // 激辛赤スープ＋麺＋チャーシュー＋半熟玉子＋ナルト
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = '#ca8a04';
+        ctx.lineWidth = 1.4 * s;
+        for (let y = 32; y <= 38; y += 2.5) {
+          ctx.beginPath();
+          ctx.moveTo(18 * s, y * s);
+          ctx.quadraticCurveTo(32 * s, (y + 3) * s, 46 * s, y * s);
+          ctx.stroke();
+        }
+        // 半熟玉子
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(24 * s, 34 * s, 4.5 * s, 3.5 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(24 * s, 34 * s, 2.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+        // チャーシュー
+        ctx.fillStyle = '#92400e';
+        ctx.beginPath();
+        ctx.ellipse(39 * s, 35 * s, 5.5 * s, 4 * s, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 温かい湯気ライン
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+      ctx.lineWidth = 1.6 * s;
+      for (const sx of [23, 32, 41]) {
+        ctx.beginPath();
+        ctx.moveTo(sx * s, 23 * s);
+        ctx.quadraticCurveTo((sx - 3) * s, 17 * s, sx * s, 12 * s);
+        ctx.stroke();
+      }
+      ctx.restore();
+      break;
+    }
   }
 
   return canvas;

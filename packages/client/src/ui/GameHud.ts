@@ -41,6 +41,7 @@ export interface GameHudCallbacks {
   onMoveVector: (x: number, y: number) => void;
   onLookDelta: (dx: number, dy: number) => void;
   onSprintChange: (sprinting: boolean) => void;
+  onJump: () => void;
   onSpectateStep: (dir: -1 | 1) => void;
   onSelfRevive: () => void;
   onUseMedkitSelf: () => void;
@@ -262,7 +263,10 @@ export class GameHud {
           <div class="joystick-knob" data-joy-knob></div>
         </div>
         <div class="hud-left-btns">
-          <button class="btn btn-secondary hud-sprint-btn" data-action="sprint">🏃 ダッシュ</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-secondary hud-sprint-btn" data-action="sprint">🏃 ダッシュ</button>
+            <button class="btn btn-secondary hud-sprint-btn" data-action="jump" title="Spaceキーでもジャンプ可能">⬆️ ジャンプ</button>
+          </div>
           <div class="hud-headphone-row" data-headphone-row></div>
         </div>
       </div>
@@ -390,6 +394,10 @@ export class GameHud {
     this.joyBaseEl = this.root.querySelector('[data-joy-base]')!;
     this.joyKnobEl = this.root.querySelector('[data-joy-knob]')!;
 
+    this.root.querySelector('[data-action="jump"]')?.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.callbacks.onJump();
+    });
     this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => {
       this.callbacks.onOpenBag();
     });

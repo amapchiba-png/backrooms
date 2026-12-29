@@ -316,6 +316,82 @@ function drawYuruEntity(
       break;
     }
 
+    case 'party_destroyer': {
+      // 特製料理で覚醒した「パーティーデストロイヤー」：紅蓮オーラ＋黒赤バトルパーカー＋黄金スパイク＋燃える闘志仮面！
+      const auraR = 24 + Math.sin(t * 10) * 2.5;
+      const auraG = ctx.createRadialGradient(0, 0, 6, 0, 0, auraR);
+      auraG.addColorStop(0, 'rgba(251, 146, 60, 0.7)');
+      auraG.addColorStop(0.6, 'rgba(239, 68, 68, 0.45)');
+      auraG.addColorStop(1, 'rgba(239, 68, 68, 0)');
+      ctx.fillStyle = auraG;
+      ctx.beginPath();
+      ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 深紅＆黒のバトルパーカー
+      ctx.fillStyle = '#991b1b';
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.roundRect(-16, -19, 32, 38, 13);
+      ctx.fill();
+      ctx.stroke();
+
+      // 黄金のスパイク肩当て
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#713f12';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-17, -6);
+      ctx.lineTo(-24, -14);
+      ctx.lineTo(-14, -14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(17, -6);
+      ctx.lineTo(24, -14);
+      ctx.lineTo(14, -14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 漆黒の覚醒仮面
+      ctx.fillStyle = '#09090b';
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(2, -5, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 燃える黄金の吊り目＋ギザギザの不敵なスマイル >=D
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.moveTo(-5, -9);
+      ctx.lineTo(0, -6);
+      ctx.lineTo(-4, -5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(9, -9);
+      ctx.lineTo(4, -6);
+      ctx.lineTo(8, -5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-4, 0);
+      ctx.lineTo(-1, 3);
+      ctx.lineTo(2, 0.5);
+      ctx.lineTo(5, 3);
+      ctx.lineTo(8, 0);
+      ctx.stroke();
+      break;
+    }
+
     case 'partypooper':
     default: {
       // 青いパーカー＆悲しげ「=(」仮面のゆるパーティープーパー
@@ -390,7 +466,16 @@ export const BREED_BATTLE_ENEMIES: BreedBattleEnemySpec[] = [
   { archetype: 'wretch', name: 'レッチ', emoji: '🩸', power: 78, rewardBonusLuck: 38, note: '最凶クラス・武器と料理で挑もう' },
 ];
 
+export const PARTY_DESTROYER_SPEC: BreedableEntitySpec = {
+  archetype: 'party_destroyer',
+  name: 'パーティーデストロイヤー',
+  emoji: '💥',
+  basePower: 34,
+  specialty: '特製料理で覚醒！圧倒的攻撃力で敵を粉砕する破壊神',
+};
+
 export function getBreedEntitySpec(archetype: string): BreedableEntitySpec {
+  if (archetype === 'party_destroyer') return PARTY_DESTROYER_SPEC;
   return BREEDABLE_ENTITIES.find((e) => e.archetype === archetype) ?? BREEDABLE_ENTITIES[0];
 }
 
@@ -425,28 +510,116 @@ const ADVENTURE_LOOT_POOL: ItemTypeId[] = [
   'otter_plush',
 ];
 
+const SPECIALTY_DISH_ITEM_IDS: ItemTypeId[] = [
+  'entity_dish',
+  'dish_bacteria_pasta',
+  'dish_hound_grill',
+  'dish_skin_stealer_steak',
+  'dish_smiler_curry',
+  'dish_partygoer_cake',
+  'dish_deathmoth_chips',
+  'dish_clump_stew',
+  'dish_wretch_ramen',
+];
+
 const FEEDABLE_FOOD_IDS: ItemTypeId[] = [
   'almond_water',
   'juice_small',
   'juice_medium',
   'juice',
   'energy_bar',
-  'entity_dish',
+  ...SPECIALTY_DISH_ITEM_IDS,
 ];
 
 export const COOKED_DISH_CATALOG: Record<
   string,
-  { name: string; emoji: string; powerBonus: number; luckBonus: number; speedCutSec: number }
+  {
+    name: string;
+    emoji: string;
+    itemTypeId: ItemTypeId;
+    exploreEffect: string;
+    powerBonus: number;
+    luckBonus: number;
+    speedCutSec: number;
+  }
 > = {
-  bacteria_pasta: { name: 'バクテリアの黒ゴマ風パスタ', emoji: '🍝', powerBonus: 18, luckBonus: 12, speedCutSec: 35 },
-  hound_grill: { name: 'ハウンドの香草グリル', emoji: '🍖', powerBonus: 26, luckBonus: 10, speedCutSec: 40 },
-  skin_stealer_steak: { name: 'スキンスティーラーの熟成ステーキ', emoji: '🥩', powerBonus: 24, luckBonus: 14, speedCutSec: 35 },
-  smiler_curry: { name: 'スマイラーの漆黒スパイスカレー', emoji: '🍛', powerBonus: 32, luckBonus: 22, speedCutSec: 50 },
-  partygoer_cake: { name: 'パーティーゴアーの特製ケーキ', emoji: '🍰', powerBonus: 20, luckBonus: 26, speedCutSec: 45 },
-  deathmoth_chips: { name: 'デスモスのサクサク羽チップ', emoji: '🦋', powerBonus: 18, luckBonus: 18, speedCutSec: 45 },
-  clump_stew: { name: 'クランプの濃厚煮込みシチュー', emoji: '🍲', powerBonus: 28, luckBonus: 16, speedCutSec: 40 },
-  wretch_ramen: { name: 'レッチの激辛スタミナラーメン', emoji: '🍜', powerBonus: 36, luckBonus: 18, speedCutSec: 55 },
+  bacteria_pasta: {
+    name: 'バクテリアの黒ゴマ風パスタ',
+    emoji: '🍝',
+    itemTypeId: 'dish_bacteria_pasta',
+    exploreEffect: '全回復＋40秒間 速度+35%＆スタミナ無限',
+    powerBonus: 18,
+    luckBonus: 12,
+    speedCutSec: 35,
+  },
+  hound_grill: {
+    name: 'ハウンドの香草グリル',
+    emoji: '🍖',
+    itemTypeId: 'dish_hound_grill',
+    exploreEffect: 'スタミナ全快＆正気度+60＋35秒間 超高速+60%',
+    powerBonus: 26,
+    luckBonus: 10,
+    speedCutSec: 40,
+  },
+  skin_stealer_steak: {
+    name: 'スキンスティーラーの熟成ステーキ',
+    emoji: '🥩',
+    itemTypeId: 'dish_skin_stealer_steak',
+    exploreEffect: '全回復＋18秒間 無敵シールド（敵に捕まらない）',
+    powerBonus: 24,
+    luckBonus: 14,
+    speedCutSec: 35,
+  },
+  smiler_curry: {
+    name: 'スマイラーの漆黒スパイスカレー',
+    emoji: '🍛',
+    itemTypeId: 'dish_smiler_curry',
+    exploreEffect: '全回復＋懐中電灯フル充電＋25秒間 速度+35%',
+    powerBonus: 32,
+    luckBonus: 22,
+    speedCutSec: 50,
+  },
+  partygoer_cake: {
+    name: 'パーティーゴアーの特製ケーキ',
+    emoji: '🍰',
+    itemTypeId: 'dish_partygoer_cake',
+    exploreEffect: '全回復＋コイン15枚獲得＋25秒間 ジャンプ力UP',
+    powerBonus: 20,
+    luckBonus: 26,
+    speedCutSec: 45,
+  },
+  deathmoth_chips: {
+    name: 'デスモスのサクサク羽チップ',
+    emoji: '🦋',
+    itemTypeId: 'dish_deathmoth_chips',
+    exploreEffect: 'スタミナ全快＋45秒間 ジャンプ力大幅UP＆速度+30%',
+    powerBonus: 18,
+    luckBonus: 18,
+    speedCutSec: 45,
+  },
+  clump_stew: {
+    name: 'クランプの濃厚煮込みシチュー',
+    emoji: '🍲',
+    itemTypeId: 'dish_clump_stew',
+    exploreEffect: '全回復＋60秒間 正気度減少無効＆うずくまり即復活',
+    powerBonus: 28,
+    luckBonus: 16,
+    speedCutSec: 40,
+  },
+  wretch_ramen: {
+    name: 'レッチの激辛スタミナラーメン',
+    emoji: '🍜',
+    itemTypeId: 'dish_wretch_ramen',
+    exploreEffect: '全回復＋45秒間 無敵＆速度+55%＆スタミナ無限＆ジャンプUP',
+    powerBonus: 36,
+    luckBonus: 18,
+    speedCutSec: 55,
+  },
 };
+
+function getDishSpecByItemType(typeId: ItemTypeId) {
+  return Object.values(COOKED_DISH_CATALOG).find((d) => d.itemTypeId === typeId);
+}
 
 interface BattlePopup {
   x: number;
@@ -1009,17 +1182,79 @@ export class EntityBreedingModal {
     this.render();
   }
 
+  /** 特製料理類を受け取ったパーティープーパーを「パーティーデストロイヤー」へ進化させる！ */
+  private evolvePartypoopersToDestroyer(specificId?: string): number {
+    const b = this.inventory.entityBreeding;
+    let evolved = 0;
+    for (const comp of b.companions) {
+      if (comp.archetype !== 'partypooper') continue;
+      if (specificId && comp.id !== specificId) continue;
+      comp.archetype = 'party_destroyer';
+      if (comp.nickname.includes('パーティープーパー')) {
+        comp.nickname = comp.nickname.replace('パーティープーパー', 'パーティーデストロイヤー');
+      } else {
+        comp.nickname = `パーティーデストロイヤー (${comp.nickname})`;
+      }
+      evolved++;
+    }
+    return evolved;
+  }
+
+  /** パーティープーパー単体に特製料理を直接渡してパーティーデストロイヤーへ進化させる */
+  private feedDishToPartypooperDirectly(entityId: string): void {
+    const b = this.inventory.entityBreeding;
+    const comp = b.companions.find((c) => c.id === entityId && c.archetype === 'partypooper');
+    if (!comp) return;
+
+    // 1. まずカバンにある特製料理類を探す
+    const bagDish = this.inventory.items.find((i) => SPECIALTY_DISH_ITEM_IDS.includes(i.typeId));
+    let usedDishName = '';
+    if (bagDish) {
+      usedDishName = ITEM_DEFINITIONS[bagDish.typeId].name;
+      this.inventory.removeItem(bagDish.instanceId);
+    } else {
+      // 2. カバンになければ料理ストックから消費
+      const stockEntry = Object.entries(b.cookedDishes).find(([, qty]) => qty > 0);
+      if (!stockEntry) return;
+      const [dishId, qty] = stockEntry;
+      const spec = COOKED_DISH_CATALOG[dishId];
+      usedDishName = spec ? `${spec.emoji}${spec.name}` : '特製料理';
+      b.cookedDishes[dishId] = qty - 1;
+      if (b.cookedDishes[dishId] <= 0) delete b.cookedDishes[dishId];
+    }
+
+    this.evolvePartypoopersToDestroyer(entityId);
+    this.inventory.commitBreedingState();
+    this.setLog(
+      `💥 <strong>覚醒進化！！</strong> パーティープーパーに「${usedDishName}」を渡したところ、<strong>💥パーティーデストロイヤー</strong> へと進化し、基本攻撃力が <strong>13 → 34（+21）</strong> に大幅アップしました！！`,
+    );
+    this.render();
+  }
+
   private feedBagItem(typeId: ItemTypeId): void {
     const inst = this.inventory.items.find((i) => i.typeId === typeId);
     if (!inst) return;
     const def = ITEM_DEFINITIONS[typeId];
     this.inventory.removeItem(inst.instanceId);
-    const isDish = typeId === 'entity_dish';
+    const isDish = SPECIALTY_DISH_ITEM_IDS.includes(typeId);
+    const dishSpec = getDishSpecByItemType(typeId);
     const isPlush = def.category === 'plush';
-    const durationSec = isDish ? 75 : isPlush ? 90 : 120;
-    const powerBonus = isDish ? 30 : isPlush ? 22 : 10;
-    const luckBonus = isDish ? 24 : isPlush ? 25 : 8;
+    const evolvedCount = isDish ? this.evolvePartypoopersToDestroyer() : 0;
+    const durationSec = dishSpec
+      ? Math.max(45, 120 - dishSpec.speedCutSec)
+      : isDish
+        ? 75
+        : isPlush
+          ? 90
+          : 120;
+    const powerBonus = dishSpec ? dishSpec.powerBonus : isDish ? 30 : isPlush ? 22 : 10;
+    const luckBonus = dishSpec ? dishSpec.luckBonus : isDish ? 24 : isPlush ? 25 : 8;
     this.startAdventure(def.name, durationSec, powerBonus, luckBonus);
+    if (evolvedCount > 0) {
+      this.setLog(
+        `💥 <strong>覚醒進化！！</strong> 特製料理「${def.name}」を食べたパーティープーパー(${evolvedCount}体)が <strong>💥パーティーデストロイヤー</strong> へ進化して攻撃力が大幅アップ！！そのまま冒険へ突撃した！`,
+      );
+    }
   }
 
   private feedCookedDish(dishId: string): void {
@@ -1029,12 +1264,18 @@ export class EntityBreedingModal {
     if (count <= 0 || !spec) return;
     b.cookedDishes[dishId] = count - 1;
     if (b.cookedDishes[dishId] <= 0) delete b.cookedDishes[dishId];
+    const evolvedCount = this.evolvePartypoopersToDestroyer();
     this.startAdventure(
       `${spec.emoji} ${spec.name}`,
       Math.max(45, 120 - spec.speedCutSec),
       spec.powerBonus,
       spec.luckBonus,
     );
+    if (evolvedCount > 0) {
+      this.setLog(
+        `💥 <strong>覚醒進化！！</strong> 特製料理「${spec.emoji}${spec.name}」を食べたパーティープーパー(${evolvedCount}体)が <strong>💥パーティーデストロイヤー</strong> へ進化して攻撃力が大幅アップ！！そのまま冒険へ突撃した！`,
+      );
+    }
   }
 
   private claimAdventureReward(): void {
@@ -1385,13 +1626,22 @@ export class EntityBreedingModal {
         for (const [typeId, qty] of counts.entries()) {
           const def = ITEM_DEFINITIONS[typeId];
           const isPlush = def.category === 'plush';
+          const isDish = SPECIALTY_DISH_ITEM_IDS.includes(typeId);
+          const dishSpec = getDishSpecByItemType(typeId);
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = `btn ${isPlush ? 'btn-accent' : 'btn-secondary'} btn-small`;
+          btn.className = `btn ${isDish ? 'btn-primary' : isPlush ? 'btn-accent' : 'btn-secondary'} btn-small`;
           btn.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
+          const bonusText = dishSpec
+            ? `時短・戦力+${dishSpec.powerBonus}`
+            : isDish
+              ? '75秒・戦力+30'
+              : isPlush
+                ? '90秒・戦力+22'
+                : '2分・戦力+10';
           btn.innerHTML = `
             <img src="${getItemIconDataUrl(typeId)}" alt="" style="width:20px;height:20px;object-fit:contain;" />
-            <span>${def.shortName} ×${qty} (${isPlush ? '90秒・戦力+22' : '2分・戦力+10'})</span>
+            <span>${def.shortName} ×${qty} (${bonusText})</span>
           `;
           btn.addEventListener('click', () => this.feedBagItem(typeId));
           feedRow.appendChild(btn);
@@ -1419,6 +1669,10 @@ export class EntityBreedingModal {
     rosterTitle.textContent = `👾 仲間のエンティティ（${b.companions.length}体・1体目が👑リーダー）`;
     this.bodyEl.appendChild(rosterTitle);
 
+    const hasAnySpecialtyDish =
+      this.inventory.items.some((i) => SPECIALTY_DISH_ITEM_IDS.includes(i.typeId)) ||
+      Object.values(b.cookedDishes).some((qty) => qty > 0);
+
     const grid = document.createElement('div');
     grid.className = 'play-grid';
     b.companions.forEach((comp, idx) => {
@@ -1426,7 +1680,10 @@ export class EntityBreedingModal {
       const spec = getBreedEntitySpec(comp.archetype);
       const card = document.createElement('div');
       card.className = 'play-card';
-      if (isLeader) {
+      if (comp.archetype === 'party_destroyer') {
+        card.style.borderColor = '#ef4444';
+        card.style.background = 'rgba(75, 16, 16, 0.78)';
+      } else if (isLeader) {
         card.style.borderColor = '#facc15';
         card.style.background = 'rgba(56, 44, 14, 0.72)';
       }
@@ -1444,6 +1701,13 @@ export class EntityBreedingModal {
       const equipped = b.weapons.find((w) => w.id === comp.weaponId);
       const totalPow = spec.basePower + comp.level * (isLeader ? 3 : 2) + (equipped?.attack ?? 0);
 
+      const evolveBtnHtml =
+        comp.archetype === 'partypooper'
+          ? hasAnySpecialtyDish
+            ? `<button type="button" class="btn btn-danger btn-small" data-evolve-pd>🍽️ 特製料理を渡す → 💥パーティーデストロイヤーに進化！</button>`
+            : `<div style="font-size:11px;color:#fca5a5;">💡 料理開発室の特製料理を渡すと💥パーティーデストロイヤーに進化（攻撃力大幅UP）！</div>`
+          : '';
+
       card.innerHTML = `
         <div style="display:flex;align-items:center;gap:8px;">
           <span style="font-size:26px;">${spec.emoji}</span>
@@ -1453,9 +1717,13 @@ export class EntityBreedingModal {
           </div>
         </div>
         <select class="play-select" data-weapon-sel>${weaponOptions}</select>
+        ${evolveBtnHtml}
       `;
       card.querySelector<HTMLSelectElement>('[data-weapon-sel]')?.addEventListener('change', (e) => {
         this.equipWeapon(comp.id, (e.target as HTMLSelectElement).value);
+      });
+      card.querySelector('[data-evolve-pd]')?.addEventListener('click', () => {
+        this.feedDishToPartypooperDirectly(comp.id);
       });
       grid.appendChild(card);
     });

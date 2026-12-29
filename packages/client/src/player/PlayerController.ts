@@ -13,6 +13,13 @@ export class PlayerController {
   speedBoostTimer = 0;
   juiceEffectTimer = 0;
   invincibleTimer = 0;
+  jumpBoostTimer = 0;
+  sanityShieldTimer = 0;
+
+  jumpOffset = 0;
+  private verticalVelocity = 0;
+  isGrounded = true;
+  private onJumpCallback: (() => void) | null = null;
 
   flashlightOn = false;
   sprinting = false;
@@ -87,6 +94,9 @@ export class PlayerController {
     this.invincibleTimer = 2.0;
     this.inPool = false;
     this.isDowned = false;
+    this.jumpOffset = 0;
+    this.verticalVelocity = 0;
+    this.isGrounded = true;
     this.syncCamera();
   }
 
@@ -97,9 +107,26 @@ export class PlayerController {
     this.speedBoostTimer = 0;
     this.juiceEffectTimer = 0;
     this.invincibleTimer = 2.0;
+    this.jumpBoostTimer = 0;
+    this.sanityShieldTimer = 0;
+    this.jumpOffset = 0;
+    this.verticalVelocity = 0;
+    this.isGrounded = true;
     this.flashlightOn = false;
     this.chasedInfiniteStamina = false;
     this.staminaExhausted = false;
+  }
+
+  setOnJump(cb: () => void): void {
+    this.onJumpCallback = cb;
+  }
+
+  triggerJump(): void {
+    if (!this.active || this.isDowned || !this.isGrounded) return;
+    const boosted = this.jumpBoostTimer > 0;
+    this.verticalVelocity = this.inPool ? (boosted ? 5.6 : 4.2) : boosted ? 7.2 : 5.4;
+    this.isGrounded = false;
+    this.onJumpCallback?.();
   }
 
   setTouchMove(x: number, y: number): void {
@@ -152,6 +179,9 @@ export class PlayerController {
     speedBoost?: number;
     speedDuration?: number;
     isJuice?: boolean;
+    invincibleSeconds?: number;
+    jumpBoostDuration?: number;
+    sanityShieldDuration?: number;
   }): void {
     if (opts.sanity) {
       this.sanity = Math.min(100, this.sanity + opts.sanity);
@@ -168,6 +198,15 @@ export class PlayerController {
     }
     if (opts.isJuice) {
       this.juiceEffectTimer = Math.max(this.juiceEffectTimer, opts.speedDuration ?? 22);
+    }
+    if (opts.invincibleSeconds) {
+      this.invincibleTimer = Math.max(this.invincibleTimer, opts.invincibleSeconds);
+    }
+    if (opts.jumpBoostDuration) {
+      this.jumpBoostTimer = Math.max(this.jumpBoostTimer, opts.jumpBoostDuration);
+    }
+    if (opts.sanityShieldDuration) {
+      this.sanityShieldTimer = Math.max(this.sanityShieldTimer, opts.sanityShieldDuration);
     }
   }
 
@@ -192,6 +231,12 @@ export class PlayerController {
     }
     if (this.juiceEffectTimer > 0) {
       this.juiceEffectTimer = Math.max(0, this.juiceEffectTimer - dt);
+    }
+    if (this.jumpBoostTimer > 0) {
+      this.jumpBoostTimer = Math.max(0, this.jumpBoostTimer - dt);
+    }
+    if (this.sanityShieldTimer > 0) {
+      this.sanityShieldTimer = Math.max(0, this.sanityShieldTimer - dt);
     }
 
     // モーター内蔵ぬいぐるみ稼働中はタイマー消費（メインハンド・サブハンドどちらでも有効！）
@@ -223,6 +268,9 @@ export class PlayerController {
     }
 
     if (this.isDowned) {
+      this.jumpOffset = 0;
+      this.verticalVelocity = 0;
+      this.isGrounded = true;
       // 地面にうずくまっている状態：目線を低く下げ、少しずつ這うように移動できる（敵には襲われない）
       let dFwd = 0;
       let dRight = 0;
@@ -320,10 +368,10 @@ export class PlayerController {
       this.stamina = Math.min(100, this.stamina + staminaRegenRate * dt);
     }
 
-    // Sanity drain or recovery (正気度の減りを約1/3に緩和し、ライト点灯中はさらに抑える)
+    // Sanity drain or recovery (正気度の減りを約1/3に緩和し、ライト点灯中はさらに抑える。シチュー等の保護中は減らない)
     if (sanityDrainPerSec < 0) {
       this.sanity = Math.min(100, this.sanity - sanityDrainPerSec * dt);
-    } else {
+    } else if (this.sanityShieldTimer <= 0) {
       const sanityFactor = this.flashlightOn ? 0.2 : 0.35;
       this.sanity = Math.max(0, this.sanity - sanityDrainPerSec * sanityFactor * dt);
     }
@@ -372,6 +420,9 @@ export class PlayerController {
       const beforeZ = this.position.z + moveZ;
 
       // 高速移動（ねこぬい等）でも壁を絶対に貫通しないよう、0.16m刻みのサブステップ衝突判定を行う！
+      // ジャンプ中の高さオフセットを一時的に除いて床・スロープ判定を行い、終了後に戻す
+      const savedJumpOffset = this.jumpOffset;
+      this.position.y -= savedJumpOffset;
       const totalDist = Math.hypot(moveX, moveZ);
       const subSteps = Math.max(1, Math.min(40, Math.ceil(totalDist / 0.16)));
       const stepX = moveX / subSteps;
@@ -381,6 +432,7 @@ export class PlayerController {
         this.position.z += stepZ;
         levels.resolveCollision(this.position, 0.48);
       }
+      this.position.y += savedJumpOffset;
 
       const blockedDist = Math.hypot(this.position.x - beforeX, this.position.z - beforeZ);
       if (this.sprinting && blockedDist > 0.015) {
@@ -392,11 +444,30 @@ export class PlayerController {
       this.sprintingIntoWallTimer = 0;
     }
 
+    // ジャンプ物理（重力・最高到達点クランプ・着地）
+    if (!this.isGrounded || this.jumpOffset > 0 || this.verticalVelocity > 0) {
+      const prevOffset = this.jumpOffset;
+      const gravity = this.jumpBoostTimer > 0 ? 13.5 : 16.0;
+      const maxJumpH = this.jumpBoostTimer > 0 ? 1.55 : 1.15;
+      this.verticalVelocity -= gravity * dt;
+      this.jumpOffset += this.verticalVelocity * dt;
+      if (this.jumpOffset > maxJumpH) {
+        this.jumpOffset = maxJumpH;
+        if (this.verticalVelocity > 0) this.verticalVelocity = 0;
+      }
+      if (this.jumpOffset <= 0) {
+        this.jumpOffset = 0;
+        this.verticalVelocity = 0;
+        this.isGrounded = true;
+      }
+      this.position.y += this.jumpOffset - prevOffset;
+    }
+
     if (levels.poolBasins.length > 0 && !levels.level7) {
       this.inPool = levels.isPositionInPool(this.position);
       this.poolBobTime += dt;
       const bob = this.motionSicknessMode ? 0 : Math.sin(this.poolBobTime * 3.2) * 0.045;
-      const targetY = this.inPool ? 1.04 + bob : 1.6;
+      const targetY = (this.inPool ? 1.04 + bob : 1.6) + this.jumpOffset;
       this.position.y += (targetY - this.position.y) * Math.min(1, dt * 8);
     } else {
       this.inPool = false;
@@ -421,6 +492,13 @@ export class PlayerController {
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (!this.active) return;
     this.keys.add(e.code);
+    if (e.code === 'Space') {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        e.preventDefault();
+        this.triggerJump();
+      }
+    }
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
