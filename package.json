@@ -3,15 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "workspaces": [
-    "packages/*"
+    "packages/shared",
+    "packages/server",
+    "packages/client"
   ],
   "scripts": {
     "dev": "concurrently -n shared,server,client -c magenta,cyan,yellow \"npm run dev -w @backrooms/shared\" \"npm run dev -w @backrooms/server\" \"npm run dev -w @backrooms/client\"",
     "dev:client": "npm run dev -w @backrooms/client",
     "dev:server": "npm run dev -w @backrooms/server",
     "build": "npm run build -w @backrooms/shared && npm run build -w @backrooms/server && npm run build -w @backrooms/client",
-    "desktop": "npm run build -w @backrooms/shared && npm run build -w @backrooms/client && npm run start -w @backrooms/desktop",
-    "desktop:exe": "npm run build -w @backrooms/shared && npm run build -w @backrooms/client && npm run pack:win -w @backrooms/desktop",
+    "desktop": "npm run build -w @backrooms/shared && npm run build -w @backrooms/client && npm --prefix packages/desktop start",
+    "desktop:exe": "npm run build -w @backrooms/shared && npm run build -w @backrooms/client && npm --prefix packages/desktop run pack:win",
     "typecheck": "npm run typecheck -w @backrooms/shared && npm run typecheck -w @backrooms/server && npm run typecheck -w @backrooms/client"
   },
   "devDependencies": {

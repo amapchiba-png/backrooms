@@ -1,17 +1,20 @@
 {
-  "name": "@backrooms/desktop",
+  "name": "backrooms-3999-desktop",
   "version": "1.0.0",
   "private": true,
+  "author": "Backrooms 3999",
+  "license": "MIT",
   "description": "Standalone Desktop App for Backrooms 3999 (runs independently without Edge/browser)",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
     "prepare-dist": "node copy-dist.cjs",
-    "pack:win": "node copy-dist.cjs && electron-builder --win portable"
+    "pack:win": "node copy-dist.cjs && electron-builder --win portable --x64 --config.win.signAndEditExecutable=false"
   },
   "build": {
     "appId": "com.backrooms3999.desktop",
     "productName": "Backrooms 3999",
+    "asar": true,
     "directories": {
       "output": "release"
     },
@@ -24,14 +27,14 @@
       "target": [
         "portable"
       ],
-      "icon": "icon.png"
+      "signAndEditExecutable": false
     },
     "portable": {
       "artifactName": "Backrooms3999-Windows.exe"
     }
   },
   "devDependencies": {
-    "electron": "^35.0.0",
-    "electron-builder": "^25.1.8"
+    "electron": "35.1.5",
+    "electron-builder": "25.1.8"
   }
 }
