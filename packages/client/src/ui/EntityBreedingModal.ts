@@ -1,6 +1,73 @@
 import { ITEM_DEFINITIONS, type ItemTypeId } from '@backrooms/shared';
+import * as THREE from 'three';
+import { EnemyManager } from '../entities/EnemyManager';
 import type { InventoryManager, OwnedBreedEntity } from '../inventory/InventoryManager';
 import { getItemIconDataUrl } from '../inventory/ItemArt';
+
+const battleSpriteCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * ゲーム本編と完全同一の3Dモデル＆PBRテクスチャ（EnemyManager.createPreviewModel）を
+ * 透過2Dスプライト（160x160）に一度だけレンダリング＆キャッシュする。
+ * 撮影後にWebGLRendererを即破棄するため、常駐GPU負荷・ラグはゼロ！
+ */
+function getRealEntityBattleSprite(
+  archetype: string,
+  facing: 'right' | 'left',
+): HTMLCanvasElement | null {
+  const key = `${archetype}_${facing}`;
+  const cached = battleSpriteCache.get(key);
+  if (cached) return cached;
+
+  try {
+    const size = 160;
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setPixelRatio(1);
+    renderer.setSize(size, size);
+    renderer.setClearColor(0x000000, 0);
+
+    const scene = new THREE.Scene();
+    const amb = new THREE.AmbientLight(0xffffff, 1.35);
+    const keyLight = new THREE.DirectionalLight(0xfffbeb, 1.75);
+    keyLight.position.set(facing === 'right' ? 2.8 : -2.8, 4.2, 3.6);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
+    rimLight.position.set(facing === 'right' ? -2.4 : 2.4, 2.2, -2.5);
+    scene.add(amb, keyLight, rimLight);
+
+    const model = EnemyManager.createPreviewModel(archetype);
+    // 味方は右向き (+0.62rad)、敵は左向き (-0.62rad) に向けて対峙させる
+    model.group.rotation.y = facing === 'right' ? 0.62 : -0.62;
+    scene.add(model.group);
+    model.group.updateMatrixWorld(true);
+
+    // バウンディングボックスから全エンティティを自動フレーミング
+    const box = new THREE.Box3().setFromObject(model.group);
+    const center = new THREE.Vector3();
+    const bSize = new THREE.Vector3();
+    box.getCenter(center);
+    box.getSize(bSize);
+    const maxDim = Math.max(bSize.x, bSize.y, bSize.z, 1.2);
+
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 40);
+    const dist = (maxDim * 0.56) / Math.tan((38 * Math.PI) / 360) * 1.18;
+    camera.position.set(center.x, center.y + bSize.y * 0.05, center.z + dist);
+    camera.lookAt(center);
+
+    renderer.render(scene, camera);
+
+    const out = document.createElement('canvas');
+    out.width = size;
+    out.height = size;
+    const octx = out.getContext('2d')!;
+    octx.drawImage(renderer.domElement, 0, 0, size, size);
+
+    renderer.dispose();
+    battleSpriteCache.set(key, out);
+    return out;
+  } catch {
+    return null;
+  }
+}
 
 export interface BreedableEntitySpec {
   archetype: string;
@@ -378,28 +445,33 @@ export class EntityBreedingModal {
       ctx.fillText(`🧭 出撃待機中 — 飲食・ぬいぐるみ・料理を渡すとバトル開始！`, ARENA_W / 2, 29);
     }
 
-    // 3. 左側：仲間エンティティ（控えメンバー）＋ 👑リーダー
+    // 3. 左側：仲間エンティティ（控えメンバー）＋ 👑リーダー（実際のゲーム内3D/PBRテクスチャモデル！）
     const allies = b.companions.slice(1, 5);
     allies.forEach((ally, idx) => {
       const aSpec = getBreedEntitySpec(ally.archetype);
-      const ax = 48 + (idx % 2) * 34 + Math.sin(this.animTime * 4 + idx) * (isFighting ? 6 : 2);
-      const ay = 136 - Math.floor(idx / 2) * 16 - Math.abs(Math.sin(this.animTime * (isFighting ? 7 : 3) + idx)) * 6;
-      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      const ax = 46 + (idx % 2) * 38 + Math.sin(this.animTime * 4 + idx) * (isFighting ? 6 : 2);
+      const ay = 132 - Math.floor(idx / 2) * 18 - Math.abs(Math.sin(this.animTime * (isFighting ? 7 : 3) + idx)) * 6;
+      ctx.fillStyle = 'rgba(0,0,0,0.34)';
       ctx.beginPath();
-      ctx.ellipse(ax, ay + 12, 14, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(ax, ay + 18, 16, 5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.font = '24px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(aSpec.emoji, ax, ay);
+      const allySprite = getRealEntityBattleSprite(ally.archetype, 'right');
+      if (allySprite) {
+        ctx.drawImage(allySprite, ax - 24, ay - 28, 48, 48);
+      } else {
+        ctx.font = '24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(aSpec.emoji, ax, ay);
+      }
     });
     if (b.companions.length > 5) {
       ctx.fillStyle = '#fef08a';
       ctx.font = 'bold 11px sans-serif';
-      ctx.fillText(`+${b.companions.length - 5}体`, 46, 98);
+      ctx.fillText(`+${b.companions.length - 5}体`, 46, 92);
     }
 
-    // 👑リーダー描画
+    // 👑リーダー描画（実際のゲーム内モデル＆テクスチャ）
     const lBaseX = 166;
     const lX = lBaseX + this.leaderDash * 145 - this.leaderHurt * 18;
     const lJump =
@@ -408,34 +480,43 @@ export class EntityBreedingModal {
         : isFighting
           ? Math.abs(Math.sin(this.animTime * 7.5)) * 10
           : Math.sin(this.animTime * 3) * 3;
-    const lY = 122 - lJump;
+    const lY = 114 - lJump;
 
-    ctx.fillStyle = 'rgba(0,0,0,0.38)';
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
     ctx.beginPath();
-    ctx.ellipse(lX, 142, 24, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(lX, 146, 26, 7, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    const leaderSprite = getRealEntityBattleSprite(leader.archetype, 'right');
     ctx.save();
     ctx.translate(lX, lY);
     if (this.lastBattleResult === 'lose') {
       ctx.rotate(-Math.PI / 2);
-      ctx.translate(-12, 6);
+      ctx.translate(-16, 8);
     } else if (this.leaderHurt > 0.2) {
       ctx.rotate(-0.22 * this.leaderHurt);
     }
-    ctx.font = '42px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(leaderSpec.emoji, 0, 0);
+    if (leaderSprite) {
+      ctx.drawImage(leaderSprite, -38, -38, 76, 76);
+    } else {
+      ctx.font = '42px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(leaderSpec.emoji, 0, 0);
+    }
     if (this.lastBattleResult !== 'lose') {
       ctx.font = '18px sans-serif';
-      ctx.fillText('👑', 0, -30);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('👑', 0, -40);
     }
     if (leaderWeapon && this.lastBattleResult !== 'lose') {
       ctx.save();
-      ctx.translate(22, -4);
+      ctx.translate(28, -2);
       ctx.rotate(this.leaderDash * 0.9 - 0.25);
       ctx.font = '22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
       ctx.fillText(leaderWeapon.emoji, 0, 0);
       ctx.restore();
     }
@@ -443,35 +524,40 @@ export class EntityBreedingModal {
 
     // 失敗時は救護のアーモンドウォーターを表示
     if (this.lastBattleResult === 'lose') {
-      const wy = 112 + Math.sin(this.animTime * 6) * 4;
+      const wy = 114 + Math.sin(this.animTime * 6) * 4;
       ctx.font = '28px sans-serif';
-      ctx.fillText('🧴', lX + 46, wy);
+      ctx.fillText('🧴', lX + 48, wy);
     }
 
     // リーダーHPバー
     this.drawHpBar(ctx, 114, 52, 104, 10, this.leaderHpRatio, '#4ade80', `👑 ${leader.nickname}`);
 
-    // 4. 右側：選択中の対戦相手の敵
+    // 4. 右側：選択中の対戦相手の敵（実際のゲーム内3D/PBRテクスチャモデル！）
     const eBaseX = ARENA_W - 154;
     const eX = eBaseX - this.enemyDash * 145 + this.enemyHurt * 18;
     const eBob = isFighting ? Math.abs(Math.sin(this.animTime * 6.5 + 1)) * 9 : Math.sin(this.animTime * 2.6) * 3;
-    const eY = 120 - eBob;
+    const eY = 112 - eBob;
 
     if (this.lastBattleResult !== 'win') {
-      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.fillStyle = 'rgba(0,0,0,0.44)';
       ctx.beginPath();
-      ctx.ellipse(eX, 142, 28, 8, 0, 0, Math.PI * 2);
+      ctx.ellipse(eX, 146, 30, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      const foeSprite = getRealEntityBattleSprite(foe.archetype, 'left');
       ctx.save();
       ctx.translate(eX, eY);
       if (this.enemyHurt > 0.2) {
         ctx.rotate(0.24 * this.enemyHurt);
       }
-      ctx.font = '48px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(foe.emoji, 0, 0);
+      if (foeSprite) {
+        ctx.drawImage(foeSprite, -44, -44, 88, 88);
+      } else {
+        ctx.font = '48px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(foe.emoji, 0, 0);
+      }
       ctx.restore();
     } else {
       ctx.font = '30px sans-serif';
