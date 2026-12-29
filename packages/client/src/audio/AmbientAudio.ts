@@ -387,43 +387,78 @@ export class AmbientAudio {
         baseRate -= 0.04;
       }
 
-      const voices = this.cachedJaVoices.length > 0 ? this.cachedJaVoices : synth.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
-      const chosenVoice = voices.length > 0 ? voices[(baseSpeaker - 1) % voices.length] : null;
+      const voices =
+        this.cachedJaVoices.length > 0
+          ? this.cachedJaVoices
+          : synth.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
+      const isMobile = this.isMobileDevice();
+      // モバイルでは localService の日本語音声のみ安全に指定し、なければ lang='ja-JP' に任せる（無音バグ回避！）
+      const safeVoices = isMobile ? voices.filter((v) => v.localService) : voices;
+      const chosenVoice = safeVoices.length > 0 ? safeVoices[(baseSpeaker - 1) % safeVoices.length] : null;
 
-      chunks.forEach((chunk, idx) => {
+      // モバイルでは複数分割すると2つ目以降が止まる端末があるため1発で確実に再生する
+      const finalChunks = isMobile ? [normalized] : chunks;
+
+      finalChunks.forEach((chunk, idx) => {
         const utter = new SpeechSynthesisUtterance(chunk);
         utter.lang = 'ja-JP';
-        utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.9));
+        utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.92));
 
         let p = basePitch;
         let r = baseRate;
         if (/[？?]/.test(chunk)) {
-          // 疑問フレーズは音程を上げて問いかけ感を出す
           p += 0.15;
           r += 0.03;
         } else if (/[！!]/.test(chunk)) {
-          // 感嘆・叫びフレーズは張り上げる
           p += 0.09;
           r += 0.08;
         } else if (/^(うう|ふぅ|くっ|あー)/.test(chunk)) {
-          // ため息・弱音は低め＆ゆっくり
           p -= 0.1;
           r -= 0.09;
         } else if (/〜|ー/.test(chunk)) {
-          // 伸ばし表現は少しゆったり
           r -= 0.05;
         }
 
-        utter.pitch = Math.max(0.62, Math.min(1.65, p));
-        utter.rate = Math.max(0.85, Math.min(2.05, r));
+        // モバイルでは極端なピッチ・レートで無音になる機種があるため安全な範囲へクランプ
+        utter.pitch = isMobile
+          ? Math.max(0.8, Math.min(1.38, p))
+          : Math.max(0.62, Math.min(1.65, p));
+        utter.rate = isMobile
+          ? Math.max(0.92, Math.min(1.55, r))
+          : Math.max(0.85, Math.min(2.05, r));
         if (chosenVoice) {
           utter.voice = chosenVoice;
         }
-        if (idx === chunks.length - 1) {
-          utter.onend = () => finishOnce();
-          utter.onerror = () => finishOnce();
-        }
+
+        // GCによる途中消滅を防止するため参照を保持
+        this.activeUtterances.push(utter);
+        let started = false;
+        const removeRef = () => {
+          const pos = this.activeUtterances.indexOf(utter);
+          if (pos !== -1) this.activeUtterances.splice(pos, 1);
+        };
+        utter.onstart = () => {
+          started = true;
+          this.voiceUnlocked = true;
+        };
+        utter.onend = () => {
+          removeRef();
+          if (idx === finalChunks.length - 1) finishOnce();
+        };
+        utter.onerror = () => {
+          removeRef();
+          if (idx === finalChunks.length - 1) finishOnce();
+        };
         synth.speak(utter);
+
+        // モバイルでOSのTTSが400ms経っても開始しなかった場合、フォールバックの無線トーク音を鳴らす
+        if (isMobile && idx === 0) {
+          window.setTimeout(() => {
+            if (!started) {
+              this.playRadioVoiceFallback(baseSpeaker, chunk.length, emo);
+            }
+          }, 420);
+        }
       });
     } catch {
       // Ignore speech synthesis errors on unsupported environments
@@ -432,11 +467,21 @@ export class AmbientAudio {
 
   private voiceUnlocked = false;
   private cachedJaVoices: SpeechSynthesisVoice[] = [];
+  /** Chrome/Safari の GC バグで SpeechSynthesisUtterance が途中消滅するのを防ぐ参照保持配列 */
+  private activeUtterances: SpeechSynthesisUtterance[] = [];
 
-  /** スマホ（iOS Safari / Android Chrome）の音声合成ロックを最初のタップで確実に解除する */
-  unlockRadioVoice(): void {
+  private isMobileDevice(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+  }
+
+  /** スマホ（iOS Safari / Android Chrome）の音声合成ロックをユーザータップ内で確実に解除する */
+  unlockRadioVoice(sampleLine?: string): void {
     this.ensureContext();
-    if (this.voiceUnlocked) return;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    if (!sampleLine && this.voiceUnlocked) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
@@ -450,15 +495,54 @@ export class AmbientAudio {
       if ('onvoiceschanged' in synth) {
         synth.onvoiceschanged = loadVoices;
       }
-      // 無音の極短発話をユーザージェスチャー内で1回だけ流し、以降の自動発話を許可させる
-      const silent = new SpeechSynthesisUtterance(' ');
-      silent.lang = 'ja-JP';
-      silent.volume = 0;
-      silent.rate = 2.0;
-      synth.speak(silent);
-      this.voiceUnlocked = true;
+      if (synth.paused) synth.resume();
+      if (sampleLine) {
+        synth.cancel();
+      }
+      // 空文字・volume=0 だと iOS/Android でアンロックされないため、実文字＋非ゼロ音量で発火する
+      const u = new SpeechSynthesisUtterance(sampleLine ?? 'あ');
+      u.lang = 'ja-JP';
+      u.volume = sampleLine ? Math.max(0.25, Math.min(1, this.volumeScale * 0.9)) : 0.01;
+      u.rate = sampleLine ? 1.12 : 2.0;
+      const localJa = this.cachedJaVoices.find((v) => v.localService);
+      if (localJa) u.voice = localJa;
+      this.activeUtterances.push(u);
+      const cleanup = () => {
+        const idx = this.activeUtterances.indexOf(u);
+        if (idx !== -1) this.activeUtterances.splice(idx, 1);
+      };
+      u.onstart = () => {
+        this.voiceUnlocked = true;
+      };
+      u.onend = cleanup;
+      u.onerror = cleanup;
+      synth.speak(u);
+      if (sampleLine) {
+        this.voiceUnlocked = true;
+      }
     } catch {
       // Ignore unsupported environments
+    }
+  }
+
+  /** モバイル等でOSのTTSが鳴らない場合のフォールバック：3人それぞれの声色高さで喋る無線トーク音 */
+  private playRadioVoiceFallback(baseSpeaker: number, textLen: number, emotion: string): void {
+    if (this.muted || this.volumeScale <= 0.02) return;
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const baseFreq = baseSpeaker === 1 ? 260 : baseSpeaker === 2 ? 410 : 330;
+    const syllables = Math.max(3, Math.min(12, Math.ceil(textLen / 3)));
+    for (let i = 0; i < syllables; i++) {
+      const delayMs = i * 95;
+      const pitchShift =
+        emotion === 'question' && i === syllables - 1
+          ? 1.25
+          : emotion === 'alert' || emotion === 'scared'
+            ? 1.15 + (i % 2) * 0.1
+            : 0.94 + ((i * 37) % 10) * 0.02;
+      window.setTimeout(() => {
+        if (this.muted) return;
+        this.playTone(baseFreq * pitchShift, 0.065, 'triangle', 0.045);
+      }, delayMs);
     }
   }
 

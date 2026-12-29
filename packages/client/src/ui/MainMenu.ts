@@ -26,6 +26,7 @@ export interface MainMenuCallbacks {
   onOpenSettings: () => void;
   onMenuCamModeChange: (mode: 'auto' | 'overview' | 'p0' | 'p1' | 'p2') => void;
   onMenuCamDrag: (dx: number, dy: number) => void;
+  onUnlockVoice: () => void;
   onShowUpdateModal: (hasUpdate: boolean, changelog: UpdateChangelog | null) => void;
   onProfileChange: (playerName: string, roomId: string, serverUrl: string) => void;
 }
@@ -136,6 +137,7 @@ export class MainMenu {
                 <button type="button" class="menu-cam-btn" data-cam-mode="p0">👤 1視点</button>
                 <button type="button" class="menu-cam-btn" data-cam-mode="p1">👤 2視点</button>
                 <button type="button" class="menu-cam-btn" data-cam-mode="p2">👤 3視点</button>
+                <button type="button" class="menu-cam-btn" data-action="unlock-voice" title="スマホで声が聞こえない時はここをタップ！">🔊 声ON</button>
               </div>
               <!-- 時々切り替わる一人称プレイ画面風の軽量HUDオーバーレイ -->
               <div class="menu-pov-hud hidden" data-pov-hud>
@@ -404,6 +406,13 @@ export class MainMenu {
         camBtns.forEach((b) => b.classList.toggle('active', b === btn));
         this.callbacks.onMenuCamModeChange(mode);
       });
+    });
+
+    const voiceBtn = this.root.querySelector<HTMLButtonElement>('[data-action="unlock-voice"]');
+    voiceBtn?.addEventListener('click', () => {
+      this.callbacks.onUnlockVoice();
+      voiceBtn.classList.add('active');
+      voiceBtn.textContent = '🔊 声ON中';
     });
 
     // 中央エリアを長押ししながらドラッグすると3Dカメラを自在に回転！

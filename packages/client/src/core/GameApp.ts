@@ -315,9 +315,9 @@ export class GameApp {
     this.player = new PlayerController(this.camera, this.scene, this.renderer.domElement);
     this.audio = new AmbientAudio();
     const unlockMobileVoice = () => this.audio.unlockRadioVoice();
-    window.addEventListener('touchstart', unlockMobileVoice, { passive: true, once: true });
-    window.addEventListener('pointerdown', unlockMobileVoice, { passive: true, once: true });
-    window.addEventListener('click', unlockMobileVoice, { passive: true, once: true });
+    window.addEventListener('touchstart', unlockMobileVoice, { passive: true });
+    window.addEventListener('pointerdown', unlockMobileVoice, { passive: true });
+    window.addEventListener('click', unlockMobileVoice, { passive: true });
     this.player.setOnJump(() => this.audio.playJump(this.player.jumpBoostTimer > 0));
     this.network = new NetworkClient();
 
@@ -363,6 +363,9 @@ export class GameApp {
             Math.min(1.28, this.menuCamOrbitPitchTarget + dy * 0.0024),
           );
         }
+      },
+      onUnlockVoice: () => {
+        this.audio.unlockRadioVoice('無線オン！探索チームの声が聞こえるようになったぞ！');
       },
       onShowUpdateModal: (hasUpdate, changelog) => {
         this.updateNotesModal.open({
