@@ -213,6 +213,10 @@ export class LevelManager {
   private extraElevatorDoors: Array<{ left: THREE.Mesh; right: THREE.Mesh }> = [];
   private elevatorDoorsTargetOpen = true;
   private elevatorShaftCells: Array<{ gx: number; gz: number }> = [];
+  /** エレベーターや扉で移動してきた直後にスポーン地点の背後に表示する「ここから来た」到着エレベーター／入口扉 */
+  private arrivalDoorLeft: THREE.Mesh | null = null;
+  private arrivalDoorRight: THREE.Mesh | null = null;
+  private arrivalDoorsCloseDelay = 0;
   private noclipWallTex: THREE.CanvasTexture | null = null;
   private noclipNoiseAccum = 0;
   private noclipWallCell: {
@@ -1064,6 +1068,164 @@ export class LevelManager {
 
   getSpawnPosition(): THREE.Vector3 {
     return this.spawnPos.clone();
+  }
+
+  private track<T extends { dispose(): void }>(res: T): T {
+    this.disposables.push(res);
+    return res;
+  }
+
+  /**
+   * エレベーターや扉を通って次のフロアへ来た時、プレイヤーのすぐ背後に
+   * 「乗ってきた到着エレベーター」または「通ってきた入口扉」を配置する。
+   */
+  spawnArrivalPortal(kind: 'elevator' | 'door', fromLabel: string): void {
+    if (!this.currentDef || this.currentLevel === 'level-7') return;
+
+    const floorY = Math.max(0, this.spawnPos.y - 1.6);
+    const group = new THREE.Group();
+    // プレイヤーは yaw=0（-Z向き）でスポーンするため、背後(+Z側)に正面(-Z向き)で配置
+    group.position.set(this.spawnPos.x, floorY, this.spawnPos.z + 1.65);
+
+    if (kind === 'elevator') {
+      const frameMat = this.track(
+        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.32, metalness: 0.78 }),
+      );
+      const doorMat = this.track(
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.28, metalness: 0.82 }),
+      );
+      const cabMat = this.track(
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.35 }),
+      );
+      const ceilLedMat = this.track(
+        new THREE.MeshStandardMaterial({
+          color: 0xfef9c3,
+          emissive: 0xfef08a,
+          emissiveIntensity: 1.35,
+          roughness: 0.2,
+        }),
+      );
+
+      // エレベーターかご外箱（背面・左右・天井）— 開けた駐車場でもしっかり箱として見える
+      const backWall = new THREE.Mesh(this.track(new THREE.BoxGeometry(2.3, 2.8, 0.14)), cabMat);
+      backWall.position.set(0, 1.4, 1.05);
+      group.add(backWall);
+
+      const leftCab = new THREE.Mesh(this.track(new THREE.BoxGeometry(0.14, 2.8, 1.1)), cabMat);
+      leftCab.position.set(-1.12, 1.4, 0.52);
+      group.add(leftCab);
+
+      const rightCab = new THREE.Mesh(this.track(new THREE.BoxGeometry(0.14, 2.8, 1.1)), cabMat);
+      rightCab.position.set(1.12, 1.4, 0.52);
+      group.add(rightCab);
+
+      const cabTop = new THREE.Mesh(this.track(new THREE.BoxGeometry(2.3, 0.16, 1.15)), frameMat);
+      cabTop.position.set(0, 2.74, 0.52);
+      group.add(cabTop);
+
+      const cabFloor = new THREE.Mesh(
+        this.track(new THREE.BoxGeometry(2.15, 0.05, 1.08)),
+        this.track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.2 })),
+      );
+      cabFloor.position.set(0, 0.025, 0.52);
+      group.add(cabFloor);
+
+      // かご内LED照明パネル
+      const ledPanel = new THREE.Mesh(this.track(new THREE.BoxGeometry(1.4, 0.04, 0.55)), ceilLedMat);
+      ledPanel.position.set(0, 2.64, 0.52);
+      group.add(ledPanel);
+
+      // 正面ステンレス枠（左右柱＋上部まぐさ）
+      const leftJamb = new THREE.Mesh(this.track(new THREE.BoxGeometry(0.24, 2.8, 0.22)), frameMat);
+      leftJamb.position.set(-1.02, 1.4, 0);
+      group.add(leftJamb);
+
+      const rightJamb = new THREE.Mesh(this.track(new THREE.BoxGeometry(0.24, 2.8, 0.22)), frameMat);
+      rightJamb.position.set(1.02, 1.4, 0);
+      group.add(rightJamb);
+
+      const header = new THREE.Mesh(this.track(new THREE.BoxGeometry(2.28, 0.44, 0.24)), frameMat);
+      header.position.set(0, 2.58, 0);
+      group.add(header);
+
+      // 両開きスライド扉（到着直後は開いた状態 → 2.6秒後にゆっくり閉じる）
+      const doorGeo = this.track(new THREE.BoxGeometry(0.88, 2.34, 0.07));
+      const leftDoor = new THREE.Mesh(doorGeo, doorMat);
+      leftDoor.position.set(-1.14, 1.18, 0.04);
+      group.add(leftDoor);
+
+      const rightDoor = new THREE.Mesh(doorGeo, doorMat);
+      rightDoor.position.set(1.14, 1.18, 0.04);
+      group.add(rightDoor);
+
+      this.arrivalDoorLeft = leftDoor;
+      this.arrivalDoorRight = rightDoor;
+      this.arrivalDoorsCloseDelay = 2.6;
+
+      // 三菱製エレベーター風の到着表示サイン（扉上部、プレイヤー側 -Z に向ける）
+      const signTex = this.track(createWallNoteTexture(`🛗 ${fromLabel} から到着`));
+      const signMat = this.track(
+        new THREE.MeshBasicMaterial({ map: signTex }),
+      );
+      const signMesh = new THREE.Mesh(this.track(new THREE.PlaneGeometry(1.75, 0.34)), signMat);
+      signMesh.position.set(0, 2.58, -0.13);
+      signMesh.rotation.y = Math.PI;
+      group.add(signMesh);
+
+      // 右側面の操作盤＆到着ランプ（三菱風の澄んだ青緑LED）
+      const panelMesh = new THREE.Mesh(
+        this.track(new THREE.BoxGeometry(0.16, 0.42, 0.04)),
+        this.track(new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.7 })),
+      );
+      panelMesh.position.set(1.02, 1.24, -0.12);
+      group.add(panelMesh);
+
+      const ledDot = new THREE.Mesh(
+        this.track(new THREE.SphereGeometry(0.032, 10, 10)),
+        this.track(
+          new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            emissive: 0x38bdf8,
+            emissiveIntensity: 2.0,
+          }),
+        ),
+      );
+      ledDot.position.set(1.02, 1.32, -0.145);
+      group.add(ledDot);
+    } else {
+      // 扉・ゲート経由で来た時の「ここから来た入口扉」
+      const frameMat = this.track(
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45, metalness: 0.65 }),
+      );
+      const leafMat = this.track(
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.4 }),
+      );
+      const frame = new THREE.Mesh(this.track(new THREE.BoxGeometry(1.56, 2.48, 0.18)), frameMat);
+      frame.position.set(0, 1.24, 0);
+      group.add(frame);
+
+      const leaf = new THREE.Mesh(this.track(new THREE.BoxGeometry(1.26, 2.24, 0.22)), leafMat);
+      leaf.position.set(0, 1.13, 0);
+      group.add(leaf);
+
+      const handle = new THREE.Mesh(
+        this.track(new THREE.BoxGeometry(0.18, 0.05, 0.08)),
+        this.track(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.25 })),
+      );
+      handle.position.set(0.45, 1.08, -0.13);
+      group.add(handle);
+
+      const signTex = this.track(createWallNoteTexture(`🚪 ${fromLabel} から来た入口`));
+      const signMesh = new THREE.Mesh(
+        this.track(new THREE.PlaneGeometry(1.55, 0.32)),
+        this.track(new THREE.MeshBasicMaterial({ map: signTex })),
+      );
+      signMesh.position.set(0, 2.66, -0.1);
+      signMesh.rotation.y = Math.PI;
+      group.add(signMesh);
+    }
+
+    this.root.add(group);
   }
 
   getExitPosition(): THREE.Vector3 {
@@ -4094,6 +4256,15 @@ export class LevelManager {
       pair.left.position.x = moveElevatorDoor(pair.left.position.x, targetLeftX);
       pair.right.position.x = moveElevatorDoor(pair.right.position.x, targetRightX);
     }
+    // 乗ってきた到着エレベーターの扉：到着直後は開いており、約2.6秒後にゆっくり自動で閉まる
+    if (this.arrivalDoorLeft && this.arrivalDoorRight) {
+      if (this.arrivalDoorsCloseDelay > 0) {
+        this.arrivalDoorsCloseDelay = Math.max(0, this.arrivalDoorsCloseDelay - dt);
+      } else {
+        this.arrivalDoorLeft.position.x = moveElevatorDoor(this.arrivalDoorLeft.position.x, -0.44);
+        this.arrivalDoorRight.position.x = moveElevatorDoor(this.arrivalDoorRight.position.x, 0.44);
+      }
+    }
 
     // 避難部屋（シェルター）金属スライド扉の現実的な速度での開閉アニメーション（約1.25秒）
     for (const s of this.shelterRooms) {
@@ -6379,6 +6550,9 @@ export class LevelManager {
     this.extraElevatorDoors = [];
     this.elevatorDoorsTargetOpen = true;
     this.elevatorShaftCells = [];
+    this.arrivalDoorLeft = null;
+    this.arrivalDoorRight = null;
+    this.arrivalDoorsCloseDelay = 0;
     this.noclipWallTex = null;
     this.noclipWallCell = null;
     this.noclipWarpWalls = [];

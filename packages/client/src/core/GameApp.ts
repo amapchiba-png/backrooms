@@ -1143,12 +1143,18 @@ export class GameApp {
     }
   }
 
-  private loadCurrentRouteLevel(level1Stage: 1 | 2 | 3 | 4 = 1): void {
+  private loadCurrentRouteLevel(
+    level1Stage: 1 | 2 | 3 | 4 = 1,
+    arrival?: { kind: 'elevator' | 'door'; fromLabel: string },
+  ): void {
     const levelId = this.activeDifficulty.route[this.currentStepIndex];
     this.lastBlackoutState = false;
     this.shelterCalmTimer = 0;
     this.player.sprintingIntoWallTimer = 0;
     this.levels.load(levelId, level1Stage, level1Stage, this.inventory.roomId);
+    if (arrival) {
+      this.levels.spawnArrivalPortal(arrival.kind, arrival.fromLabel);
+    }
     const def = this.levels.definition!;
     this.syncUnlockedMapIfOwned();
 
@@ -1745,9 +1751,10 @@ export class GameApp {
           : 'Level 1 [4/4] — 停電する2階建て駐車場';
 
       this.broadcastPartyAdvance(this.currentStepIndex, nextStage, narrative, title, true);
+      const fromStageLabel = nextStage === 2 ? 'Level 1 [1/4]' : 'Level 1 [3/4]';
       window.setTimeout(() => {
         this.hud.playLevelTransition(narrative, title, () => {
-          this.loadCurrentRouteLevel(nextStage);
+          this.loadCurrentRouteLevel(nextStage, { kind: 'elevator', fromLabel: fromStageLabel });
           this.audio.playElevatorArrival(nextStage === 2 ? '地下駐車場' : '停電駐車場');
         });
         window.setTimeout(() => {
@@ -1758,6 +1765,7 @@ export class GameApp {
     }
 
     const fromId = this.levels.levelId ?? 'level-3';
+    const fromLabel = fromId.replace('level-', 'Level ');
     const nextStep = this.currentStepIndex + 1;
     const nextLevelId = this.activeDifficulty.route[nextStep];
     if (nextLevelId) {
@@ -1775,7 +1783,7 @@ export class GameApp {
       const arrivalVoiceLabel = nextLevelId.replace('level-', 'レベル');
       this.hud.playLevelTransition(narrative, nextLabel, () => {
         this.currentStepIndex = nextStep;
-        this.loadCurrentRouteLevel(1);
+        this.loadCurrentRouteLevel(1, { kind: 'elevator', fromLabel });
         this.audio.playElevatorArrival(arrivalVoiceLabel);
       });
       window.setTimeout(() => {
@@ -1842,7 +1850,7 @@ export class GameApp {
       this.broadcastPartyAdvance(nextStep, 1, narrative, nextLabel);
       this.hud.playLevelTransition(narrative, nextLabel, () => {
         this.currentStepIndex = nextStep;
-        this.loadCurrentRouteLevel(1);
+        this.loadCurrentRouteLevel(1, { kind: 'door', fromLabel: 'Level 1 [4/4]' });
       });
       window.setTimeout(() => {
         this.levelTransitionLock = false;
@@ -2205,9 +2213,16 @@ export class GameApp {
         0,
         Math.min(this.activeDifficulty.route.length - 1, msg.nextStepIndex),
       );
+      const fromLabelSync = (this.levels.levelId ?? 'level-0').replace('level-', 'Level ');
       this.hud.playLevelTransition(msg.narrative, msg.title, () => {
         this.currentStepIndex = clampedStep;
-        this.loadCurrentRouteLevel(msg.nextLevel1Stage);
+        this.loadCurrentRouteLevel(msg.nextLevel1Stage, {
+          kind: isElevatorSync ? 'elevator' : 'door',
+          fromLabel: fromLabelSync,
+        });
+        if (isElevatorSync) {
+          this.audio.playElevatorArrival();
+        }
       });
       window.setTimeout(() => {
         this.levelTransitionLock = false;
@@ -3795,7 +3810,7 @@ export class GameApp {
           const title = 'Level 1 [3/4] — 暗闇の地下3階立体駐車場';
           this.broadcastPartyAdvance(this.currentStepIndex, 3, narrative, title);
           this.hud.playLevelTransition(narrative, title, () => {
-            this.loadCurrentRouteLevel(3);
+            this.loadCurrentRouteLevel(3, { kind: 'door', fromLabel: 'Level 1 [2/4]' });
           });
           window.setTimeout(() => {
             this.levelTransitionLock = false;
@@ -3807,10 +3822,11 @@ export class GameApp {
         const nextLevelId = this.activeDifficulty.route[nextStep];
         const narrative = this.getTransitionNarrative(def.id, nextLevelId);
         const nextLabel = nextLevelId.replace('level-', 'Level ');
+        const fromDoorLabel = def.id.replace('level-', 'Level ');
         this.broadcastPartyAdvance(nextStep, 1, narrative, nextLabel);
         this.hud.playLevelTransition(narrative, nextLabel, () => {
           this.currentStepIndex = nextStep;
-          this.loadCurrentRouteLevel(1);
+          this.loadCurrentRouteLevel(1, { kind: 'door', fromLabel: fromDoorLabel });
         });
         window.setTimeout(() => {
           this.levelTransitionLock = false;
