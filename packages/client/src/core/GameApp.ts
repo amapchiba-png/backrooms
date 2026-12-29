@@ -265,6 +265,9 @@ export class GameApp {
   /** 出口到達後、「突入するぞ！」を言い切ってから次ステージへ切り替える遷移タイマー */
   private menuStageTransitionPending = false;
   private menuStageTransitionTimer = 0;
+  /** メインメニューのシネマティックフェーズ：開始ムービー → 通常探索 → 終わりの大喜びムービー */
+  private menuMoviePhase: 'intro' | 'explore' | 'outro' = 'intro';
+  private menuMoviePhaseTimer = 0;
   /** 3人が別れて手分け探索するモード */
   private menuSplitExploreTimer = 0;
   private menuSplitExploreCooldown = 16;
@@ -4090,8 +4093,62 @@ export class GameApp {
       this.initMenuMovieStage(this.menuStageIndex);
       return;
     }
+    // 熟練コース最終階層をクリアしたら「終わりの大喜びムービー（outro）」へ！
+    if (this.menuStageIndex + 1 >= skilledRoute.length) {
+      this.startMenuOutroMovie();
+      return;
+    }
     this.menuLevel1Stage = 1;
     this.initMenuMovieStage(this.menuStageIndex + 1);
+  }
+
+  /** 始まりのオープニングムービー：3人がバックルームに落ちて立ち上がり、気合を入れて探索開始！ */
+  private startMenuIntroMovie(): void {
+    this.menuMoviePhase = 'intro';
+    this.menuMoviePhaseTimer = 6.2;
+    this.menuStatusBanner = `🎬 OPENING MOVIE // BACKROOMS 3999 — 迷宮への落下`;
+    this.menuStatusHoldTimer = 6.2;
+    this.mainMenu.setMovieStatus(this.menuStatusBanner);
+    this.startMenuConversation(
+      [
+        { speaker: 'Hazmat-2', text: 'うわっ…ここどこ！？ 黄色い壁紙がずっと続いてるんだけど…', tone: 'alert', emotion: 'scared' },
+        { speaker: 'Hazmat-1', text: '落ち着け、これがバックルームか…3人で協力して絶対に脱出するぞ！', tone: 'item', emotion: 'excited' },
+        { speaker: 'Hazmat-3', text: 'りょ！よし、全員ライト点けて探索スタートだー！！', tone: 'normal', emotion: 'excited' },
+      ],
+      false,
+      true,
+    );
+  }
+
+  /** 終わりのエンディングムービー：3人が並んで「やったー！！」とバンザイジャンプで大喜び！ */
+  private startMenuOutroMovie(): void {
+    this.menuMoviePhase = 'outro';
+    this.menuMoviePhaseTimer = 7.5;
+    this.menuStageTransitionPending = false;
+    const leader = this.menuExplorers[0];
+    if (leader) {
+      // 3人が横一列に綺麗に並んでカメラの方を向き大喜びする
+      const base = leader.pos.clone();
+      this.menuExplorers.forEach((m, i) => {
+        const offsetX = (i - 1) * 1.15;
+        m.pos.set(base.x + offsetX, base.y, base.z);
+        m.yaw = 0;
+        m.downedTimer = 0;
+        m.panicTimer = 0;
+      });
+    }
+    this.menuStatusBanner = `🎉 ENDING MOVIE // 全階層踏破！！ 3人が「やったー！！」と大喜び！`;
+    this.menuStatusHoldTimer = 7.5;
+    this.mainMenu.setMovieStatus(this.menuStatusBanner);
+    this.startMenuConversation(
+      [
+        { speaker: 'Hazmat-2', text: 'やったー！！ついに全部クリアして脱出できたよ！！最高ー！！', tone: 'item', emotion: 'excited' },
+        { speaker: 'Hazmat-3', text: 'マジでやり切ったぜ！！3人とも最高に頑張ったな！！', tone: 'item', emotion: 'excited' },
+        { speaker: 'Hazmat-1', text: 'よくやったなみんな！よし、また次の冒険もこのチームでいこうぜ！', tone: 'normal', emotion: 'excited' },
+      ],
+      false,
+      true,
+    );
   }
 
   private initMenuMovieStage(stageIdx: number): void {
@@ -4235,7 +4292,11 @@ export class GameApp {
       this.menuConversationIsChatter,
     );
     this.menuChatTimer = 3.2;
+    const firstBoot = !this.menuExplorerInitialized;
     this.menuExplorerInitialized = true;
+    if (firstBoot && this.menuStageIndex === 0) {
+      this.startMenuIntroMovie();
+    }
   }
 
   /** 出口・当たり扉に到達した時、まず「突入するぞ！」（別れて探索中なら褒め言葉！）を言い切ってから次ステージへ遷移する */
@@ -5359,6 +5420,101 @@ export class GameApp {
       }
     }
 
+    // シネマティック「始まりムービー (intro)」＆「終わりの大喜びムービー (outro)」の専用演出！
+    if (this.menuMoviePhase === 'intro' || this.menuMoviePhase === 'outro') {
+      this.menuMoviePhaseTimer -= dt;
+      const leader = this.menuExplorers[0];
+      if (leader) {
+        this.menuExplorers.forEach((m, idx) => {
+          m.group.visible = true;
+          const r = m.rig;
+          if (r.reviveHalo) r.reviveHalo.visible = false;
+          if (r.drinkBottle) r.drinkBottle.visible = false;
+          if (r.medkitBox) r.medkitBox.visible = false;
+          if (r.playPad) r.playPad.visible = false;
+
+          if (this.menuMoviePhase === 'intro') {
+            // 始まりムービー：前半はしゃがみからゆっくり立ち上がって周囲確認→後半は拳を突き上げて気合入れ！
+            const prog = 1 - Math.max(0, this.menuMoviePhaseTimer) / 6.2;
+            const standT = Math.min(1, prog / 0.38);
+            m.group.position.copy(m.pos);
+            m.group.rotation.y = m.yaw;
+            r.bodyPivot.position.y = 0.52 + standT * 0.34;
+            r.bodyPivot.rotation.set(-0.45 * (1 - standT), 0, 0);
+            r.leftLeg.rotation.x = 0.9 * (1 - standT);
+            r.rightLeg.rotation.x = 0.9 * (1 - standT);
+            r.leftShin.rotation.x = -1.5 * (1 - standT);
+            r.rightShin.rotation.x = -1.5 * (1 - standT);
+            if (prog > 0.58) {
+              // 気合入れガッツポーズ！
+              const cheer = Math.abs(Math.sin(this.elapsed * 9 + idx)) * 0.22;
+              r.bodyPivot.position.y = 0.86 + cheer;
+              r.leftArm.rotation.x = 2.45 + Math.sin(this.elapsed * 10 + idx) * 0.2;
+              r.leftArm.rotation.z = -0.25;
+              r.leftForearm.rotation.x = 0.2;
+              r.rightArm.rotation.x = 0.45;
+              r.rightForearm.rotation.x = 1.1;
+              r.headGroup.rotation.set(-0.15, Math.sin(this.elapsed * 3 + idx) * 0.25, 0);
+            } else {
+              // キョロキョロ周囲を見回す
+              r.leftArm.rotation.x = 0.3;
+              r.leftArm.rotation.z = 0;
+              r.leftForearm.rotation.x = 0.4;
+              r.rightArm.rotation.x = 0.4;
+              r.rightForearm.rotation.x = 1.1;
+              r.headGroup.rotation.set(0, Math.sin(this.elapsed * 3.8 + idx * 1.3) * 0.72, 0);
+            }
+          } else {
+            // 終わりのムービー：3人が「やったー！！」と両手バンザイ＆ぴょんぴょんジャンプで大喜び！！
+            const jump = Math.abs(Math.sin(this.elapsed * 8.5 + idx * 0.8)) * 0.45;
+            const wave = Math.sin(this.elapsed * 12 + idx) * 0.28;
+            m.group.position.set(m.pos.x, m.pos.y + jump, m.pos.z);
+            m.group.rotation.y = Math.sin(this.elapsed * 2.5 + idx) * 0.2;
+            r.bodyPivot.position.y = 0.86;
+            r.bodyPivot.rotation.set(-0.08, 0, Math.sin(this.elapsed * 7 + idx) * 0.08);
+            r.leftLeg.rotation.x = jump > 0.15 ? 0.35 : 0;
+            r.rightLeg.rotation.x = jump > 0.15 ? -0.25 : 0;
+            r.leftShin.rotation.x = jump > 0.15 ? -0.55 : 0;
+            r.rightShin.rotation.x = jump > 0.15 ? -0.45 : 0;
+            r.leftArm.rotation.x = 2.7 + wave;
+            r.leftArm.rotation.z = -0.35;
+            r.leftForearm.rotation.x = 0.15;
+            r.rightArm.rotation.x = 2.7 - wave;
+            r.rightArm.rotation.z = 0.35;
+            r.rightForearm.rotation.x = 0.15;
+            r.headGroup.rotation.set(-0.2 + Math.sin(this.elapsed * 9) * 0.12, Math.sin(this.elapsed * 4 + idx) * 0.25, 0);
+          }
+        });
+
+        // シネマティックカメラ（ゆっくり回り込む映画風アングル）
+        const angle = this.elapsed * (this.menuMoviePhase === 'outro' ? 0.45 : 0.32);
+        const radius = this.menuMoviePhase === 'outro' ? 4.8 : 5.8;
+        const camH = this.menuMoviePhase === 'outro' ? 2.15 : 2.9;
+        this.camera.position.set(
+          leader.pos.x + Math.sin(angle) * radius,
+          leader.pos.y + camH,
+          leader.pos.z + Math.cos(angle) * radius,
+        );
+        this.camera.lookAt(leader.pos.x, leader.pos.y + 1.15, leader.pos.z);
+        this.mainMenu.setMovieStatus(this.menuStatusBanner);
+        this.mainMenu.setMoviePovMode(false, 100, 100);
+        this.levels.updateLightCulling(this.menuLeaderWorld, dt);
+      }
+
+      if (this.menuMoviePhaseTimer <= 0) {
+        if (this.menuMoviePhase === 'intro') {
+          this.menuMoviePhase = 'explore';
+        } else {
+          // 終わりのムービー終了後、また最初から（オープニングムービー）ループ！
+          this.menuMoviePhase = 'intro';
+          this.menuLevel1Stage = 1;
+          this.menuExplorerInitialized = false;
+          this.initMenuMovieStage(0);
+        }
+      }
+      return;
+    }
+
     // ステージ遷移待ち中（「突入するぞ！」や褒め言葉を言い切ってから次のステージへ切り替える！）
     if (this.menuStageTransitionPending) {
       this.menuStageTransitionTimer -= dt;
@@ -6428,7 +6584,25 @@ export class GameApp {
       if (r.medkitBox) r.medkitBox.visible = false;
       if (r.playPad) r.playPad.visible = false;
 
-      if (m.itemUseAnimTimer > 0) {
+      if (this.menuStageTransitionPending) {
+        // 各ステージクリア時も、次のステージへ突入する直前に3人が「やったー！」とバンザイジャンプして喜ぶ！
+        const cheerJump = Math.abs(Math.sin(this.elapsed * 9.5 + idx * 0.9)) * 0.36;
+        const wave = Math.sin(this.elapsed * 13 + idx) * 0.24;
+        m.group.position.set(m.pos.x, m.pos.y + cheerJump, m.pos.z);
+        r.bodyPivot.position.y = 0.86;
+        r.bodyPivot.rotation.set(0, 0, 0);
+        r.leftLeg.rotation.x = cheerJump > 0.12 ? 0.3 : 0;
+        r.rightLeg.rotation.x = cheerJump > 0.12 ? -0.2 : 0;
+        r.leftShin.rotation.x = cheerJump > 0.12 ? -0.45 : 0;
+        r.rightShin.rotation.x = cheerJump > 0.12 ? -0.4 : 0;
+        r.leftArm.rotation.x = 2.68 + wave;
+        r.leftArm.rotation.z = -0.32;
+        r.leftForearm.rotation.x = 0.15;
+        r.rightArm.rotation.x = 2.68 - wave;
+        r.rightArm.rotation.z = 0.32;
+        r.rightForearm.rotation.x = 0.15;
+        r.headGroup.rotation.set(-0.18, Math.sin(this.elapsed * 4 + idx) * 0.25, 0);
+      } else if (m.itemUseAnimTimer > 0) {
         // アイテム使用中・安全地帯での整理／遊ぶ中の分かりやすい3Dプロップ＆手・顔アニメーション！
         if (m.itemUseAnimKind === 'organize') {
           // 🎒 カバン＆かご整理：体を真っ直ぐ保ったまま、両手を前に出してカバンを整理！
