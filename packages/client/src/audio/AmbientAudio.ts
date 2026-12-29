@@ -263,24 +263,23 @@ export class AmbientAudio {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       const synth = window.speechSynthesis;
-      if (synth.speaking) {
-        // すでに前のセリフを喋っている途中なら緊急セリフのみ割り込む
-        if (tone !== 'alert') return;
-        synth.cancel();
+      // 声はかぶったり連続してもOK！スキップや途中キャンセルせず、出た言葉はすべて喋らせる
+      if (synth.paused) {
+        synth.resume();
       }
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'ja-JP';
-      utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.85));
-      // 3人の隊員ごとに声の高さ・速さを変えて掛け合い感を演出
+      utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.88));
+      // 3人の隊員ごとに声の高さ・速さを変えて掛け合い感を演出（少しテンポ良く全セリフを再生）
       if (speaker === 'Hazmat-1') {
-        utter.pitch = tone === 'alert' ? 1.02 : 0.9;
-        utter.rate = tone === 'alert' ? 1.18 : 1.04;
+        utter.pitch = tone === 'alert' ? 1.04 : 0.9;
+        utter.rate = tone === 'alert' ? 1.24 : 1.12;
       } else if (speaker === 'Hazmat-2') {
-        utter.pitch = tone === 'alert' ? 1.26 : 1.16;
-        utter.rate = tone === 'alert' ? 1.22 : 1.08;
+        utter.pitch = tone === 'alert' ? 1.28 : 1.18;
+        utter.rate = tone === 'alert' ? 1.28 : 1.16;
       } else {
-        utter.pitch = tone === 'alert' ? 1.12 : 1.02;
-        utter.rate = tone === 'alert' ? 1.16 : 1.02;
+        utter.pitch = tone === 'alert' ? 1.14 : 1.02;
+        utter.rate = tone === 'alert' ? 1.22 : 1.1;
       }
       const voices = synth.getVoices();
       const jaVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));

@@ -3943,11 +3943,16 @@ export class GameApp {
     this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${spec.label} — チーム3人で探索中`;
     this.menuStatusHoldTimer = 2.6;
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
-    this.sayMenuSquadLine(
-      'Hazmat-1',
-      `次のエリア「${spec.label}」に入ったぞ！みんな固まって進もう`,
-      'normal',
-    );
+    const enterLines: Array<[string, string]> = [
+      ['Hazmat-1', `次のエリア「${spec.label}」に入ったぞ！みんな固まって進もう`],
+      ['Hazmat-2', `ここが「${spec.label}」か…ライトの電池、まだ余裕ある？`],
+      ['Hazmat-3', `「${spec.label}」に到着！周囲の気配に気をつけて探索しよう`],
+      ['Hazmat-1', `よし、「${spec.label}」だ。はぐれないように声掛け合っていこうぜ`],
+      ['Hazmat-2', `うわ、空気変わったね…「${spec.label}」の出口を早く見つけよう！`],
+      ['Hazmat-3', `「${spec.label}」突入！アイテム見つけたらすぐ共有してな`],
+    ];
+    const [enterSpk, enterTxt] = enterLines[Math.floor(Math.random() * enterLines.length)];
+    this.sayMenuSquadLine(enterSpk, enterTxt, 'normal');
     this.menuChatTimer = 3.8;
     this.menuExplorerInitialized = true;
   }
@@ -3995,7 +4000,16 @@ export class GameApp {
     const exitPos = this.levels.getExitPosition();
     const distToExit = Math.hypot(leader.pos.x - exitPos.x, leader.pos.z - exitPos.z);
     if (this.menuStageTimer >= 24 || distToExit < 2.2) {
-      this.sayMenuSquadLine('Hazmat-2', '出口を見つけた！次のステージへ急ごう！', 'item');
+      const exitLines: Array<[string, string]> = [
+        ['Hazmat-2', '出口を見つけた！次のステージへ急ごう！'],
+        ['Hazmat-1', 'ここが次の階層への抜け道だ！全員ついてこい！'],
+        ['Hazmat-3', 'よし、突破口発見！後ろを確認してから飛び込むぞ！'],
+        ['Hazmat-2', 'やっと出られる！次のエリアも油断しないでいこう！'],
+        ['Hazmat-1', '出口開いたぞ！置いていかれないように急げ！'],
+        ['Hazmat-3', 'ナイス発見！このまま一気に次のフロアへ進もう！'],
+      ];
+      const [eSpk, eTxt] = exitLines[Math.floor(Math.random() * exitLines.length)];
+      this.sayMenuSquadLine(eSpk, eTxt, 'item');
       this.initMenuMovieStage(this.menuStageIndex + 1);
       return;
     }
@@ -4022,6 +4036,15 @@ export class GameApp {
           ['Hazmat-1', 'うわっ、敵が来た！！みんなダッシュで逃げろ！！'],
           ['Hazmat-2', 'すぐ後ろにいる！角を曲がって視線を切ろう！'],
           ['Hazmat-3', 'スタミナ温存して！こっちの通路に逃げ込もう！'],
+          ['Hazmat-1', '足音が近い！振り返るな、前だけ見て走れ！！'],
+          ['Hazmat-2', 'きゃっ、見つかっちゃった！誰かライト照らして！'],
+          ['Hazmat-3', 'やばい、めちゃくちゃ速いぞ！散開して撒こう！'],
+          ['Hazmat-1', 'ジュース飲むなら今だ！全力で振り切るぞ！'],
+          ['Hazmat-2', 'こっちこっち！袋小路に入らないように気をつけて！'],
+          ['Hazmat-3', 'エンティティ接近中！距離を取って安全地帯を探そう！'],
+          ['Hazmat-1', 'くそっ、しつこいな！コーナーを連続で曲がれ！'],
+          ['Hazmat-2', '心臓バクバクする…！お願い、追ってこないで！'],
+          ['Hazmat-3', 'ジャンプでリズム変えて逃げろ！絶対捕まるなよ！'],
         ];
         const [spk, txt] = panicLines[Math.floor(Math.random() * panicLines.length)];
         this.sayMenuSquadLine(spk, txt, 'alert');
@@ -4035,9 +4058,25 @@ export class GameApp {
       this.enemies.repelEnemy(enemyRes.caughtBy, this.levels);
       this.menuStatusBanner = `🩹 ${victim.name} が敵に襲われてうずくまった！仲間が駆けつけて救助中…`;
       this.menuStatusHoldTimer = 3.2;
-      this.sayMenuSquadLine(victim.name, 'くっ…やられた、動けない…！誰か助けて！', 'alert');
+      const downedLines = [
+        'くっ…やられた、動けない…！誰か助けて！',
+        'ううっ、足が…うずくまっちゃった！助けてくれ！',
+        'ごめん、捕まった…！誰か医療キット持ってない！？',
+        'いてて…立ち上がれない！すぐ近くにいるから来てくれ！',
+        'やばい、視界が暗い…！みんな、置いていかないで！',
+        'くそっ、油断した…！誰か手当てを頼む！',
+      ];
+      const rescueLines = [
+        '今行く！医療キットで直ぐに治すから待ってて！',
+        'しっかりしろ！すぐそっちに駆けつけるぞ！',
+        '大丈夫、僕が助けるから動かないで待ってて！',
+        '医療キット用意した！あと数秒で治してやる！',
+        '敵は追い払ったぞ！今すぐ応急処置するからな！',
+        '絶対見捨てない！今そっちへ全力で向かってる！',
+      ];
+      this.sayMenuSquadLine(victim.name, downedLines[Math.floor(Math.random() * downedLines.length)], 'alert');
       const rescuer = this.menuExplorers.find((m) => m !== victim)?.name ?? 'Hazmat-3';
-      this.mainMenu.pushMovieDialogue(rescuer, '今行く！医療キットで直ぐに治すから待ってて！', 'normal');
+      this.sayMenuSquadLine(rescuer, rescueLines[Math.floor(Math.random() * rescueLines.length)], 'normal');
     }
 
     // 各プレイヤーの移動・アイテム獲得・うずくまり/歩行アニメーション
@@ -4062,7 +4101,15 @@ export class GameApp {
         if (m.downedTimer <= 0) {
           this.menuStatusBanner = `💖 ${m.name} が仲間の治療で復活！探索を再開！`;
           this.menuStatusHoldTimer = 2.0;
-          this.sayMenuSquadLine(m.name, 'ありがとう、助かったよ！先へ進もう！', 'item');
+          const reviveLines = [
+            'ありがとう、助かったよ！先へ進もう！',
+            'ふう、なんとか立てた！本当にありがとう！',
+            '医療キット最高だな…！よし、探索を再開しよう！',
+            '危なかった〜！恩に着るよ、次は気をつける！',
+            'もう平気！みんな、また隊列組んで行こうぜ！',
+            '完全に復活した！さあ、出口を探しに行こう！',
+          ];
+          this.sayMenuSquadLine(m.name, reviveLines[Math.floor(Math.random() * reviveLines.length)], 'item');
         }
         return;
       }
@@ -4116,7 +4163,17 @@ export class GameApp {
                 : 'アイテム';
         this.menuStatusBanner = `🎒 ${m.name} が「${label}」をゲット！`;
         this.menuStatusHoldTimer = 2.2;
-        this.sayMenuSquadLine(m.name, `おっ、「${label}」を見つけたよ！回収しておくね`, 'item');
+        const itemLines = [
+          `おっ、「${label}」を見つけたよ！回収しておくね`,
+          `やった！「${label}」が落ちてた！ラッキー！`,
+          `「${label}」をゲット！カバンにしまっておくぞ`,
+          `ここに「${label}」があったよ！あとで役立ちそう！`,
+          `ナイス！「${label}」確保！どんどん集めよう`,
+          `見て見て、「${label}」発見！これは嬉しいな`,
+          `「${label}」を拾ったぞ！まだ近くに何かあるかも`,
+          `おおっ、ちょうど欲しかった「${label}」だ！`,
+        ];
+        this.sayMenuSquadLine(m.name, itemLines[Math.floor(Math.random() * itemLines.length)], 'item');
       }
 
       m.group.position.copy(m.pos);
@@ -4144,10 +4201,10 @@ export class GameApp {
       r.headGroup.rotation.y = Math.sin(this.elapsed * 1.0 + idx * 1.4) * 0.35;
     });
 
-    // 探索中の自然な無線会話（4.4秒おき）
+    // 探索中の自然な無線会話（4.0秒おき・種類豊富！）
     this.menuChatTimer -= dt;
     if (this.menuChatTimer <= 0) {
-      this.menuChatTimer = 4.4 + Math.random() * 2.2;
+      this.menuChatTimer = 3.8 + Math.random() * 2.0;
       const ambientLines: Array<[string, string]> = [
         ['Hazmat-1', 'この角の先に何かあるかも…ライト照らして'],
         ['Hazmat-2', '了解、後ろはちゃんと見張ってるよ'],
@@ -4155,6 +4212,32 @@ export class GameApp {
         ['Hazmat-2', 'さっきの部屋にまだアイテム残ってないかな？'],
         ['Hazmat-1', '地図を確認しつつ出口を探そう'],
         ['Hazmat-3', '正気度が減ったらアーモンドウォーター飲もうな'],
+        ['Hazmat-1', 'この壁紙、どこまでも続いてて方向感覚が狂いそうだ'],
+        ['Hazmat-2', 'ねえ、さっき遠くで足音しなかった？気のせいかな…'],
+        ['Hazmat-3', '電池の残量チェックしとけよ、暗闇は危険だからな'],
+        ['Hazmat-1', 'カバンの空きはまだあるか？かご整理も大事だぞ'],
+        ['Hazmat-2', '医療キットがあると、もしもの時も安心だよね'],
+        ['Hazmat-3', '帰ったら料理開発室で特製料理を作ってもらおうぜ'],
+        ['Hazmat-2', '特製料理って本当に安全性に問題ないのかな…でも美味しいよね！'],
+        ['Hazmat-1', 'パーティープーパーに特製料理を渡すと凄いことになるらしいぞ'],
+        ['Hazmat-3', 'パーティーデストロイヤーってやつだろ？攻撃力が桁違いなんだってな'],
+        ['Hazmat-2', 'クレーンゲームで可愛いぬいぐるみも集めたいな〜'],
+        ['Hazmat-1', 'ウーパールーパーのぬいぐるみがあれば1回助かるから心強いぞ'],
+        ['Hazmat-3', '猫のぬいぐるみは速いけどスタミナが一気に減るから注意な'],
+        ['Hazmat-2', 'コインプッシャーで青いコイン落とせたら大フィーバーだね！'],
+        ['Hazmat-1', '武器開発室のフェイスリング、無口だけど腕は確かだよな'],
+        ['Hazmat-3', '育成ゲームのリーダーがやられてもアーモンドウォーターくれるの優しいよな'],
+        ['Hazmat-2', 'あっ、ジャンプしたら視界が少し高くなって見やすいかも！'],
+        ['Hazmat-1', '壁にペンで目印を書いておけば迷わずに済みそうだな'],
+        ['Hazmat-3', 'トランシーバーの感度は良好だ。いつでも連絡くれ'],
+        ['Hazmat-2', '真の攻略者コースって300階層近くあるんでしょ？凄すぎる…'],
+        ['Hazmat-1', '一歩ずつ着実に進めば、きっと出口にたどり着けるさ'],
+        ['Hazmat-3', 'おっ、床がちょっと湿ってるな…滑らないように気をつけて'],
+        ['Hazmat-2', 'みんなと一緒なら、こんな迷宮でも怖くないよ！'],
+        ['Hazmat-1', 'よし、次の交差点で右と左を軽く確認してから進もう'],
+        ['Hazmat-3', '誰かエネルギーバー余ってない？ちょっとお腹空いてきたな'],
+        ['Hazmat-2', 'ほら、あっちの光が少し違うよ！出口の手がかりかも！'],
+        ['Hazmat-1', '防護服のバイザー曇ってないか？視界は常にクリアにな'],
       ];
       const [spk, txt] = ambientLines[Math.floor(Math.random() * ambientLines.length)];
       this.sayMenuSquadLine(spk, txt, 'normal');
