@@ -2998,6 +2998,9 @@ export class GameApp {
       this.menuSquadRoot.visible = false;
       this.levels.setCeilingVisible(true);
       this.audio.stopRadioVoice();
+      this.camera.up.set(0, 1, 0);
+      this.camera.rotation.order = 'YXZ';
+      this.camera.rotation.z = 0;
     }
 
     if (this.isSpectating) {
@@ -3028,9 +3031,11 @@ export class GameApp {
         new THREE.Vector3(target.position.x, target.position.y + 0.08, target.position.z),
         Math.min(1, dt * 12),
       );
+      this.camera.up.set(0, 1, 0);
       this.camera.rotation.order = 'YXZ';
       this.camera.rotation.y = target.rotationY;
       this.camera.rotation.x = 0;
+      this.camera.rotation.z = 0;
       return;
     }
 

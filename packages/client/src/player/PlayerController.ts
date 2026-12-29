@@ -407,9 +407,11 @@ export class PlayerController {
 
   private syncCamera(): void {
     this.camera.position.copy(this.position);
+    this.camera.up.set(0, 1, 0);
     this.camera.rotation.order = 'YXZ';
     this.camera.rotation.y = this.yaw;
     this.camera.rotation.x = this.pitch;
+    this.camera.rotation.z = 0;
 
     const forward = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);
     this.flashlight.position.copy(this.camera.position);
