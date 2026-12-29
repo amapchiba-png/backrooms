@@ -4,10 +4,18 @@ export default defineConfig({
   base: './',
   build: {
     emptyOutDir: false,
-    minify: false,
-    cssMinify: false,
+    minify: 'esbuild',
+    cssMinify: true,
+    sourcemap: false,
     reportCompressedSize: false,
-    chunkSizeWarningLimit: 1600,
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three'],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

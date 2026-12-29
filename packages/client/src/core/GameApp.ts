@@ -177,8 +177,9 @@ export class GameApp {
     this.camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 120);
     this.camera.position.set(4, 1.6, 4);
 
+    const isMobileLike = window.innerWidth <= 960 || 'ontouchstart' in window;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.5 : 2));
     this.renderer.setSize(width, height);
     this.container.appendChild(this.renderer.domElement);
 
@@ -2699,11 +2700,18 @@ export class GameApp {
   };
 
   private readonly loop = (now: number): void => {
+    this.animationFrameId = requestAnimationFrame(this.loop);
+    if (document.hidden) {
+      this.time.reset(now);
+      return;
+    }
     const dt = this.time.tick(now);
     this.elapsed += dt;
     this.update(dt);
-    this.renderer.render(this.scene, this.camera);
-    this.animationFrameId = requestAnimationFrame(this.loop);
+    // カットシーン再生中は背景の二重3DレンダリングをスキップしてGPU負荷を削減
+    if (this.cutsceneModal.root.classList.contains('hidden')) {
+      this.renderer.render(this.scene, this.camera);
+    }
   };
 
   private update(dt: number): void {
@@ -3331,6 +3339,9 @@ export class GameApp {
         }, 1900);
       }
     }
+
+    // プレイヤーから遠い光源を自動カリングして見た目を落とさずGPUシェーダー負荷を大幅削減
+    this.levels.updateLightCulling(this.player.position, dt);
 
     // ノークリップ壁の近くにいる時だけノイズ音を鳴らす（プレイ画面全体にはノイズを被せず、ノークリップ壁自体が荒いノイズ表示になる）
     const noclipDist = this.levels.getDistanceToNoclipWall(this.player.position);

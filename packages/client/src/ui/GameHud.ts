@@ -66,6 +66,15 @@ export class GameHud {
   private readonly onlineBadgeEl: HTMLSpanElement;
   private readonly flashlightBadgeEl: HTMLSpanElement;
   private readonly sanityHallucinationEl: HTMLDivElement;
+  private smilerFaceEls: HTMLElement[] = [];
+  private lastSanityPct = -1;
+  private lastStaminaPct = -1;
+  private lastOnlineText = '';
+  private lastFlashlightText = '';
+  private lastSpeedText = '';
+  private lastJuiceText = '';
+  private lastDangerOpacity = '';
+  private lastHallucinationCount = -1;
   private readonly miniMapWrapEl: HTMLDivElement;
   private readonly miniMapCanvas: HTMLCanvasElement;
   private readonly miniMapCtx: CanvasRenderingContext2D;
@@ -307,6 +316,7 @@ export class GameHud {
     this.miniMapCtx = this.miniMapCanvas.getContext('2d')!;
     this.miniMapToggleBtn = this.root.querySelector('[data-action="toggle-minimap"]')!;
     this.populateSmilerHallucinations();
+    this.smilerFaceEls = Array.from(this.sanityHallucinationEl.querySelectorAll<HTMLElement>('.smiler-face'));
 
     this.miniMapToggleBtn.addEventListener('click', () => {
       this.miniMapEnabled = !this.miniMapEnabled;
@@ -587,8 +597,16 @@ export class GameHud {
     staminaExhausted: boolean;
     onlinePeers: number;
   }): void {
-    this.sanityBarEl.style.width = `${Math.max(0, Math.min(100, params.sanity))}%`;
-    this.staminaBarEl.style.width = `${Math.max(0, Math.min(100, params.stamina))}%`;
+    const sanityPct = Math.round(Math.max(0, Math.min(100, params.sanity)) * 2) / 2;
+    if (sanityPct !== this.lastSanityPct) {
+      this.lastSanityPct = sanityPct;
+      this.sanityBarEl.style.width = `${sanityPct}%`;
+    }
+    const staminaPct = Math.round(Math.max(0, Math.min(100, params.stamina)) * 2) / 2;
+    if (staminaPct !== this.lastStaminaPct) {
+      this.lastStaminaPct = staminaPct;
+      this.staminaBarEl.style.width = `${staminaPct}%`;
+    }
     this.staminaBarEl.classList.toggle('stamina-infinite', params.isChased || params.juiceEffectTimer > 0);
     this.staminaBarEl.classList.toggle(
       'stamina-exhausted',
@@ -597,18 +615,30 @@ export class GameHud {
     this.chaseBadgeEl.classList.toggle('hidden', !params.isChased);
     this.juiceBadgeEl.classList.toggle('hidden', params.juiceEffectTimer <= 0);
     if (params.juiceEffectTimer > 0) {
-      this.juiceBadgeEl.textContent = `🍊 ジュース効果 (${Math.ceil(params.juiceEffectTimer)}s・スタミナ不減)`;
+      const jt = `🍊 ジュース効果 (${Math.ceil(params.juiceEffectTimer)}s・スタミナ不減)`;
+      if (jt !== this.lastJuiceText) {
+        this.lastJuiceText = jt;
+        this.juiceBadgeEl.textContent = jt;
+      }
     }
     this.exhaustedBadgeEl.classList.toggle(
       'hidden',
       !params.staminaExhausted || params.isChased || params.juiceEffectTimer > 0,
     );
 
-    this.onlineBadgeEl.textContent = `👤 ${this.inventory.playerName} ｜ 🌐 ${this.inventory.roomId} (${params.onlinePeers + 1}人)`;
+    const onlineText = `👤 ${this.inventory.playerName} ｜ 🌐 ${this.inventory.roomId} (${params.onlinePeers + 1}人)`;
+    if (onlineText !== this.lastOnlineText) {
+      this.lastOnlineText = onlineText;
+      this.onlineBadgeEl.textContent = onlineText;
+    }
 
     if (params.speedBoostTimer > 0) {
       this.speedBadgeEl.classList.remove('hidden');
-      this.speedBadgeEl.textContent = `⚡ 速度UP (${Math.ceil(params.speedBoostTimer)}s)`;
+      const st = `⚡ 速度UP (${Math.ceil(params.speedBoostTimer)}s)`;
+      if (st !== this.lastSpeedText) {
+        this.lastSpeedText = st;
+        this.speedBadgeEl.textContent = st;
+      }
     } else {
       this.speedBadgeEl.classList.add('hidden');
     }
@@ -617,26 +647,37 @@ export class GameHud {
     const mins = Math.floor(secs / 60);
     const rem = secs % 60;
     const pct = Math.round((this.inventory.flashlightSeconds / FLASHLIGHT_MAX_SECONDS) * 100);
-    this.flashlightBadgeEl.textContent = `🔦 ${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')} (${pct}%)`;
+    const flText = `🔦 ${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')} (${pct}%)`;
+    if (flText !== this.lastFlashlightText) {
+      this.lastFlashlightText = flText;
+      this.flashlightBadgeEl.textContent = flText;
+    }
     this.flashlightBtn.classList.toggle('active', params.flashlightOn);
     this.flashlightBtn.disabled = !this.inventory.canUseFlashlight();
 
     const dangerAlpha =
       params.nearestEnemyDist < 10 ? Math.max(0, (10 - params.nearestEnemyDist) / 10) * 0.65 : 0;
-    this.dangerVignetteEl.style.opacity = dangerAlpha.toFixed(2);
+    const dangerStr = dangerAlpha.toFixed(2);
+    if (dangerStr !== this.lastDangerOpacity) {
+      this.lastDangerOpacity = dangerStr;
+      this.dangerVignetteEl.style.opacity = dangerStr;
+    }
 
     // 正気度が 1/4（25%）以下になったらスマイラーの顔をたくさん画面に表示して危険を知らせる！
     if (params.sanity <= 25) {
       const severity = Math.max(0, Math.min(1, (25 - params.sanity) / 25));
       this.sanityHallucinationEl.classList.remove('hidden');
       this.sanityHallucinationEl.style.opacity = (0.35 + severity * 0.65).toFixed(2);
-      const faces = this.sanityHallucinationEl.querySelectorAll<HTMLElement>('.smiler-face');
-      const visibleCount = Math.max(4, Math.ceil(4 + severity * (faces.length - 4)));
-      faces.forEach((el, idx) => {
-        el.style.display = idx < visibleCount ? 'block' : 'none';
-      });
+      const visibleCount = Math.max(4, Math.ceil(4 + severity * (this.smilerFaceEls.length - 4)));
+      if (visibleCount !== this.lastHallucinationCount) {
+        this.lastHallucinationCount = visibleCount;
+        for (let idx = 0; idx < this.smilerFaceEls.length; idx++) {
+          this.smilerFaceEls[idx].style.display = idx < visibleCount ? 'block' : 'none';
+        }
+      }
     } else {
       this.sanityHallucinationEl.classList.add('hidden');
+      this.lastHallucinationCount = -1;
     }
   }
 

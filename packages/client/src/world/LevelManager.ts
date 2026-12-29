@@ -139,6 +139,10 @@ const DARK_PHYSICS_LEVELS = new Set(['level-6', 'level-8', 'level-9', 'level-94'
 export class LevelManager {
   readonly root = new THREE.Group();
   readonly wallMeshes: THREE.Mesh[] = [];
+  private scenePointLights: THREE.PointLight[] = [];
+  private lightsIndexed = false;
+  private lightCullTimer = 0;
+  private readonly lightWorldPos = new THREE.Vector3();
   pickups: WorldPickup[] = [];
   worldBasket: WorldBasketEntity | null = null;
   arrivedBird: ArrivedBirdMail | null = null;
@@ -1391,6 +1395,7 @@ export class LevelManager {
       }
     }
 
+    const wallTransforms: Array<{ x: number; y: number; z: number; sy: number }> = [];
     for (let gz = 0; gz < this.gridSize; gz++) {
       for (let gx = 0; gx < this.gridSize; gx++) {
         if (this.grid[gz][gx] === 1) {
@@ -1408,20 +1413,34 @@ export class LevelManager {
             const bHeight = isBorder
               ? 18 + ((gx * 7 + gz * 13) % 10)
               : 10 + ((gx * 11 + gz * 17) % 14);
-            const bGeo = new THREE.BoxGeometry(CELL_SIZE, bHeight, CELL_SIZE);
-            this.disposables.push(bGeo);
-            const building = new THREE.Mesh(bGeo, wallMat);
-            building.position.set(gx * CELL_SIZE, bHeight / 2, gz * CELL_SIZE);
-            this.root.add(building);
-            this.wallMeshes.push(building);
+            wallTransforms.push({ x: gx * CELL_SIZE, y: bHeight / 2, z: gz * CELL_SIZE, sy: bHeight });
           } else {
-            const wall = new THREE.Mesh(wallGeo, wallMat);
-            wall.position.set(gx * CELL_SIZE, WALL_HEIGHT / 2, gz * CELL_SIZE);
-            this.root.add(wall);
-            this.wallMeshes.push(wall);
+            wallTransforms.push({ x: gx * CELL_SIZE, y: WALL_HEIGHT / 2, z: gz * CELL_SIZE, sy: 1 });
           }
         }
       }
+    }
+
+    // 400+枚の通常壁・ビルを1回のドローコール（InstancedMesh）に統合して見た目を保ったまま大幅軽量化
+    if (wallTransforms.length > 0) {
+      const instGeo = isOutdoorCity ? new THREE.BoxGeometry(CELL_SIZE, 1, CELL_SIZE) : wallGeo;
+      if (isOutdoorCity) {
+        this.disposables.push(instGeo);
+      }
+      const instMesh = new THREE.InstancedMesh(instGeo, wallMat, wallTransforms.length);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < wallTransforms.length; i++) {
+        const t = wallTransforms[i];
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.scale.set(1, t.sy, 1);
+        dummy.updateMatrix();
+        instMesh.setMatrixAt(i, dummy.matrix);
+      }
+      instMesh.instanceMatrix.needsUpdate = true;
+      instMesh.computeBoundingSphere();
+      this.root.add(instMesh);
+      this.wallMeshes.push(instMesh);
+      this.disposables.push(instMesh);
     }
 
     this.exitPos.set(bestCell.gx * CELL_SIZE, 1.5, bestCell.gz * CELL_SIZE);
@@ -6064,6 +6083,9 @@ export class LevelManager {
     this.extraExitPositions = [];
     this.extraExitMeshes = [];
     this.extraExitLights = [];
+    this.scenePointLights = [];
+    this.lightsIndexed = false;
+    this.lightCullTimer = 0;
     this.pickups = [];
     this.wallMeshes.length = 0;
     this.mountedNotes = [];
@@ -6083,5 +6105,51 @@ export class LevelManager {
     this.disposables.length = 0;
     this.currentLevel = null;
     this.currentDef = null;
+  }
+
+  /**
+   * プレイヤーから遠く霧に隠れた PointLight を自動カリングし、
+   * 見た目を一切落とさずに WebGL フラグメントシェーダーの光源計算負荷を大幅削減する。
+   */
+  updateLightCulling(playerPos: THREE.Vector3, dt: number): void {
+    if (!this.lightsIndexed) {
+      this.scenePointLights = [];
+      this.root.traverse((obj) => {
+        if (obj instanceof THREE.PointLight) {
+          this.scenePointLights.push(obj);
+        }
+      });
+      this.lightsIndexed = true;
+      this.lightCullTimer = 0.2;
+    }
+
+    if (this.scenePointLights.length <= 8) return;
+
+    this.lightCullTimer += dt;
+    if (this.lightCullTimer < 0.14) return;
+    this.lightCullTimer = 0;
+
+    const scored: Array<{ light: THREE.PointLight; distSq: number; maxRangeSq: number }> = [];
+    for (let i = 0; i < this.scenePointLights.length; i++) {
+      const light = this.scenePointLights[i];
+      light.getWorldPosition(this.lightWorldPos);
+      const dx = this.lightWorldPos.x - playerPos.x;
+      const dy = (this.lightWorldPos.y - playerPos.y) * 2.0; // 別階層の光源を優先的にカリング
+      const dz = this.lightWorldPos.z - playerPos.z;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      const reach = (light.distance > 0 ? light.distance : 22) + 14;
+      scored.push({ light, distSq, maxRangeSq: reach * reach });
+    }
+
+    scored.sort((a, b) => a.distSq - b.distSq);
+    let activeCount = 0;
+    for (let i = 0; i < scored.length; i++) {
+      const item = scored[i];
+      const shouldShow = activeCount < 8 && item.distSq <= item.maxRangeSq;
+      if (item.light.visible !== shouldShow) {
+        item.light.visible = shouldShow;
+      }
+      if (shouldShow) activeCount++;
+    }
   }
 }
