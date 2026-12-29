@@ -69,7 +69,10 @@ export type ClientMessage =
         | 'level2_pursuer'
         | 'map_unlocked'
         | 'level7_boat'
-        | 'breaker_fixed';
+        | 'breaker_fixed'
+        | 'player_corpse'
+        | 'player_downed'
+        | 'player_revived';
       targetId?: string;
       value?: number | boolean;
       x?: number;
@@ -168,7 +171,10 @@ export type ServerMessage =
         | 'level2_pursuer'
         | 'map_unlocked'
         | 'level7_boat'
-        | 'breaker_fixed';
+        | 'breaker_fixed'
+        | 'player_corpse'
+        | 'player_downed'
+        | 'player_revived';
       targetId?: string;
       value?: number | boolean;
       x?: number;

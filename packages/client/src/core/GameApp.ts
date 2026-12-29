@@ -160,6 +160,9 @@ export class GameApp {
   private isTestRoomMode = false;
   private wasInPool = false;
   private greetedFriendlySet = new Set<string>();
+  private selfReviveTimer = 0;
+  private revivingAllyId: string | null = null;
+  private revivingAllyTimer = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -274,6 +277,8 @@ export class GameApp {
       onLookDelta: (dx, dy) => this.player.addLookDelta(dx, dy),
       onSprintChange: (sprinting) => this.player.setTouchSprint(sprinting),
       onSpectateStep: (dir) => this.cycleSpectateTarget(dir),
+      onSelfRevive: () => this.startSelfRevive(),
+      onReviveAlly: () => this.startReviveNearestAlly(),
     });
 
     this.bagModal = new BagModal(this.inventory, {
@@ -1127,9 +1132,21 @@ export class GameApp {
     this.mapViewerModal.open(playerMapPos, allyMarkers);
   }
 
-  private getAllyMapMarkers(): Array<{ levelKey: string; gx: number; gz: number; name: string }> {
+  private getAllyMapMarkers(): Array<{
+    levelKey: string;
+    gx: number;
+    gz: number;
+    floorIndex?: number;
+    name: string;
+  }> {
     const curKey = this.getCurrentLevelKey();
-    const result: Array<{ levelKey: string; gx: number; gz: number; name: string }> = [];
+    const result: Array<{
+      levelKey: string;
+      gx: number;
+      gz: number;
+      floorIndex?: number;
+      name: string;
+    }> = [];
     for (const p of this.lastServerPlayers) {
       if (p.id === this.myServerPlayerId) continue;
       if ((p.levelKey ?? 'menu') !== curKey) continue;
@@ -1137,7 +1154,13 @@ export class GameApp {
         new THREE.Vector3(p.position.x, p.position.y, p.position.z),
       );
       if (g) {
-        result.push({ levelKey: g.levelKey, gx: g.gx, gz: g.gz, name: p.name });
+        result.push({
+          levelKey: g.levelKey,
+          gx: g.gx,
+          gz: g.gz,
+          floorIndex: g.floorIndex,
+          name: p.name,
+        });
       }
     }
     return result;
@@ -1584,7 +1607,10 @@ export class GameApp {
       | 'level2_pursuer'
       | 'map_unlocked'
       | 'level7_boat'
-      | 'breaker_fixed',
+      | 'breaker_fixed'
+      | 'player_corpse'
+      | 'player_downed'
+      | 'player_revived',
     targetId?: string,
     value?: number | boolean,
     pos?: { x: number; y: number; z: number },
@@ -1619,7 +1645,10 @@ export class GameApp {
       | 'level2_pursuer'
       | 'map_unlocked'
       | 'level7_boat'
-      | 'breaker_fixed';
+      | 'breaker_fixed'
+      | 'player_corpse'
+      | 'player_downed'
+      | 'player_revived';
     targetId?: string;
     value?: number | boolean;
     x?: number;
@@ -1726,6 +1755,31 @@ export class GameApp {
         }
       }
     } else if (
+      msg.event === 'player_corpse' &&
+      typeof msg.x === 'number' &&
+      typeof msg.y === 'number' &&
+      typeof msg.z === 'number'
+    ) {
+      const name = msg.targetId || 'Wanderer';
+      this.levels.spawnPlayerCorpse(new THREE.Vector3(msg.x, msg.y, msg.z), name);
+      this.hud.showToast(`💀 ${name} が倒れてしまった…`, 3200);
+    } else if (
+      msg.event === 'player_downed' &&
+      msg.targetId &&
+      typeof msg.x === 'number' &&
+      typeof msg.y === 'number' &&
+      typeof msg.z === 'number'
+    ) {
+      const [pid, pname] = msg.targetId.split('|');
+      this.levels.setDownedAlly(pid || msg.targetId, pname || '仲間', new THREE.Vector3(msg.x, msg.y, msg.z));
+      this.hud.showToast(`🩹 ${pname || '仲間'} がうずくまっています！近づいて蘇生しよう！`, 3400);
+    } else if (msg.event === 'player_revived' && msg.targetId) {
+      this.levels.removeDownedAlly(msg.targetId);
+      const myId = this.myServerPlayerId || this.inventory.playerName;
+      if (msg.targetId === myId && this.player.isDowned) {
+        this.completeReviveSelf('💖 仲間に蘇生してもらった！');
+      }
+    } else if (
       msg.event === 'level7_boat' &&
       this.levels.level7 &&
       typeof msg.x === 'number' &&
@@ -1744,12 +1798,10 @@ export class GameApp {
     forElevatorCoop = false,
   ): void {
     if (!this.network.isConnected) return;
-    const isEasyToHard =
-      this.activeDifficulty.id === 'easy' || this.activeDifficulty.id === 'hard';
     const party = this.inventory.partyName.trim();
 
-    // 1. 簡単〜難しいのパーティー進行共有
-    if (party && isEasyToHard) {
+    // 1. 全難易度でパーティーの誰か1人が次のステージへ進むとパーティー全員が一緒に進む！
+    if (party) {
       this.network.send({
         type: 'party_advance',
         partyName: party,
@@ -1784,13 +1836,17 @@ export class GameApp {
     if ((this.mode !== 'playing' && !this.isSpectating) || this.levelTransitionLock) return;
 
     const isElevatorSync = msg.partyName === `__ELEVATOR__:${this.getCurrentLevelKey()}`;
-    const isEasyToHard =
-      this.activeDifficulty.id === 'easy' || this.activeDifficulty.id === 'hard';
     const myParty = this.inventory.partyName.trim();
-    const isPartyMatch = Boolean(myParty) && isEasyToHard && myParty === msg.partyName;
+    const isPartyMatch = Boolean(myParty) && myParty === msg.partyName;
 
     if (!isElevatorSync && !isPartyMatch) return;
 
+    // ダウン中・観戦中でもパーティー進行で次のステージへ復帰！
+    if (this.player.isDowned) {
+      this.player.isDowned = false;
+      this.selfReviveTimer = 0;
+      this.hud.setDownedUi({ isDowned: false, canSelfRevive: false, reviveProgress: 0, revivingNow: false });
+    }
     if (this.isSpectating) {
       this.isSpectating = false;
       this.spectateTargetId = null;
@@ -2788,7 +2844,7 @@ export class GameApp {
       {
         blackoutOnlySmiler: isLevel1Stage4,
         blackoutActive: this.levels.level1Blackout,
-        playerInSafeRefuge: playerInRefuge,
+        playerInSafeRefuge: playerInRefuge || this.player.isDowned,
         flashlightOn: this.player.flashlightOn,
         playerYaw: this.player.yaw,
         stealthMultiplier: this.inventory.hasMiniPlushEquipped() ? 0.55 : 1.0,
@@ -2974,24 +3030,78 @@ export class GameApp {
           );
         } else {
           this.audio.playDanger();
-          this.triggerGameOver();
+          this.handlePlayerHit();
           return;
         }
       } else {
         this.audio.playDanger();
-        this.triggerGameOver();
+        this.handlePlayerHit();
         return;
       }
     }
 
-    // 正気度が 0 になったら死亡！
-    if (this.player.sanity <= 0 && !this.levelTransitionLock) {
+    // 正気度が 0 になったら死亡／ダウン！
+    if (this.player.sanity <= 0 && !this.levelTransitionLock && !this.player.isDowned) {
       this.audio.playDanger();
-      this.triggerGameOver(
+      this.handlePlayerHit(
         'SANITY DEPLETED...',
         '正気度が尽きて闇に呑み込まれてしまった…。正気度が1/4以下（スマイラーの顔が出始めたら）アーモンドウォーターを飲んで回復しよう！',
       );
       return;
+    }
+
+    // ダウン（うずくまり）中および味方蘇生の進行更新
+    if (this.player.isDowned) {
+      const sameLevelAllies = this.getAllyMapMarkers();
+      const hasPartyAlliesHere = Boolean(this.inventory.partyName.trim()) && sameLevelAllies.length > 0;
+      const canSelfRevive = !hasPartyAlliesHere;
+      if (this.selfReviveTimer > 0) {
+        this.selfReviveTimer += dt;
+        const prog = Math.min(1, this.selfReviveTimer / 8.0);
+        this.hud.setDownedUi({
+          isDowned: true,
+          canSelfRevive,
+          reviveProgress: prog,
+          revivingNow: true,
+        });
+        if (this.selfReviveTimer >= 8.0) {
+          this.completeReviveSelf('🩹 時間をかけて自力で立ち上がった！');
+        }
+      } else {
+        this.hud.setDownedUi({
+          isDowned: true,
+          canSelfRevive,
+          reviveProgress: 0,
+          revivingNow: false,
+        });
+      }
+      this.hud.setReviveAllyPrompt(null);
+    } else {
+      this.hud.setDownedUi({ isDowned: false, canSelfRevive: false, reviveProgress: 0, revivingNow: false });
+      const nearDowned = this.levels.getNearestDownedAlly(this.player.position, 3.2);
+      if (nearDowned) {
+        if (this.revivingAllyId === nearDowned.id) {
+          this.revivingAllyTimer += dt;
+          const prog = Math.min(1, this.revivingAllyTimer / 6.0);
+          this.hud.setReviveAllyPrompt(nearDowned.name, prog);
+          if (this.revivingAllyTimer >= 6.0) {
+            this.levels.removeDownedAlly(nearDowned.id);
+            this.broadcastWorldEvent('player_revived', nearDowned.id);
+            this.revivingAllyId = null;
+            this.revivingAllyTimer = 0;
+            this.audio.playPickup();
+            this.hud.showToast(`💖 ${nearDowned.name} を蘇生した！`, 3000);
+          }
+        } else {
+          this.revivingAllyId = null;
+          this.revivingAllyTimer = 0;
+          this.hud.setReviveAllyPrompt(nearDowned.name, 0);
+        }
+      } else {
+        this.revivingAllyId = null;
+        this.revivingAllyTimer = 0;
+        this.hud.setReviveAllyPrompt(null);
+      }
     }
 
     // Level 3 配電盤の残り数HUD表示
@@ -3271,6 +3381,61 @@ export class GameApp {
     const nextIdx = idx === -1 ? 0 : (idx + dir + peers.length) % peers.length;
     this.spectateTargetId = peers[nextIdx].id;
     this.hud.setSpectatorUi(true, peers[nextIdx].name);
+  }
+
+  private handlePlayerHit(customTitle?: string, customSubtitle?: string): void {
+    // 低確率（20%）で即死して死体を地面に置く ／ 高確率（80%）で地面にうずくまり敵に襲われなくなる！
+    if (Math.random() < 0.2) {
+      const pos = this.player.position.clone();
+      this.levels.spawnPlayerCorpse(pos, this.inventory.playerName);
+      this.broadcastWorldEvent('player_corpse', this.inventory.playerName, true, {
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+      });
+      this.triggerGameOver(customTitle, customSubtitle);
+      return;
+    }
+
+    this.player.isDowned = true;
+    this.selfReviveTimer = 0;
+    const myId = this.myServerPlayerId || this.inventory.playerName;
+    this.broadcastWorldEvent('player_downed', `${myId}|${this.inventory.playerName}`, true, {
+      x: this.player.position.x,
+      y: this.player.position.y,
+      z: this.player.position.z,
+    });
+    this.hud.showToast(
+      '🩹 地面にうずくまった！敵には襲われません（蘇生には時間がかかります）',
+      3800,
+    );
+  }
+
+  private startSelfRevive(): void {
+    if (!this.player.isDowned || this.selfReviveTimer > 0) return;
+    this.selfReviveTimer = 0.01;
+    this.hud.showToast('🩹 自力蘇生を開始しました…（8秒かかります）', 2400);
+  }
+
+  private startReviveNearestAlly(): void {
+    if (this.player.isDowned) return;
+    const nearDowned = this.levels.getNearestDownedAlly(this.player.position, 3.2);
+    if (!nearDowned || this.revivingAllyId === nearDowned.id) return;
+    this.revivingAllyId = nearDowned.id;
+    this.revivingAllyTimer = 0.01;
+    this.hud.showToast(`💖 ${nearDowned.name} の蘇生を開始！（6秒間そばにいてください）`, 2600);
+  }
+
+  private completeReviveSelf(message: string): void {
+    this.player.isDowned = false;
+    this.selfReviveTimer = 0;
+    this.player.sanity = Math.max(45, this.player.sanity);
+    this.player.invincibleTimer = 4.0;
+    this.hud.setDownedUi({ isDowned: false, canSelfRevive: false, reviveProgress: 0, revivingNow: false });
+    const myId = this.myServerPlayerId || this.inventory.playerName;
+    this.broadcastWorldEvent('player_revived', myId);
+    this.audio.playPickup();
+    this.hud.showToast(message, 3200);
   }
 
   private triggerGameOver(

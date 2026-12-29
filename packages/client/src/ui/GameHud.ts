@@ -41,6 +41,8 @@ export interface GameHudCallbacks {
   onLookDelta: (dx: number, dy: number) => void;
   onSprintChange: (sprinting: boolean) => void;
   onSpectateStep: (dir: -1 | 1) => void;
+  onSelfRevive: () => void;
+  onReviveAlly: () => void;
 }
 
 export class GameHud {
@@ -89,6 +91,11 @@ export class GameHud {
   private readonly randomDoorBtn: HTMLButtonElement;
   private readonly cardboardBtn: HTMLButtonElement;
   private readonly breakerBtn: HTMLButtonElement;
+  private readonly reviveAllyBtn: HTMLButtonElement;
+  private readonly downedOverlayEl: HTMLDivElement;
+  private readonly downedMsgEl: HTMLDivElement;
+  private readonly downedProgressEl: HTMLDivElement;
+  private readonly selfReviveBtn: HTMLButtonElement;
   private readonly boatBtn: HTMLButtonElement;
   private readonly helmetBtn: HTMLButtonElement;
   private readonly diveBtn: HTMLButtonElement;
@@ -198,10 +205,18 @@ export class GameHud {
 
       <div class="hud-minimap-wrap hidden" data-minimap-wrap>
         <div class="hud-minimap-head">
-          <span>🗺️ ミニ地図</span>
+          <span data-minimap-title>🗺️ ミニ地図</span>
           <button type="button" class="hud-minimap-close" data-action="close-minimap" title="ミニ地図を隠す">✕</button>
         </div>
         <canvas class="hud-minimap-canvas" width="144" height="144" data-minimap-canvas></canvas>
+      </div>
+
+      <div class="downed-overlay hidden" data-downed-overlay style="position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:35;background:rgba(15,23,42,0.92);border:2px solid #38bdf8;border-radius:14px;padding:12px 18px;text-align:center;color:#f8fafc;min-width:260px;max-width:92vw;box-shadow:0 8px 28px rgba(0,0,0,0.7);pointer-events:auto;">
+        <div data-downed-msg style="font-size:13.5px;font-weight:700;margin-bottom:8px;">🩹 地面にうずくまっています（敵には襲われません）</div>
+        <div style="height:8px;background:#1e293b;border-radius:999px;overflow:hidden;margin-bottom:10px;">
+          <div data-downed-progress style="height:100%;width:0%;background:#38bdf8;transition:width 0.1s linear;"></div>
+        </div>
+        <button type="button" class="btn btn-accent btn-small hidden" data-action="self-revive">🩹 自力で蘇生する（8秒）</button>
       </div>
 
       <div class="crosshair">+</div>
@@ -215,6 +230,7 @@ export class GameHud {
         <button class="btn btn-primary hidden" data-action="try-random-door">🚪 この扉を開ける</button>
         <button class="btn btn-accent hidden" data-action="open-cardboard">📦 段ボールを開ける（ランダムアイテム）</button>
         <button class="btn btn-primary hidden" data-action="fix-breaker">⚡ 配電盤を修理する (0/9)</button>
+        <button class="btn btn-accent hidden" data-action="revive-ally">💖 仲間を蘇生する（6秒）</button>
         <button class="btn btn-primary hidden" data-action="toggle-boat">🚣 ボートに乗る</button>
         <button class="btn btn-accent hidden" data-action="toggle-helmet">🤿 潜水用ヘルメットを着ける</button>
         <button class="btn btn-primary hidden" data-action="dive-underwater">⬇ 海に潜る（水中洞窟へ）</button>
@@ -329,6 +345,11 @@ export class GameHud {
     this.randomDoorBtn = this.root.querySelector('[data-action="try-random-door"]')!;
     this.cardboardBtn = this.root.querySelector('[data-action="open-cardboard"]')!;
     this.breakerBtn = this.root.querySelector('[data-action="fix-breaker"]')!;
+    this.reviveAllyBtn = this.root.querySelector('[data-action="revive-ally"]')!;
+    this.downedOverlayEl = this.root.querySelector('[data-downed-overlay]')!;
+    this.downedMsgEl = this.root.querySelector('[data-downed-msg]')!;
+    this.downedProgressEl = this.root.querySelector('[data-downed-progress]')!;
+    this.selfReviveBtn = this.root.querySelector('[data-action="self-revive"]')!;
     this.boatBtn = this.root.querySelector('[data-action="toggle-boat"]')!;
     this.helmetBtn = this.root.querySelector('[data-action="toggle-helmet"]')!;
     this.diveBtn = this.root.querySelector('[data-action="dive-underwater"]')!;
@@ -408,6 +429,12 @@ export class GameHud {
     });
     this.breakerBtn.addEventListener('click', () => {
       this.callbacks.onFixBreaker();
+    });
+    this.reviveAllyBtn.addEventListener('click', () => {
+      this.callbacks.onReviveAlly();
+    });
+    this.selfReviveBtn.addEventListener('click', () => {
+      this.callbacks.onSelfRevive();
     });
     this.boatBtn.addEventListener('click', () => {
       this.callbacks.onToggleBoat();
@@ -627,8 +654,41 @@ export class GameHud {
     this.breakerBadgeEl.classList.toggle('all-fixed', rem === 0);
   }
 
+  setDownedUi(opts: {
+    isDowned: boolean;
+    canSelfRevive: boolean;
+    reviveProgress: number; // 0..1
+    revivingNow: boolean;
+  }): void {
+    this.downedOverlayEl.classList.toggle('hidden', !opts.isDowned);
+    if (!opts.isDowned) return;
+    this.downedProgressEl.style.width = `${Math.round(Math.max(0, Math.min(1, opts.reviveProgress)) * 100)}%`;
+    if (opts.revivingNow) {
+      this.downedMsgEl.textContent = `🩹 蘇生中... (${Math.round(opts.reviveProgress * 100)}%)`;
+      this.selfReviveBtn.classList.add('hidden');
+    } else if (opts.canSelfRevive) {
+      this.downedMsgEl.textContent = '🩹 地面にうずくまっています（敵に襲われません・仲間不在のため自力蘇生可）';
+      this.selfReviveBtn.classList.remove('hidden');
+    } else {
+      this.downedMsgEl.textContent = '🩹 地面にうずくまっています（敵に襲われません・仲間の蘇生を待っています…）';
+      this.selfReviveBtn.classList.add('hidden');
+    }
+  }
+
+  setReviveAllyPrompt(allyName: string | null, progress = 0): void {
+    if (!allyName) {
+      this.reviveAllyBtn.classList.add('hidden');
+      return;
+    }
+    this.reviveAllyBtn.classList.remove('hidden');
+    this.reviveAllyBtn.textContent =
+      progress > 0
+        ? `💖 ${allyName} を蘇生中... (${Math.round(progress * 100)}%)`
+        : `💖 ${allyName} を蘇生する（6秒）`;
+  }
+
   /**
-   * プレイ画面の小さいミニ地図をリアルタイム描画（現在地＋向いている方向矢印＋出口＋配電盤）
+   * プレイ画面の小さいミニ地図をリアルタイム描画（現在地＋向いている方向矢印＋出口＋配電盤＋階層対応）
    */
   updateMiniMap(
     map: {
@@ -640,14 +700,36 @@ export class GameHud {
       exitGz: number;
       extraExits?: Array<{ gx: number; gz: number }>;
       breakers?: Array<{ gx: number; gz: number; fixed: boolean }>;
+      floors?: Array<{
+        label: string;
+        grid: number[][];
+        spawnGx?: number;
+        spawnGz?: number;
+        exitGx?: number;
+        exitGz?: number;
+      }>;
     } | null,
-    playerPos: { levelKey: string; gx: number; gz: number } | null,
+    playerPos: { levelKey: string; gx: number; gz: number; floorIndex?: number } | null,
     playerYaw: number,
-    allies: Array<{ levelKey: string; gx: number; gz: number; name: string }> = [],
+    allies: Array<{ levelKey: string; gx: number; gz: number; floorIndex?: number; name: string }> = [],
   ): void {
-    if (!this.miniMapEnabled || !map || !map.grid || map.grid.length === 0) {
+    if (!this.miniMapEnabled || !map) {
       this.miniMapWrapEl.classList.add('hidden');
       return;
+    }
+    const flIdx = playerPos?.floorIndex ?? 0;
+    const floorLayer =
+      map.floors && map.floors.length > 0
+        ? map.floors[Math.min(flIdx, map.floors.length - 1)]
+        : null;
+    const activeGrid = floorLayer ? floorLayer.grid : map.grid;
+    if (!activeGrid || activeGrid.length === 0) {
+      this.miniMapWrapEl.classList.add('hidden');
+      return;
+    }
+    const titleEl = this.root.querySelector('[data-minimap-title]');
+    if (titleEl) {
+      titleEl.textContent = floorLayer ? `🗺️ ミニ地図 (${floorLayer.label})` : '🗺️ ミニ地図';
     }
     this.miniMapWrapEl.classList.remove('hidden');
     this.miniMapToggleBtn.classList.add('btn-primary');
@@ -664,14 +746,14 @@ export class GameHud {
     ctx.fillStyle = '#090f1d';
     ctx.fillRect(0, 0, W, H);
 
-    const rows = map.grid.length;
-    const cols = map.grid[0].length;
+    const rows = activeGrid.length;
+    const cols = activeGrid[0].length;
     const cellW = W / cols;
     const cellH = H / rows;
 
     for (let z = 0; z < rows; z++) {
       for (let x = 0; x < cols; x++) {
-        const cell = map.grid[z][x];
+        const cell = activeGrid[z][x];
         ctx.fillStyle =
           cell === 1
             ? '#334155'
@@ -687,11 +769,16 @@ export class GameHud {
     }
 
     // Exits (green)
-    ctx.fillStyle = '#22c55e';
-    ctx.beginPath();
-    ctx.arc((map.exitGx + 0.5) * cellW, (map.exitGz + 0.5) * cellH, Math.max(2.5, cellW * 0.36), 0, Math.PI * 2);
-    ctx.fill();
-    if (map.extraExits) {
+    const eGx = floorLayer ? floorLayer.exitGx : map.exitGx;
+    const eGz = floorLayer ? floorLayer.exitGz : map.exitGz;
+    if (eGx !== undefined && eGz !== undefined) {
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc((eGx + 0.5) * cellW, (eGz + 0.5) * cellH, Math.max(2.5, cellW * 0.36), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (!floorLayer && map.extraExits) {
+      ctx.fillStyle = '#22c55e';
       for (const ex of map.extraExits) {
         ctx.beginPath();
         ctx.arc((ex.gx + 0.5) * cellW, (ex.gz + 0.5) * cellH, Math.max(2.2, cellW * 0.32), 0, Math.PI * 2);
@@ -712,6 +799,7 @@ export class GameHud {
     // Teammates / allies live markers (bright cyan dots)
     for (const ally of allies) {
       if (ally.levelKey !== map.levelId) continue;
+      if (floorLayer && (ally.floorIndex ?? 0) !== flIdx) continue;
       const ax = Math.max(0, Math.min(cols - 1, ally.gx));
       const az = Math.max(0, Math.min(rows - 1, ally.gz));
       const cx = (ax + 0.5) * cellW;

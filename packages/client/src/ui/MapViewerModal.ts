@@ -8,9 +8,11 @@ export class MapViewerModal {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly infoEl: HTMLDivElement;
+  private readonly floorTabsEl: HTMLDivElement;
   private selectedLevelId: string | null = null;
-  private currentPlayerPos: { levelKey: string; gx: number; gz: number } | null = null;
-  private allyMarkers: Array<{ levelKey: string; gx: number; gz: number; name: string }> = [];
+  private selectedFloorIndex = 0;
+  private currentPlayerPos: { levelKey: string; gx: number; gz: number; floorIndex?: number } | null = null;
+  private allyMarkers: Array<{ levelKey: string; gx: number; gz: number; floorIndex?: number; name: string }> = [];
 
   constructor(inventory: InventoryManager, onClose: () => void) {
     this.inventory = inventory;
@@ -32,6 +34,7 @@ export class MapViewerModal {
         </div>
 
         <div class="map-tabs" data-map-tabs></div>
+        <div class="map-tabs" data-map-floor-tabs style="margin-top:4px;"></div>
         <div class="map-canvas-wrap">
           <canvas width="360" height="360" class="map-viewer-canvas"></canvas>
         </div>
@@ -40,6 +43,7 @@ export class MapViewerModal {
     `;
 
     this.tabsEl = this.root.querySelector('[data-map-tabs]')!;
+    this.floorTabsEl = this.root.querySelector('[data-map-floor-tabs]')!;
     this.canvas = this.root.querySelector('canvas')!;
     this.ctx = this.canvas.getContext('2d')!;
     this.infoEl = this.root.querySelector('[data-map-info]')!;
@@ -55,13 +59,14 @@ export class MapViewerModal {
   }
 
   open(
-    playerPos?: { levelKey: string; gx: number; gz: number } | null,
-    allies: Array<{ levelKey: string; gx: number; gz: number; name: string }> = [],
+    playerPos?: { levelKey: string; gx: number; gz: number; floorIndex?: number } | null,
+    allies: Array<{ levelKey: string; gx: number; gz: number; floorIndex?: number; name: string }> = [],
   ): void {
     this.currentPlayerPos = playerPos ?? null;
     this.allyMarkers = allies;
     if (this.currentPlayerPos && this.inventory.unlockedMaps[this.currentPlayerPos.levelKey]) {
       this.selectedLevelId = this.currentPlayerPos.levelKey;
+      this.selectedFloorIndex = this.currentPlayerPos.floorIndex ?? 0;
     }
     this.root.classList.remove('hidden');
     this.render();
@@ -100,19 +105,42 @@ export class MapViewerModal {
       btn.textContent = `${m.levelNumber}`;
       btn.addEventListener('click', () => {
         this.selectedLevelId = m.levelId;
+        this.selectedFloorIndex =
+          this.currentPlayerPos && this.currentPlayerPos.levelKey === m.levelId
+            ? (this.currentPlayerPos.floorIndex ?? 0)
+            : 0;
         this.render();
       });
       this.tabsEl.appendChild(btn);
     }
 
     const active = this.inventory.unlockedMaps[this.selectedLevelId];
+    this.floorTabsEl.innerHTML = '';
     if (active) {
+      if (active.floors && active.floors.length > 0) {
+        if (this.selectedFloorIndex >= active.floors.length) this.selectedFloorIndex = 0;
+        active.floors.forEach((fl, idx) => {
+          const fBtn = document.createElement('button');
+          fBtn.type = 'button';
+          fBtn.className = `btn btn-small ${idx === this.selectedFloorIndex ? 'btn-accent' : 'btn-secondary'}`;
+          fBtn.textContent = `🏢 ${fl.label}`;
+          fBtn.addEventListener('click', () => {
+            this.selectedFloorIndex = idx;
+            this.render();
+          });
+          this.floorTabsEl.appendChild(fBtn);
+        });
+      }
       this.drawMap(active);
+      const floorNote =
+        active.floors && active.floors[this.selectedFloorIndex]
+          ? `【${active.floors[this.selectedFloorIndex].label}】`
+          : '';
       const breakerNote =
         active.breakers && active.breakers.length > 0
           ? `<br/>⚡ 配電盤: 残り <strong>${active.breakers.filter((b) => !b.fixed).length}</strong> / ${active.breakers.length}個（🟡 未修理 ／ 🟢 修理済）`
           : '';
-      this.infoEl.innerHTML = `<strong>${active.levelNumber}: ${active.name}</strong><br/>${active.hint}${breakerNote}<br/>🔴 自分 ／ 🩵 味方 ／ 🟦 スタート ／ 🟩 出口 ／ 💧 プール・海 ／ 🟧 安全地帯・家`;
+      this.infoEl.innerHTML = `<strong>${active.levelNumber} ${floorNote}: ${active.name}</strong><br/>${active.hint}${breakerNote}<br/>🔴 自分 ／ 🩵 味方 ／ 🟦 スタート ／ 🟩 出口 ／ 💧 スロープ・プール・海 ／ 🟧 安全地帯・家`;
     }
   }
 
@@ -124,7 +152,11 @@ export class MapViewerModal {
     ctx.fillStyle = '#090f1d';
     ctx.fillRect(0, 0, W, H);
 
-    const grid = map.grid;
+    const floorLayer =
+      map.floors && map.floors.length > 0
+        ? map.floors[Math.min(this.selectedFloorIndex, map.floors.length - 1)]
+        : null;
+    const grid = floorLayer ? floorLayer.grid : map.grid;
     if (!grid || grid.length === 0) {
       ctx.fillStyle = '#7dd3fc';
       ctx.font = 'bold 16px sans-serif';
@@ -156,17 +188,26 @@ export class MapViewerModal {
     }
 
     // Spawn marker (blue)
-    ctx.fillStyle = '#2563eb';
-    ctx.beginPath();
-    ctx.arc((map.spawnGx + 0.5) * cellW, (map.spawnGz + 0.5) * cellH, Math.max(3.5, cellW * 0.35), 0, Math.PI * 2);
-    ctx.fill();
+    const sGx = floorLayer ? floorLayer.spawnGx : map.spawnGx;
+    const sGz = floorLayer ? floorLayer.spawnGz : map.spawnGz;
+    if (sGx !== undefined && sGz !== undefined) {
+      ctx.fillStyle = '#2563eb';
+      ctx.beginPath();
+      ctx.arc((sGx + 0.5) * cellW, (sGz + 0.5) * cellH, Math.max(3.5, cellW * 0.35), 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Primary & extra exit markers (green)
-    ctx.fillStyle = '#22c55e';
-    ctx.beginPath();
-    ctx.arc((map.exitGx + 0.5) * cellW, (map.exitGz + 0.5) * cellH, Math.max(4, cellW * 0.38), 0, Math.PI * 2);
-    ctx.fill();
-    if (map.extraExits) {
+    const eGx = floorLayer ? floorLayer.exitGx : map.exitGx;
+    const eGz = floorLayer ? floorLayer.exitGz : map.exitGz;
+    if (eGx !== undefined && eGz !== undefined) {
+      ctx.fillStyle = '#22c55e';
+      ctx.beginPath();
+      ctx.arc((eGx + 0.5) * cellW, (eGz + 0.5) * cellH, Math.max(4, cellW * 0.38), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (!floorLayer && map.extraExits) {
+      ctx.fillStyle = '#22c55e';
       for (const ex of map.extraExits) {
         ctx.beginPath();
         ctx.arc((ex.gx + 0.5) * cellW, (ex.gz + 0.5) * cellH, Math.max(3.5, cellW * 0.34), 0, Math.PI * 2);
@@ -190,6 +231,7 @@ export class MapViewerModal {
     // Teammate / ally markers (bright cyan dot + white ring + name label)
     for (const ally of this.allyMarkers) {
       if (ally.levelKey !== map.levelId) continue;
+      if (floorLayer && (ally.floorIndex ?? 0) !== this.selectedFloorIndex) continue;
       const ax = Math.max(0, Math.min(cols - 1, ally.gx));
       const az = Math.max(0, Math.min(rows - 1, ally.gz));
       const cx = (ax + 0.5) * cellW;
@@ -215,7 +257,11 @@ export class MapViewerModal {
     }
 
     // Current player position marker (pulsing red dot with crisp white ring)
-    if (this.currentPlayerPos && this.currentPlayerPos.levelKey === map.levelId) {
+    if (
+      this.currentPlayerPos &&
+      this.currentPlayerPos.levelKey === map.levelId &&
+      (!floorLayer || (this.currentPlayerPos.floorIndex ?? 0) === this.selectedFloorIndex)
+    ) {
       const px = Math.max(0, Math.min(cols - 1, this.currentPlayerPos.gx));
       const pz = Math.max(0, Math.min(rows - 1, this.currentPlayerPos.gz));
       const cx = (px + 0.5) * cellW;

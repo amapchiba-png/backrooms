@@ -20,6 +20,7 @@ export class PlayerController {
   staminaExhausted = false;
   sprintingIntoWallTimer = 0;
   inPool = false;
+  isDowned = false;
   motionSicknessMode = false;
   private poolBobTime = 0;
 
@@ -85,6 +86,7 @@ export class PlayerController {
     this.pitch = 0;
     this.invincibleTimer = 2.0;
     this.inPool = false;
+    this.isDowned = false;
     this.syncCamera();
   }
 
@@ -224,6 +226,19 @@ export class PlayerController {
       return;
     }
 
+    if (this.isDowned) {
+      // 地面にうずくまっている状態：移動不可・目線を低く下げる（敵には襲われない）
+      const floorBase = levels.isLevel1MultiStoryParking
+        ? Math.max(0, Math.round((this.position.y - 1.0) / 4.2)) * 4.2
+        : 0;
+      const crouchY = floorBase + 0.56;
+      this.position.y += (crouchY - this.position.y) * Math.min(1, dt * 8);
+      this.sprinting = false;
+      this.sprintingIntoWallTimer = 0;
+      this.syncCamera();
+      return;
+    }
+
     let inputForward = 0;
     let inputRight = 0;
     if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) inputForward += 1;
@@ -327,9 +342,17 @@ export class PlayerController {
       const moveZ = (forwardZ * inputForward + rightZ * inputRight) * speed * dt;
       const beforeX = this.position.x + moveX;
       const beforeZ = this.position.z + moveZ;
-      this.position.x = beforeX;
-      this.position.z = beforeZ;
-      levels.resolveCollision(this.position, 0.48);
+
+      // 高速移動（ねこぬい等）でも壁を絶対に貫通しないよう、0.16m刻みのサブステップ衝突判定を行う！
+      const totalDist = Math.hypot(moveX, moveZ);
+      const subSteps = Math.max(1, Math.min(40, Math.ceil(totalDist / 0.16)));
+      const stepX = moveX / subSteps;
+      const stepZ = moveZ / subSteps;
+      for (let s = 0; s < subSteps; s++) {
+        this.position.x += stepX;
+        this.position.z += stepZ;
+        levels.resolveCollision(this.position, 0.48);
+      }
 
       const blockedDist = Math.hypot(this.position.x - beforeX, this.position.z - beforeZ);
       if (this.sprinting && blockedDist > 0.015) {

@@ -71,6 +71,15 @@ export interface InventoryItem {
 
 export const CURRENT_MAP_SCHEMA_VERSION = 2;
 
+export interface FloorMapLayer {
+  label: string;
+  grid: number[][];
+  spawnGx?: number;
+  spawnGz?: number;
+  exitGx?: number;
+  exitGz?: number;
+}
+
 export interface DiscoveredLevelMap {
   levelId: string;
   levelNumber: string;
@@ -83,6 +92,7 @@ export interface DiscoveredLevelMap {
   exitGz: number;
   extraExits?: Array<{ gx: number; gz: number }>;
   breakers?: Array<{ gx: number; gz: number; fixed: boolean }>;
+  floors?: FloorMapLayer[];
   mapSchemaVersion?: number;
 }
 

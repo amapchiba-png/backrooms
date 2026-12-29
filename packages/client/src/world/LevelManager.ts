@@ -170,6 +170,7 @@ export class LevelManager {
   cardboardBoxes: CardboardLootBox[] = [];
   breakerPanels: ElectricalBreakerPanel[] = [];
   poolBasins: Array<{ minX: number; maxX: number; minZ: number; maxZ: number; waterY: number }> = [];
+  downedAllies = new Map<string, { id: string; name: string; pos: THREE.Vector3; mesh: THREE.Group }>();
   level3BreakersFixed = 0;
   extraExitPositions: THREE.Vector3[] = [];
   private extraExitMeshes: THREE.Mesh[] = [];
@@ -221,6 +222,138 @@ export class LevelManager {
 
   get definition(): LevelDefinition | null {
     return this.currentDef;
+  }
+
+  /** プレイヤー死亡時（低確率即死）に地面に3D死体を残す */
+  spawnPlayerCorpse(pos: THREE.Vector3, playerName: string): void {
+    const group = new THREE.Group();
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.75 });
+    const bloodMat = new THREE.MeshBasicMaterial({
+      color: 0x7f1d1d,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const torsoGeo = new THREE.BoxGeometry(0.5, 0.24, 0.85);
+    const headGeo = new THREE.SphereGeometry(0.18, 10, 10);
+    const limbGeo = new THREE.CylinderGeometry(0.07, 0.06, 0.75, 8);
+    const poolGeo = new THREE.CircleGeometry(0.85, 16);
+    this.disposables.push(suitMat, skinMat, bloodMat, torsoGeo, headGeo, limbGeo, poolGeo);
+
+    const floorY = this.isLevel1MultiStoryParking
+      ? Math.max(0, Math.round((pos.y - 1.0) / 4.2)) * 4.2
+      : 0;
+
+    const pool = new THREE.Mesh(poolGeo, bloodMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.02;
+    const torso = new THREE.Mesh(torsoGeo, suitMat);
+    torso.position.set(0, 0.14, 0);
+    const head = new THREE.Mesh(headGeo, skinMat);
+    head.position.set(0, 0.18, 0.56);
+    const lLeg = new THREE.Mesh(limbGeo, suitMat);
+    lLeg.rotation.x = Math.PI / 2;
+    lLeg.position.set(-0.16, 0.1, -0.72);
+    const rLeg = new THREE.Mesh(limbGeo, suitMat);
+    rLeg.rotation.x = Math.PI / 2;
+    rLeg.rotation.z = 0.18;
+    rLeg.position.set(0.18, 0.1, -0.72);
+    const lArm = new THREE.Mesh(limbGeo, suitMat);
+    lArm.rotation.z = Math.PI / 2.2;
+    lArm.position.set(-0.48, 0.12, 0.15);
+    const rArm = new THREE.Mesh(limbGeo, suitMat);
+    rArm.rotation.z = -Math.PI / 2.4;
+    rArm.position.set(0.48, 0.12, 0.05);
+
+    // Nameplate sprite above corpse
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = 'rgba(127, 29, 29, 0.85)';
+    ctx.roundRect(8, 12, 240, 40, 10);
+    ctx.fill();
+    ctx.fillStyle = '#fecaca';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`💀 ${playerName.slice(0, 12)}`, 128, 32);
+    const tex = new THREE.CanvasTexture(c);
+    const tagMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+    const tag = new THREE.Sprite(tagMat);
+    tag.scale.set(1.6, 0.4, 1);
+    tag.position.set(0, 0.9, 0);
+    this.disposables.push(tex, tagMat);
+
+    group.add(pool, torso, head, lLeg, rLeg, lArm, rArm, tag);
+    group.position.set(pos.x, floorY, pos.z);
+    group.rotation.y = Math.random() * Math.PI * 2;
+    this.root.add(group);
+  }
+
+  /** うずくまってダウン中の味方を3D表示（蘇生対象） */
+  setDownedAlly(id: string, name: string, pos: THREE.Vector3): void {
+    this.removeDownedAlly(id);
+    const group = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.7 });
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.7 });
+    const bodyGeo = new THREE.SphereGeometry(0.32, 12, 10);
+    const headGeo = new THREE.SphereGeometry(0.18, 10, 10);
+    this.disposables.push(mat, headMat, bodyGeo, headGeo);
+
+    const floorY = this.isLevel1MultiStoryParking
+      ? Math.max(0, Math.round((pos.y - 1.0) / 4.2)) * 4.2
+      : 0;
+    const body = new THREE.Mesh(bodyGeo, mat);
+    body.scale.set(1.1, 0.85, 1.15);
+    body.position.y = 0.34;
+    const head = new THREE.Mesh(headGeo, headMat);
+    head.position.set(0, 0.52, 0.24);
+
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 64;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = 'rgba(2, 132, 199, 0.9)';
+    ctx.roundRect(8, 12, 240, 40, 10);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 21px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`🩹 ${name.slice(0, 10)} 蘇生待ち`, 128, 32);
+    const tex = new THREE.CanvasTexture(c);
+    const tagMat = new THREE.SpriteMaterial({ map: tex, transparent: true });
+    const tag = new THREE.Sprite(tagMat);
+    tag.scale.set(1.8, 0.45, 1);
+    tag.position.set(0, 1.15, 0);
+    this.disposables.push(tex, tagMat);
+
+    group.add(body, head, tag);
+    group.position.set(pos.x, floorY, pos.z);
+    this.root.add(group);
+    this.downedAllies.set(id, { id, name, pos: new THREE.Vector3(pos.x, floorY + 1.0, pos.z), mesh: group });
+  }
+
+  removeDownedAlly(id: string): void {
+    const existing = this.downedAllies.get(id);
+    if (existing) {
+      this.root.remove(existing.mesh);
+      this.downedAllies.delete(id);
+    }
+  }
+
+  getNearestDownedAlly(
+    playerPos: THREE.Vector3,
+    radius = 3.2,
+  ): { id: string; name: string; pos: THREE.Vector3 } | null {
+    for (const a of this.downedAllies.values()) {
+      if (this.isLevel1MultiStoryParking && Math.abs(playerPos.y - a.pos.y) > 2.6) continue;
+      if (Math.hypot(playerPos.x - a.pos.x, playerPos.z - a.pos.z) <= radius) {
+        return a;
+      }
+    }
+    return null;
   }
 
   isPositionInPool(pos: THREE.Vector3): boolean {
@@ -522,27 +655,107 @@ export class LevelManager {
     spawnGz: number;
     exitGx: number;
     exitGz: number;
+    floors?: Array<{
+      label: string;
+      grid: number[][];
+      spawnGx?: number;
+      spawnGz?: number;
+      exitGx?: number;
+      exitGz?: number;
+    }>;
   } {
     const size = 15;
-    const grid = Array.from({ length: size }, (_, z) =>
-      Array.from({ length: size }, (__, x) =>
-        x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
-      ),
-    );
-    // Regular parking pillars
-    for (let z = 3; z < size - 2; z += 3) {
-      for (let x = 3; x < size - 2; x += 3) {
-        if (stage === 2 && Math.abs(x - 7) <= 2 && Math.abs(z - 7) <= 2) continue;
-        grid[z][x] = 1;
+    const makeBase = (): number[][] => {
+      const g: number[][] = Array.from({ length: size }, (_, z) =>
+        Array.from({ length: size }, (__, x) =>
+          x === 0 || z === 0 || x === size - 1 || z === size - 1 ? 1 : 0,
+        ),
+      );
+      for (let z = 3; z < size - 2; z += 3) {
+        for (let x = 3; x < size - 2; x += 3) {
+          if (stage === 2 && Math.abs(x - 7) <= 2 && Math.abs(z - 7) <= 2) continue;
+          g[z][x] = 1;
+        }
       }
-    }
+      return g;
+    };
+
     if (stage === 2) {
-      return { grid, spawnGx: 7, spawnGz: 10, exitGx: 7, exitGz: 7 };
+      const g = makeBase();
+      // 中央安全地帯(3)
+      for (let z = 6; z <= 8; z++) {
+        for (let x = 6; x <= 8; x++) g[z][x] = 3;
+      }
+      return { grid: g, spawnGx: 7, spawnGz: 11, exitGx: 7, exitGz: 7 };
     }
+
     if (stage === 3) {
-      return { grid, spawnGx: 2, spawnGz: 2, exitGx: 12, exitGz: 12 };
+      // ステージ3（地下3階建て暗闇駐車場）：B3F(0) / B2F(1) / B1F(2) の3階層別マップ！
+      const buildFloor = (fl: 0 | 1 | 2) => {
+        const g = makeBase();
+        // 東側スロープ（B3F⇔B2F）：x=11..12, z=5..10 を水色(2)
+        if (fl === 0 || fl === 1) {
+          for (let z = 5; z <= 10; z++) {
+            g[z][11] = 2;
+            g[z][12] = 2;
+          }
+        }
+        // 西側スロープ（B2F⇔B1F）：x=2..3, z=5..10 を水色(2)
+        if (fl === 1 || fl === 2) {
+          for (let z = 5; z <= 10; z++) {
+            g[z][2] = 2;
+            g[z][3] = 2;
+          }
+        }
+        return {
+          label: fl === 0 ? 'B3F (1階)' : fl === 1 ? 'B2F (2階)' : 'B1F (3階)',
+          grid: g,
+          spawnGx: fl === 0 ? 7 : undefined,
+          spawnGz: fl === 0 ? 1 : undefined,
+          exitGx: fl === this.stage3ElevatorFloor ? 7 : undefined,
+          exitGz: fl === this.stage3ElevatorFloor ? 13 : undefined,
+        };
+      };
+      const floors = [buildFloor(0), buildFloor(1), buildFloor(2)];
+      return {
+        grid: floors[0].grid,
+        spawnGx: 7,
+        spawnGz: 1,
+        exitGx: 7,
+        exitGz: 13,
+        floors,
+      };
     }
-    return { grid, spawnGx: 2, spawnGz: 7, exitGx: 12, exitGz: 3 };
+
+    // ステージ4（2階建て停電駐車場）：1F(0) / 2F(1) の2階層別マップ！
+    const buildS4Floor = (fl: 0 | 1) => {
+      const g = makeBase();
+      // 東側スロープ（1F⇔2F）：x=11..12, z=5..10
+      for (let z = 5; z <= 10; z++) {
+        g[z][11] = 2;
+        g[z][12] = 2;
+      }
+      // 西壁沿いの「ト」の字型安全地帯3箇所（オレンジ=3）
+      for (const sz of [3, 7, 11]) {
+        g[sz][1] = 3;
+        g[sz][2] = 3;
+      }
+      return {
+        label: fl === 0 ? '1F' : '2F',
+        grid: g,
+        spawnGx: fl === 0 ? 7 : undefined,
+        spawnGz: fl === 0 ? 1 : undefined,
+      };
+    };
+    const floors = [buildS4Floor(0), buildS4Floor(1)];
+    return {
+      grid: floors[0].grid,
+      spawnGx: 7,
+      spawnGz: 1,
+      exitGx: 2,
+      exitGz: 7,
+      floors,
+    };
   }
 
   exportCurrentMapSnapshot(): {
@@ -610,21 +823,23 @@ export class LevelManager {
     };
   }
 
-  /** 地図上に現在地ピンを表示するための現在座標（グリッド座標）を返す */
-  getPlayerMapGridPos(playerPos: THREE.Vector3): { levelKey: string; gx: number; gz: number } | null {
+  /** 地図上に現在地ピンを表示するための現在座標（グリッド座標＋階層インデックス）を返す */
+  getPlayerMapGridPos(
+    playerPos: THREE.Vector3,
+  ): { levelKey: string; gx: number; gz: number; floorIndex?: number } | null {
     if (!this.currentLevel) return null;
     const meta = this.getStageMapMeta(this.currentLevel, this.level1Stage);
     if (this.currentLevel === 'level-1' && this.level1Stage === 2) {
-      // Stage 2: 20x20 schematic (world X,Z in [-40..40])
-      const gx = Math.max(1, Math.min(18, Math.round(((playerPos.x + 40) / 80) * 19)));
-      const gz = Math.max(1, Math.min(18, Math.round(((playerPos.z + 40) / 80) * 19)));
+      const gx = Math.max(1, Math.min(13, Math.round(((playerPos.x + 40) / 80) * 14)));
+      const gz = Math.max(1, Math.min(13, Math.round(((playerPos.z + 40) / 80) * 14)));
       return { levelKey: meta.mapKey, gx, gz };
     }
     if (this.currentLevel === 'level-1' && this.level1Stage >= 3) {
-      // Stage 3 / 4: 20x20 schematic (world X,Z in [-30..30])
-      const gx = Math.max(1, Math.min(18, Math.round(((playerPos.x + 30) / 60) * 19)));
-      const gz = Math.max(1, Math.min(18, Math.round(((playerPos.z + 30) / 60) * 19)));
-      return { levelKey: meta.mapKey, gx, gz };
+      const gx = Math.max(1, Math.min(13, Math.round(((playerPos.x + 30) / 60) * 14)));
+      const gz = Math.max(1, Math.min(13, Math.round(((playerPos.z + 30) / 60) * 14)));
+      const maxFl = this.level1Stage === 3 ? 2 : 1;
+      const floorIndex = Math.max(0, Math.min(maxFl, Math.round((playerPos.y - 1.4) / 4.2)));
+      return { levelKey: meta.mapKey, gx, gz, floorIndex };
     }
     if (this.currentLevel === 'level-2') {
       const gx = Math.max(4, Math.min(6, Math.round(5 + playerPos.x * 0.5)));
@@ -5778,6 +5993,7 @@ export class LevelManager {
     this.cardboardBoxes = [];
     this.breakerPanels = [];
     this.poolBasins = [];
+    this.downedAllies.clear();
     this.level3BreakersFixed = 0;
     this.extraExitPositions = [];
     this.extraExitMeshes = [];
