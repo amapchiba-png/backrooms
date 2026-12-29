@@ -213,6 +213,16 @@ export class LevelManager {
     dz: number;
     rotY: number;
   } | null = null;
+  private noclipWarpWalls: Array<{
+    gx: number;
+    gz: number;
+    fromGx: number;
+    fromGz: number;
+    dx: number;
+    dz: number;
+    rotY: number;
+  }> = [];
+  private noclipGlitchBars: THREE.Mesh[] = [];
   lastErasedNoteId: string | null = null;
   private mountedNotes: MountedWallNote[] = [];
   private readonly disposables: Array<{ dispose: () => void }> = [];
@@ -1072,10 +1082,23 @@ export class LevelManager {
   }
 
   getDistanceToNoclipWall(pos: THREE.Vector3): number {
-    if (!this.noclipWallCell) return Infinity;
-    const faceX = this.noclipWallCell.fromGx * CELL_SIZE + this.noclipWallCell.dx * (CELL_SIZE / 2);
-    const faceZ = this.noclipWallCell.fromGz * CELL_SIZE + this.noclipWallCell.dz * (CELL_SIZE / 2);
-    return Math.hypot(pos.x - faceX, pos.z - faceZ);
+    let best = Infinity;
+    const check = (nc: { fromGx: number; fromGz: number; dx: number; dz: number }) => {
+      const faceX = nc.fromGx * CELL_SIZE + nc.dx * (CELL_SIZE / 2);
+      const faceZ = nc.fromGz * CELL_SIZE + nc.dz * (CELL_SIZE / 2);
+      const d = Math.hypot(pos.x - faceX, pos.z - faceZ);
+      if (d < best) best = d;
+    };
+    if (this.noclipWallCell) check(this.noclipWallCell);
+    for (const w of this.noclipWarpWalls) check(w);
+    return best;
+  }
+
+  /**
+   * 固定されたノークリップ用の「荒くバグった壁」のすぐ前にいるか判定する
+   */
+  isNearNoclipWall(pos: THREE.Vector3, maxDist = 2.75): boolean {
+    return this.getDistanceToNoclipWall(pos) <= maxDist;
   }
 
   private findAdjacentWallDir(
@@ -1345,6 +1368,39 @@ export class LevelManager {
         dz: 0,
         rotY: -Math.PI / 2,
       };
+
+      // ゴールの前へワープできるノークリップ壁も固定位置（北壁中央・西壁中央の2ヶ所）に固定配置し、必ず迷路から到達できるように接続する！
+      const mid = Math.max(3, Math.floor(this.gridSize / 2));
+      const fixedWarps: Array<{ fromGx: number; fromGz: number; dx: number; dz: number; rotY: number }> = [
+        { fromGx: mid, fromGz: 1, dx: 0, dz: -1, rotY: 0 }, // 北の固定バグ壁
+        { fromGx: 1, fromGz: mid, dx: -1, dz: 0, rotY: Math.PI / 2 }, // 西の固定バグ壁
+      ];
+      for (const fw of fixedWarps) {
+        this.grid[fw.fromGz][fw.fromGx] = 0;
+        // 迷路内部側へ1〜2マス接続して必ず辿り着けるようにする
+        const inGx = fw.fromGx - fw.dx;
+        const inGz = fw.fromGz - fw.dz;
+        if (inGx > 0 && inGx < this.gridSize - 1 && inGz > 0 && inGz < this.gridSize - 1) {
+          this.grid[inGz][inGx] = 0;
+          const inGx2 = inGx - fw.dx;
+          const inGz2 = inGz - fw.dz;
+          if (inGx2 > 0 && inGx2 < this.gridSize - 1 && inGz2 > 0 && inGz2 < this.gridSize - 1) {
+            this.grid[inGz2][inGx2] = 0;
+          }
+        }
+        if (!openCells.some((c) => c.gx === fw.fromGx && c.gz === fw.fromGz)) {
+          openCells.push({ gx: fw.fromGx, gz: fw.fromGz });
+        }
+        this.noclipWarpWalls.push({
+          gx: fw.fromGx + fw.dx,
+          gz: fw.fromGz + fw.dz,
+          fromGx: fw.fromGx,
+          fromGz: fw.fromGz,
+          dx: fw.dx,
+          dz: fw.dz,
+          rotY: fw.rotY,
+        });
+      }
     } else {
       // 遠い通路セルのうち、隣接する壁があるセルを優先して出口に選ぶ（壁一体型エレベーター等）
       const sortedByDist = [...openCells].sort(
@@ -1368,9 +1424,9 @@ export class LevelManager {
       });
     }
 
-    // 複数出口を壁の生成前に選定し、必ず実在する壁にぴったり接する自然な位置へ配置する（エレベーター階層ならすべて中に入れるかご空間を予約！）
+    // 複数出口を壁の生成前に選定し、必ず実在する壁にぴったり接する自然な位置へ配置する（Level 0は固定ノークリップ壁のみに統一！）
     const targetExits =
-      levelId === 'test-room' || this.gridSize <= 10
+      levelId === 'level-0' || levelId === 'test-room' || this.gridSize <= 10
         ? 1
         : this.gridSize <= 20
           ? 3
@@ -1524,16 +1580,16 @@ export class LevelManager {
       const faceX = nc.fromGx * CELL_SIZE + nc.dx * (CELL_SIZE / 2);
       const faceZ = nc.fromGz * CELL_SIZE + nc.dz * (CELL_SIZE / 2);
 
-      // 1. 当たり判定のない「偽の壁」（他の512pxリアル壁より圧倒的に粗い10×10モザイク＆凸凹バンプ＆動く砂嵐ノイズ壁！）
+      // 1. 当たり判定のない「偽の壁」（他の512pxリアル壁より圧倒的に粗い10×10モザイク＆凸凹バンプ＆バグったノイズ壁！）
       const roughNoclipTex = createRoughNoclipWallTexture(def);
       this.noclipWallTex = roughNoclipTex;
       const fakeWallMat = new THREE.MeshStandardMaterial({
         map: roughNoclipTex,
         bumpMap: roughNoclipTex,
-        bumpScale: 0.26,
+        bumpScale: 0.28,
         color: 0xffffff,
-        emissive: 0x26220c,
-        emissiveIntensity: 0.45,
+        emissive: 0x2a240c,
+        emissiveIntensity: 0.5,
         roughness: 1.0,
         metalness: 0.0,
         side: THREE.DoubleSide,
@@ -1542,29 +1598,86 @@ export class LevelManager {
       const glitchBorderMat = new THREE.MeshBasicMaterial({
         color: 0xa3e635,
         transparent: true,
-        opacity: 0.52,
+        opacity: 0.58,
       });
-      this.disposables.push(roughNoclipTex, fakeWallMat, fakeWallGeo, glitchBorderMat);
+      const glitchCyanMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.65,
+      });
+      const glitchMagentaMat = new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        transparent: true,
+        opacity: 0.55,
+      });
+      const glitchDarkMat = new THREE.MeshBasicMaterial({
+        color: 0x09090b,
+      });
+      const edgeGeo = new THREE.BoxGeometry(0.09, WALL_HEIGHT, 0.14);
+      const tearGeo = new THREE.BoxGeometry(1.45, 0.16, 0.14);
+      const chunkGeo = new THREE.BoxGeometry(0.68, 0.52, 0.22);
+      const crackGeo = new THREE.PlaneGeometry(3.4, 0.28);
+      this.disposables.push(
+        roughNoclipTex,
+        fakeWallMat,
+        fakeWallGeo,
+        glitchBorderMat,
+        glitchCyanMat,
+        glitchMagentaMat,
+        glitchDarkMat,
+        edgeGeo,
+        tearGeo,
+        chunkGeo,
+        crackGeo,
+      );
 
-      const fakeGroup = new THREE.Group();
-      fakeGroup.position.set(faceX, 0, faceZ);
-      fakeGroup.rotation.y = nc.rotY;
+      // ゴール直結壁＆固定ワープ壁すべてを「荒くバグった壁」として統一生成！
+      const buildCorruptedNoclipFace = (
+        fx: number,
+        fz: number,
+        rotY: number,
+        zOffset: number,
+      ) => {
+        const g = new THREE.Group();
+        g.position.set(fx, 0, fz);
+        g.rotation.y = rotY;
 
-      const fakeWall = new THREE.Mesh(fakeWallGeo, fakeWallMat);
-      fakeWall.position.y = WALL_HEIGHT / 2;
-      // 荒いテクスチャの継ぎ目＆うっすら光る床の歪みガイド
-      const edgeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, WALL_HEIGHT, 0.12), glitchBorderMat);
-      edgeL.position.set(-1.95, WALL_HEIGHT / 2, 0.03);
-      const edgeR = new THREE.Mesh(new THREE.BoxGeometry(0.08, WALL_HEIGHT, 0.12), glitchBorderMat);
-      edgeR.position.set(1.95, WALL_HEIGHT / 2, 0.03);
-      const floorCrack = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.28), glitchBorderMat);
-      floorCrack.rotation.x = -Math.PI / 2;
-      floorCrack.position.set(0, 0.04, 0.38);
-      const corridorBeacon = new THREE.PointLight(0xd9f99d, 1.8, 12);
-      corridorBeacon.position.set(0, 2.1, 1.0);
+        const wall = new THREE.Mesh(fakeWallGeo, fakeWallMat);
+        wall.position.set(0, WALL_HEIGHT / 2, zOffset);
+        const edgeL = new THREE.Mesh(edgeGeo, glitchBorderMat);
+        edgeL.position.set(-1.95, WALL_HEIGHT / 2, zOffset + 0.04);
+        const edgeR = new THREE.Mesh(edgeGeo, glitchBorderMat);
+        edgeR.position.set(1.95, WALL_HEIGHT / 2, zOffset + 0.04);
+        const floorCrack = new THREE.Mesh(crackGeo, glitchBorderMat);
+        floorCrack.rotation.x = -Math.PI / 2;
+        floorCrack.position.set(0, 0.04, zOffset + 0.38);
 
-      fakeGroup.add(fakeWall, edgeL, edgeR, floorCrack, corridorBeacon);
-      this.root.add(fakeGroup);
+        // バグってズレた壁片・RGBノイズ帯を配置（updateで微妙にブレる！）
+        const tear1 = new THREE.Mesh(tearGeo, glitchCyanMat);
+        tear1.position.set(-0.65, 2.35, zOffset + 0.06);
+        const tear2 = new THREE.Mesh(tearGeo, glitchMagentaMat);
+        tear2.position.set(0.72, 1.25, zOffset + 0.06);
+        const voidChunk = new THREE.Mesh(chunkGeo, glitchDarkMat);
+        voidChunk.position.set(-0.25, 1.75, zOffset + 0.05);
+        const roughChunk = new THREE.Mesh(chunkGeo, fakeWallMat);
+        roughChunk.position.set(0.95, 2.6, zOffset + 0.09);
+
+        this.noclipGlitchBars.push(tear1, tear2, voidChunk);
+
+        const beacon = new THREE.PointLight(0xd9f99d, 1.8, 12);
+        beacon.position.set(0, 2.1, zOffset + 1.0);
+        g.add(wall, edgeL, edgeR, floorCrack, tear1, tear2, voidChunk, roughChunk, beacon);
+        this.root.add(g);
+      };
+
+      buildCorruptedNoclipFace(faceX, faceZ, nc.rotY, 0);
+
+      // 固定ワープ用ノークリップ壁（北・西の2ヶ所）にも同じ「荒くバグった壁」を貼る！
+      for (const ww of this.noclipWarpWalls) {
+        const wfx = ww.fromGx * CELL_SIZE + ww.dx * (CELL_SIZE / 2);
+        const wfz = ww.fromGz * CELL_SIZE + ww.dz * (CELL_SIZE / 2);
+        buildCorruptedNoclipFace(wfx, wfz, ww.rotY, 0.06);
+      }
 
       // 2. 壁の奥（隠し部屋）の3方向を囲う暗い壁（マップ外へ落ちないようにする）
       const pocketWallMat = new THREE.MeshStandardMaterial({
@@ -3852,6 +3965,12 @@ export class LevelManager {
       this.noclipNoiseAccum += dt;
       if (this.noclipNoiseAccum >= 0.12) {
         this.noclipNoiseAccum = 0;
+        // バグ壁のRGBノイズ帯を細かくジッターさせる
+        for (let bi = 0; bi < this.noclipGlitchBars.length; bi++) {
+          const bar = this.noclipGlitchBars[bi];
+          bar.position.x = (Math.random() - 0.5) * 2.2;
+          bar.visible = Math.random() > 0.18;
+        }
         const img = this.noclipWallTex.image as HTMLCanvasElement;
         const ctx = img.getContext('2d');
         if (ctx) {
@@ -6125,6 +6244,8 @@ export class LevelManager {
     this.elevatorShaftCells = [];
     this.noclipWallTex = null;
     this.noclipWallCell = null;
+    this.noclipWarpWalls = [];
+    this.noclipGlitchBars = [];
 
     for (const d of this.disposables) {
       d.dispose();

@@ -2932,11 +2932,12 @@ export class GameApp {
       }
     }
 
-    // Level 0: 壁に向かって走っていくとノークリップして壁の裏の隠し空間へ抜け、目の前のゴールへ進める！
+    // Level 0: 固定された「荒くバグったノークリップ壁」に向かって走った時だけノークリップしてゴールの前へ飛べる！
     if (
       def.id === 'level-0' &&
       !this.levelTransitionLock &&
-      this.player.sprintingIntoWallTimer >= 0.45
+      this.player.sprintingIntoWallTimer >= 0.35 &&
+      this.levels.isNearNoclipWall(this.player.position, 2.75)
     ) {
       this.player.sprintingIntoWallTimer = 0;
       const pocket = this.levels.getNoclipPocketEntry();
@@ -2945,7 +2946,7 @@ export class GameApp {
         this.player.yaw = pocket.yaw;
         this.audio.playUseItem();
         this.hud.showToast(
-          '🌀 壁をノークリップで突き抜けた！壁の奥にある光のゴールへ進もう！',
+          '🌀 バグった壁をノークリップで突き抜けた！目の前のゴールへ進もう！',
           3200,
         );
       }
