@@ -1037,7 +1037,11 @@ export class InventoryManager {
    * 懐中電灯が使える状態か（メインハンドが空、またはライト装着済みのぬいぐるみを持っている時）
    */
   canUseFlashlight(): boolean {
-    return this.mainHand === null || Boolean(this.mainHand.hasLightAttached);
+    return (
+      this.mainHand === null ||
+      Boolean(this.mainHand.hasLightAttached) ||
+      Boolean(this.subHand?.hasLightAttached)
+    );
   }
 
   /**
@@ -1481,26 +1485,46 @@ export class InventoryManager {
     return { ok: true, needleBroke, lightAttached: withLight, isMiniPlush };
   }
 
+  getEquippedPlushByType(typeId: ItemTypeId): InventoryItem | null {
+    if (this.mainHand?.typeId === typeId) return this.mainHand;
+    if (this.subHand?.typeId === typeId) return this.subHand;
+    return null;
+  }
+
   hasTurtleInMainHand(): boolean {
-    return this.mainHand?.typeId === 'turtle_plush';
+    return this.mainHand?.typeId === 'turtle_plush' || this.subHand?.typeId === 'turtle_plush';
   }
 
   consumeMainHandPlush(): boolean {
-    if (!this.mainHand) return false;
-    this.mainHand = null;
-    this.emit();
-    return true;
+    if (this.mainHand && ITEM_DEFINITIONS[this.mainHand.typeId].category === 'plush') {
+      this.mainHand = null;
+      this.emit();
+      return true;
+    }
+    if (this.subHand && ITEM_DEFINITIONS[this.subHand.typeId].category === 'plush') {
+      this.subHand = null;
+      this.emit();
+      return true;
+    }
+    return false;
   }
 
   hasAxolotlInMainHand(): boolean {
-    return this.mainHand?.typeId === 'axolotl_plush';
+    return this.mainHand?.typeId === 'axolotl_plush' || this.subHand?.typeId === 'axolotl_plush';
   }
 
   consumeAxolotlInMainHand(): boolean {
-    if (!this.hasAxolotlInMainHand()) return false;
-    this.mainHand = null;
-    this.emit();
-    return true;
+    if (this.mainHand?.typeId === 'axolotl_plush') {
+      this.mainHand = null;
+      this.emit();
+      return true;
+    }
+    if (this.subHand?.typeId === 'axolotl_plush') {
+      this.subHand = null;
+      this.emit();
+      return true;
+    }
+    return false;
   }
 
   addCraneCredits(amount: number): void {

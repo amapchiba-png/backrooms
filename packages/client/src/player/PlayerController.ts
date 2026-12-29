@@ -194,16 +194,12 @@ export class PlayerController {
       this.juiceEffectTimer = Math.max(0, this.juiceEffectTimer - dt);
     }
 
-    // モーター内蔵ぬいぐるみ稼働中はタイマー消費
-    const heldType = inventory.mainHand?.typeId ?? null;
-    if (heldType === 'dolphin_plush' && inventory.getPlushChargeSeconds('dolphin_plush') > 0 && this.active) {
-      inventory.consumePlushCharge('dolphin_plush', dt);
-    } else if (heldType === 'lion_plush' && inventory.getPlushChargeSeconds('lion_plush') > 0 && this.active) {
-      inventory.consumePlushCharge('lion_plush', dt);
-    } else if (heldType === 'crocodile_plush' && inventory.getPlushChargeSeconds('crocodile_plush') > 0 && this.active) {
-      inventory.consumePlushCharge('crocodile_plush', dt);
-    } else if (heldType === 'bird_plush' && inventory.getPlushChargeSeconds('bird_plush') > 0 && this.active) {
-      inventory.consumePlushCharge('bird_plush', dt);
+    // モーター内蔵ぬいぐるみ稼働中はタイマー消費（メインハンド・サブハンドどちらでも有効！）
+    const heldTypes = [inventory.mainHand?.typeId ?? null, inventory.subHand?.typeId ?? null];
+    for (const motorType of ['dolphin_plush', 'lion_plush', 'crocodile_plush', 'bird_plush'] as const) {
+      if (heldTypes.includes(motorType) && inventory.getPlushChargeSeconds(motorType) > 0 && this.active) {
+        inventory.consumePlushCharge(motorType, dt);
+      }
     }
 
     if (!inventory.canUseFlashlight() || inventory.flashlightSeconds <= 0) {
@@ -259,11 +255,13 @@ export class PlayerController {
       (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint) && len > 0.1;
 
     const juiceActive = this.juiceEffectTimer > 0;
-    const holdingDog = heldType === 'dog_plush';
-    const holdingCat = heldType === 'cat_plush';
-    // ねこのぬいぐるみ：スタミナ消費が通常の3倍（54/s）で、歩いているだけでも減る！
-    const staminaDrainRate = holdingCat ? 54 : holdingDog ? 12 : 18;
-    const staminaRegenRate = holdingDog ? 26 : 13;
+    const dogItem = inventory.getEquippedPlushByType('dog_plush');
+    const catItem = inventory.getEquippedPlushByType('cat_plush');
+    const holdingDog = Boolean(dogItem);
+    const holdingCat = Boolean(catItem);
+    // ねこのぬいぐるみ：スタミナ消費が通常の3倍（54/s）で、歩いているだけでも減る！（メイン・サブどちらでも発動）
+    const staminaDrainRate = holdingCat ? 54 : holdingDog ? (dogItem?.isMiniPlush ? 15 : 12) : 18;
+    const staminaRegenRate = holdingDog ? (dogItem?.isMiniPlush ? 20 : 26) : 13;
 
     // 1. 敵に襲われている時はスタミナ無限
     // 2. ジュース効果中はスタミナが減らない＆回復中でもジュースの速さを出せる！
@@ -310,19 +308,24 @@ export class PlayerController {
       levels.levelId === 'level-37' ||
       levels.levelId === 'level-66' ||
       levels.levelId === 'level-797';
+    const dolphinItem = inventory.getEquippedPlushByType('dolphin_plush');
     const dolphinActive =
-      heldType === 'dolphin_plush' && inventory.getPlushChargeSeconds('dolphin_plush') > 0;
+      Boolean(dolphinItem) && inventory.getPlushChargeSeconds('dolphin_plush') > 0;
 
     let plushSpeedBonus = 0;
-    if (dolphinActive) plushSpeedBonus += isWaterLevel ? 0.65 : 0.15;
+    if (dolphinActive) {
+      const dolphinScale = dolphinItem?.isMiniPlush ? 0.5 : 1.0;
+      plushSpeedBonus += (isWaterLevel ? 0.65 : 0.15) * dolphinScale;
+    }
 
     const inBoat = Boolean(levels.level7?.inBoat);
     const waterPenalty = isWaterLevel && !dolphinActive && !inBoat ? 0.8 : 1.0;
     const boatBonus = inBoat ? 1.55 : 1.0;
     const sanitySpeedPenalty = this.sanity < 20 ? 0.85 : 1.0;
     const baseSpeed = this.sprinting ? 5.8 : juiceActive ? 5.2 : 3.6;
-    // ねこのぬいぐるみ：ジュース速度（5.2 × 1.45）の3倍の超高速！（息切れ時は無効）
-    const catMultiplier = holdingCat && !this.staminaExhausted ? 3.0 : 1.0;
+    // ねこのぬいぐるみ：通常はジュース速度の3倍／小さいぬいは効果半減（1.5倍）（メイン・サブどちらでも発動！）
+    const catMultiplier =
+      holdingCat && !this.staminaExhausted ? (catItem?.isMiniPlush ? 1.5 : 3.0) : 1.0;
     const effectiveBase = holdingCat && !this.staminaExhausted ? 5.2 * 1.45 : baseSpeed;
     const speed =
       effectiveBase *

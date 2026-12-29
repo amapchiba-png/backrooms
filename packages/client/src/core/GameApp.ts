@@ -1991,7 +1991,7 @@ export class GameApp {
       const equipped = hand === 'main' ? this.inventory.mainHand : this.inventory.subHand;
       if (equipped) {
         const def = ITEM_DEFINITIONS[equipped.typeId];
-        if (hand === 'main' && !equipped.hasLightAttached) this.player.flashlightOn = false;
+        if (!this.inventory.canUseFlashlight()) this.player.flashlightOn = false;
         this.hud.showToast(
           `「${def.name}」を${hand === 'main' ? 'メインハンド' : 'サブハンド'}に持ちました`,
           1800,
@@ -3001,7 +3001,8 @@ export class GameApp {
 
     if (caughtBy && this.player.invincibleTimer <= 0) {
       if (this.inventory.hasAxolotlInMainHand()) {
-        const isMini = Boolean(this.inventory.mainHand?.isMiniPlush);
+        const axo = this.inventory.getEquippedPlushByType('axolotl_plush');
+        const isMini = Boolean(axo?.isMiniPlush);
         this.inventory.consumeAxolotlInMainHand();
         if (!isMini || Math.random() < 0.5) {
           this.enemies.repelEnemy(caughtBy, this.levels);
@@ -3015,12 +3016,13 @@ export class GameApp {
           );
         } else {
           this.audio.playDanger();
-          this.triggerGameOver();
+          this.handlePlayerHit();
           return;
         }
       } else if (this.inventory.hasTurtleInMainHand()) {
-        // 亀のぬいぐるみ：通常40% / 小さいぬい20% の確率で死亡を免れる（一度使うとなくなる）
-        const isMini = Boolean(this.inventory.mainHand?.isMiniPlush);
+        // 亀のぬいぐるみ：メイン・サブどちらの手でも発動（通常40% / 小さいぬい20%）
+        const turtle = this.inventory.getEquippedPlushByType('turtle_plush');
+        const isMini = Boolean(turtle?.isMiniPlush);
         const saveChance = isMini ? 0.2 : 0.4;
         this.inventory.consumeMainHandPlush();
         if (Math.random() < saveChance) {
