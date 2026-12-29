@@ -16,6 +16,8 @@ export type CutsceneKind = 'intro' | 'ending';
 export class CutsceneModal {
   readonly root: HTMLDivElement;
   private readonly stageEl: HTMLDivElement;
+  private readonly roughEl: HTMLCanvasElement;
+  private readonly roughCtx: CanvasRenderingContext2D;
   private readonly fadeEl: HTMLDivElement;
   private readonly titleEl: HTMLDivElement;
   private readonly subtitleEl: HTMLDivElement;
@@ -40,7 +42,8 @@ export class CutsceneModal {
     this.root.innerHTML = `
       <div style="position:relative;width:100vw;height:100vh;background:#000;overflow:hidden;">
         <div data-cs-stage style="position:absolute;inset:0;width:100%;height:100%;"></div>
-        <div data-cs-fade style="position:absolute;inset:0;pointer-events:none;background:#000;opacity:1;"></div>
+        <canvas data-cs-rough width="160" height="90" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;image-rendering:pixelated;opacity:0;mix-blend-mode:overlay;z-index:2;"></canvas>
+        <div data-cs-fade style="position:absolute;inset:0;pointer-events:none;background:#000;opacity:1;z-index:2;"></div>
         <div style="position:absolute;top:0;left:0;right:0;height:6.5vh;background:linear-gradient(to bottom,rgba(0,0,0,0.92),rgba(0,0,0,0.65));pointer-events:none;z-index:3;"></div>
         <div style="position:absolute;bottom:0;left:0;right:0;height:14vh;background:linear-gradient(to top,rgba(0,0,0,0.94) 35%,rgba(0,0,0,0));pointer-events:none;z-index:3;"></div>
         <div data-cs-title style="position:fixed;top:42%;left:50%;transform:translate(-50%,-50%);text-align:center;pointer-events:none;z-index:4;opacity:0;transition:opacity 0.2s linear;width:90vw;"></div>
@@ -53,6 +56,8 @@ export class CutsceneModal {
     `;
 
     this.stageEl = this.root.querySelector('[data-cs-stage]')!;
+    this.roughEl = this.root.querySelector('[data-cs-rough]')!;
+    this.roughCtx = this.roughEl.getContext('2d')!;
     this.fadeEl = this.root.querySelector('[data-cs-fade]')!;
     this.titleEl = this.root.querySelector('[data-cs-title]')!;
     this.subtitleEl = this.root.querySelector('[data-cs-sub]')!;
@@ -100,7 +105,7 @@ export class CutsceneModal {
     };
     window.addEventListener('resize', this.resizeHandler);
 
-    const duration = kind === 'intro' ? 10.0 : 10.5;
+    const duration = kind === 'intro' ? 12.0 : 10.5;
     const startMs = performance.now();
     this.playCutsceneAudio(kind);
 
@@ -116,7 +121,7 @@ export class CutsceneModal {
 
         this.updateIntroCameraAndScene(t, camera, hallway, level0);
 
-        if (t < 5.0) {
+        if (t < 4.35) {
           this.renderer.render(hallway.scene, camera);
         } else {
           this.renderer.render(level0.scene, camera);
@@ -130,6 +135,7 @@ export class CutsceneModal {
       };
       this.rafId = requestAnimationFrame(loop);
     } else {
+      this.roughEl.style.opacity = '0';
       const exitAtrium = this.buildLevel3999ExitScene();
       const frontrooms = this.buildFrontroomsCityScene();
 
@@ -693,7 +699,39 @@ export class CutsceneModal {
 
   // =========================================================================
   // カメラ＆演出タイムライン（Intro）
+  // 0.0-2.8s: 現実の廊下を歩く
+  // 2.8-4.35s: 勢いよく落下＋画面を荒くする（低解像度ピクセル化＋粗ノイズ）
+  // 4.35-6.2s: Level 0 の地面に倒れてしばらく動けない
+  // 6.2-7.8s: ゆっくり立ち上がる
+  // 7.8-10.8s: 見渡して探索へ歩き出す
+  // 10.8-12.0s: ゆっくり暗転してゲーム開始
   // =========================================================================
+  private drawRoughFallNoise(intensity: number): void {
+    if (intensity <= 0.01) {
+      this.roughEl.style.opacity = '0';
+      return;
+    }
+    const ctx = this.roughCtx;
+    const w = this.roughEl.width;
+    const h = this.roughEl.height;
+    const img = ctx.createImageData(w, h);
+    const buf = img.data;
+    for (let i = 0; i < buf.length; i += 4) {
+      const v = Math.random() > 0.5 ? 255 : 0;
+      buf[i] = v;
+      buf[i + 1] = v;
+      buf[i + 2] = v;
+      buf[i + 3] = Math.floor(140 + Math.random() * 115);
+    }
+    ctx.putImageData(img, 0, 0);
+    // 粗い横ブレ帯
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    for (let s = 0; s < 5; s++) {
+      ctx.fillRect(0, Math.floor(Math.random() * h), w, 2 + Math.floor(Math.random() * 5));
+    }
+    this.roughEl.style.opacity = String(Math.min(0.82, intensity).toFixed(3));
+  }
+
   private updateIntroCameraAndScene(
     t: number,
     camera: THREE.PerspectiveCamera,
@@ -704,79 +742,142 @@ export class CutsceneModal {
       const v = Math.max(0, Math.min(1, (x - a) / (b - a)));
       return v * v * (3 - 2 * v);
     };
+    const normalDpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    if (t < 5.0) {
-      // Act 1 (0.0 - 3.3s): 現実世界の夕暮れの廊下を歩く
-      // Act 2 (3.3 - 5.0s): 足元がすっと抜けて静かに落下（No-Clip）
-      if (t < 1.8) {
+    if (t < 4.35) {
+      // Act 1 (0.0 - 2.8s): 現実世界の夕暮れの廊下を歩く
+      // Act 2 (2.8 - 4.35s): 勢いよく落下（No-Clip）＋ 画面が荒くなる！
+      if (t < 1.6) {
         this.subtitleEl.textContent = 'いつもの帰り道。夕陽の差し込む、静かな廊下。';
-      } else if (t < 3.3) {
-        this.subtitleEl.textContent = '……何かおかしい。足元の感触が、消えた。';
+      } else if (t < 2.8) {
+        this.subtitleEl.textContent = '……何かおかしい。足元の床が……';
       } else {
-        this.subtitleEl.textContent = '床を、すり抜けていく……！';
+        this.subtitleEl.textContent = 'っ！？ 落ちるッ——！！';
       }
 
-      const walkZ = -1.2 - Math.min(t, 3.6) * 2.1;
-      const stepBob = t < 3.3 ? Math.sin(t * 10.5) * 0.045 : 0;
-      const dropP = smoothstep(3.3, 4.9, t);
+      const fallT = Math.max(0, (t - 2.8) / 1.55); // 0 -> 1
+      const fallAccel = fallT * fallT * fallT; // 重力加速で一気に勢いよく落ちる！
+      const walkZ = -1.2 - Math.min(t, 3.0) * 2.15;
+      const stepBob = t < 2.8 ? Math.sin(t * 10.5) * 0.045 : 0;
+
+      // 落下中はカメラが激しく揺れながら急降下＋広角スピード感（FOV 62 -> 94）
+      const shake = fallT > 0 ? (0.06 + fallT * 0.24) : 0;
+      const sx = (Math.random() - 0.5) * shake;
+      const sy = (Math.random() - 0.5) * shake;
+
+      camera.fov = 62 + fallT * fallT * 32;
+      camera.updateProjectionMatrix();
 
       camera.position.set(
-        Math.sin(t * 2.2) * 0.04,
-        1.65 + stepBob - dropP * 3.8,
-        walkZ,
+        Math.sin(t * 2.2) * 0.04 + sx,
+        1.65 + stepBob - fallAccel * 26.0 + sy,
+        walkZ - fallT * 1.4,
       );
       camera.rotation.order = 'YXZ';
-      camera.rotation.y = Math.sin(t * 0.9) * 0.03;
-      camera.rotation.x = -dropP * 0.85;
-      camera.rotation.z = dropP * 0.14;
+      camera.rotation.y = Math.sin(t * 0.9) * 0.03 + fallT * 0.35;
+      camera.rotation.x = -fallT * 1.15;
+      camera.rotation.z = fallT * 0.42 * Math.sin(fallT * 9.0);
 
-      // 3.0s付近で照明が一度だけ現実味のある瞬きをする
-      const dip = t > 2.9 && t < 3.25 ? 0.25 : 1.0 - dropP * 0.85;
+      // 落下中だけレンダリング解像度を落として画面を荒くピクセル化＋粗ノイズを重ねる
+      if (this.renderer) {
+        if (fallT > 0.02) {
+          const roughDpr = Math.max(0.14, normalDpr * (1 - fallT * 0.88));
+          this.renderer.setPixelRatio(roughDpr);
+          this.renderer.domElement.style.imageRendering = 'pixelated';
+          this.renderer.domElement.style.filter = `contrast(${(1 + fallT * 0.55).toFixed(2)}) saturate(${(1 - fallT * 0.45).toFixed(2)})`;
+          this.drawRoughFallNoise(0.25 + fallT * 0.65);
+        } else {
+          this.renderer.setPixelRatio(normalDpr);
+          this.renderer.domElement.style.imageRendering = 'auto';
+          this.renderer.domElement.style.filter = 'none';
+          this.drawRoughFallNoise(0);
+        }
+      }
+
+      // 2.55s付近で照明が一度瞬き、落下とともに暗くなる
+      const dip = t > 2.55 && t < 2.8 ? 0.25 : 1.0 - fallT * 0.9;
       for (const pl of hallway.ceilingLights) {
         pl.intensity = 1.7 * Math.max(0.05, dip);
       }
 
-      // 冒頭フェードイン ＆ 落下終わりフェードアウト
-      const fadeIn = 1 - smoothstep(0.0, 0.7, t);
-      const fadeOut = smoothstep(4.2, 4.95, t);
+      const fadeIn = 1 - smoothstep(0.0, 0.65, t);
+      const fadeOut = smoothstep(3.85, 4.32, t);
       this.fadeEl.style.background = '#000000';
       this.fadeEl.style.opacity = String(Math.max(fadeIn, fadeOut).toFixed(3));
       this.titleEl.style.opacity = '0';
     } else {
-      // Act 3 (5.0 - 10.0s): Level 0 の湿ったカーペットの上で目を開け、ゆっくり立ち上がって世界を見渡す
-      const lt = t - 5.0; // 0.0 -> 5.0s
-      if (lt < 1.6) {
-        this.subtitleEl.textContent = '……湿ったカーペットの匂いと、かすかな蛍光灯の唸り。';
-      } else if (lt < 3.5) {
-        this.subtitleEl.textContent = '見渡す限りの黄色い壁。本当に……「Backrooms」に入ってしまった。';
+      // Act 3 (4.35 - 12.0s):
+      //  4.35 - 6.2s: Level 0 の地面にドスンと倒れて少しの間うずくまる
+      //  6.2  - 7.8s: 手をついてゆっくり立ち上がる
+      //  7.8  - 10.8s: 周囲を見渡し、前へ探索して歩き出す
+      //  10.8 - 12.0s: ゆっくり暗くなって本編へ！
+      const lt = t - 4.35; // 0.0 -> 7.65s
+
+      // 高精細レンダリングに復帰（着地直後 0.25s だけ衝撃の余韻を残してクリアに）
+      if (this.renderer) {
+        this.renderer.setPixelRatio(normalDpr);
+        this.renderer.domElement.style.imageRendering = 'auto';
+        this.renderer.domElement.style.filter = 'none';
+      }
+      this.drawRoughFallNoise(lt < 0.2 ? (1 - lt / 0.2) * 0.35 : 0);
+
+      camera.fov = 62;
+      camera.updateProjectionMatrix();
+
+      if (lt < 1.85) {
+        this.subtitleEl.textContent = '……っ、痛っ……！ 湿ったカーペットの匂い……';
+      } else if (lt < 3.55) {
+        this.subtitleEl.textContent = 'ゆっくりと立ち上がる。……ここは、どこだ？';
+      } else if (lt < 6.2) {
+        this.subtitleEl.textContent = 'どこまでも続く黄色い壁と蛍光灯……「Backrooms」に入ってしまった。';
       } else {
-        this.subtitleEl.textContent = '出口を探して、ここから脱出しなければ。';
+        this.subtitleEl.textContent = '出口を探して、進もう。';
       }
 
-      // 床付近 (y=0.42) からゆっくり立ち上がり、プレイヤー視点 (y=1.65) に到達して前へ歩み出す
-      const standP = smoothstep(0.35, 2.3, lt);
-      const panP = smoothstep(1.2, 3.8, lt);
-      const walkForwardP = smoothstep(3.2, 5.0, lt);
+      // 着地衝撃の微振動 (lt: 0 -> 0.35s)
+      const impact = Math.max(0, 1 - lt / 0.35);
+      const impX = (Math.random() - 0.5) * 0.16 * impact;
+      const impY = (Math.random() - 0.5) * 0.12 * impact;
 
-      const camY = 0.42 + standP * (1.65 - 0.42) + (walkForwardP > 0 ? Math.sin(lt * 8.0) * 0.025 * walkForwardP : 0);
-      const camZ = 1.4 - walkForwardP * 2.4;
-      const yaw = Math.sin(panP * Math.PI) * 0.38; // 左から中央へゆっくり見渡す
-      const pitch = (1 - standP) * 0.24 - 0.02;
+      // 地面に倒れている (0 - 1.85s) -> ゆっくり立ち上がる (1.85 - 3.45s) -> 探索して歩く (3.45 - 7.65s)
+      const standP = smoothstep(1.85, 3.45, lt);
+      const exploreP = smoothstep(3.6, 7.65, lt);
+      const breathBob = lt < 1.85 ? Math.sin(lt * 3.8) * 0.015 : 0;
+      const walkBob = exploreP > 0 ? Math.sin((lt - 3.6) * 8.2) * 0.045 * Math.min(1, exploreP * 4) : 0;
 
-      camera.position.set(0, camY, camZ);
+      // 立ち上がり途中のわずかなふらつき
+      const standWobble = Math.sin(standP * Math.PI) * 0.08;
+
+      const camY = 0.22 + standP * (1.65 - 0.22) + breathBob + walkBob + impY;
+      const camX = Math.sin(exploreP * Math.PI * 0.85) * 0.65 + standWobble + impX;
+      const camZ = 1.6 - exploreP * 6.8;
+
+      // 倒れている時は頭が横に傾き (roll = 0.66)、立ち上がると水平へ戻る
+      const roll = (1 - standP) * 0.66 - standWobble * 0.6;
+
+      // 探索時の見渡し（左→右→正面奥の通路へ視線を向ける）
+      const lookAround =
+        lt < 1.85
+          ? 0.22
+          : lt < 3.45
+            ? 0.22 * (1 - standP) + 0.35 * standP
+            : Math.sin(((lt - 3.45) / 4.2) * Math.PI * 1.35) * 0.36 * (1 - smoothstep(5.5, 7.2, lt));
+      const pitch = (1 - standP) * 0.14 - 0.02 + Math.sin(standP * Math.PI) * -0.18;
+
+      camera.position.set(camX, camY, camZ);
       camera.rotation.order = 'YXZ';
-      camera.rotation.y = yaw;
+      camera.rotation.y = lookAround;
       camera.rotation.x = pitch;
-      camera.rotation.z = (1 - standP) * -0.08;
+      camera.rotation.z = roll;
 
       // 蛍光灯のリアルな微細ゆらぎ
       level0.flickerLights.forEach((pl, i) => {
         pl.intensity = 1.95 + Math.sin(t * 28 + i * 2.1) * 0.06;
       });
 
-      // タイトル演出（静かで上質なシネマ表記）
-      if (lt >= 2.2 && lt <= 4.5) {
-        const alpha = Math.min(smoothstep(2.2, 2.9, lt), 1 - smoothstep(3.8, 4.5, lt));
+      // タイトル演出（立ち上がって探索を始めるタイミング）
+      if (lt >= 3.7 && lt <= 6.2) {
+        const alpha = Math.min(smoothstep(3.7, 4.3, lt), 1 - smoothstep(5.5, 6.2, lt));
         this.titleEl.innerHTML = `
           <div style="font-size:clamp(12px,1.5vw,15px);letter-spacing:0.35em;color:#fde047;margin-bottom:6px;text-shadow:0 2px 10px rgba(0,0,0,0.9);">ENTERED</div>
           <div style="font-size:clamp(26px,4.5vw,44px);font-weight:800;letter-spacing:0.18em;color:#fef9c3;text-shadow:0 4px 24px rgba(0,0,0,0.95);">LEVEL 0 — THE LOBBY</div>
@@ -786,9 +887,9 @@ export class CutsceneModal {
         this.titleEl.style.opacity = '0';
       }
 
-      // 目の開閉フェードイン ＆ ゲーム本編へのスムーズ接続フェード
-      const openEyes = 1 - smoothstep(0.0, 1.15, lt);
-      const toGame = smoothstep(4.35, 5.0, lt);
+      // 着地直後の目を開けるフェードイン ＆ 探索しながらゆっくり暗転してゲーム本編へ
+      const openEyes = 1 - smoothstep(0.05, 0.95, lt);
+      const toGame = smoothstep(6.45, 7.6, lt);
       this.fadeEl.style.background = '#000000';
       this.fadeEl.style.opacity = String(Math.max(openEyes, toGame).toFixed(3));
     }
@@ -911,45 +1012,64 @@ export class CutsceneModal {
       };
 
       if (kind === 'intro') {
-        // 1. 廊下を歩く穏やかな足音 (0.3s - 2.9s)
-        for (let s = 0.35; s <= 2.9; s += 0.56) {
+        // 1. 廊下を歩く穏やかな足音 (0.3s - 2.6s)
+        for (let s = 0.35; s <= 2.6; s += 0.56) {
           playStep(now + s, 0.12, 260);
         }
 
-        // 2. ノークリップ落下：深いサブベースドロップ＋風切り音 (3.2s - 5.0s)
+        // 2. 勢いよく落下：急降下サブベース＋激しい風切り音＋荒いノイズ (2.8s - 4.35s)
         const dropOsc = ctx.createOscillator();
         const dropGain = ctx.createGain();
         dropOsc.type = 'sine';
-        dropOsc.frequency.setValueAtTime(118, now + 3.2);
-        dropOsc.frequency.exponentialRampToValueAtTime(36, now + 4.95);
-        dropGain.gain.setValueAtTime(0.0001, now + 3.2);
-        dropGain.gain.linearRampToValueAtTime(0.22, now + 3.6);
-        dropGain.gain.exponentialRampToValueAtTime(0.001, now + 5.05);
+        dropOsc.frequency.setValueAtTime(160, now + 2.8);
+        dropOsc.frequency.exponentialRampToValueAtTime(32, now + 4.32);
+        dropGain.gain.setValueAtTime(0.0001, now + 2.8);
+        dropGain.gain.linearRampToValueAtTime(0.28, now + 3.15);
+        dropGain.gain.exponentialRampToValueAtTime(0.001, now + 4.38);
         dropOsc.connect(dropGain).connect(master);
-        dropOsc.start(now + 3.2);
-        dropOsc.stop(now + 5.1);
+        dropOsc.start(now + 2.8);
+        dropOsc.stop(now + 4.4);
 
         const wind = ctx.createBufferSource();
         wind.buffer = noiseBuf;
         wind.loop = true;
         const windFilt = ctx.createBiquadFilter();
         windFilt.type = 'bandpass';
-        windFilt.Q.setValueAtTime(1.6, now + 3.3);
-        windFilt.frequency.setValueAtTime(220, now + 3.3);
-        windFilt.frequency.exponentialRampToValueAtTime(980, now + 4.3);
-        windFilt.frequency.exponentialRampToValueAtTime(160, now + 5.0);
+        windFilt.Q.setValueAtTime(1.1, now + 2.8);
+        windFilt.frequency.setValueAtTime(320, now + 2.8);
+        windFilt.frequency.exponentialRampToValueAtTime(1700, now + 4.0);
+        windFilt.frequency.exponentialRampToValueAtTime(220, now + 4.35);
         const windGain = ctx.createGain();
-        windGain.gain.setValueAtTime(0.0001, now + 3.3);
-        windGain.gain.linearRampToValueAtTime(0.14, now + 4.2);
-        windGain.gain.exponentialRampToValueAtTime(0.0001, now + 5.05);
+        windGain.gain.setValueAtTime(0.0001, now + 2.8);
+        windGain.gain.linearRampToValueAtTime(0.24, now + 3.6);
+        windGain.gain.exponentialRampToValueAtTime(0.0001, now + 4.38);
         wind.connect(windFilt).connect(windGain).connect(master);
-        wind.start(now + 3.3);
-        wind.stop(now + 5.1);
+        wind.start(now + 2.8);
+        wind.stop(now + 4.4);
 
-        // 3. 湿ったカーペットへの柔らかい着地音 (5.0s)
-        playStep(now + 5.0, 0.34, 150);
+        // 3. 地面にドスン！と倒れる重たい着地衝撃音 (4.35s)
+        playStep(now + 4.35, 0.55, 130);
+        const thudOsc = ctx.createOscillator();
+        const thudGain = ctx.createGain();
+        thudOsc.type = 'sine';
+        thudOsc.frequency.setValueAtTime(88, now + 4.35);
+        thudOsc.frequency.exponentialRampToValueAtTime(28, now + 4.72);
+        thudGain.gain.setValueAtTime(0.38, now + 4.35);
+        thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 4.75);
+        thudOsc.connect(thudGain).connect(master);
+        thudOsc.start(now + 4.35);
+        thudOsc.stop(now + 4.78);
 
-        // 4. リアルで繊細な蛍光灯ハム (60Hz + 120Hzの柔らかいサイン波, 5.1s - 10.0s)
+        // 4. 起き上がる時の衣擦れ・手をつく音 (6.2s - 7.3s)
+        playStep(now + 6.25, 0.14, 420);
+        playStep(now + 7.1, 0.12, 300);
+
+        // 5. 立ち上がって探索へ歩き出す足音 (8.1s - 11.2s)
+        for (let s = 8.1; s <= 11.2; s += 0.62) {
+          playStep(now + s, 0.13, 210);
+        }
+
+        // 6. リアルで繊細な蛍光灯ハム (60Hz + 120Hz, 4.5s - 12.0s)
         for (const [hz, vol] of [
           [60, 0.032],
           [120, 0.018],
@@ -957,32 +1077,32 @@ export class CutsceneModal {
           const hum = ctx.createOscillator();
           const hg = ctx.createGain();
           hum.type = 'sine';
-          hum.frequency.setValueAtTime(hz, now + 5.1);
-          hg.gain.setValueAtTime(0.0001, now + 5.1);
-          hg.gain.linearRampToValueAtTime(vol, now + 6.0);
-          hg.gain.linearRampToValueAtTime(vol * 0.8, now + 9.2);
-          hg.gain.linearRampToValueAtTime(0.0001, now + 9.95);
+          hum.frequency.setValueAtTime(hz, now + 4.5);
+          hg.gain.setValueAtTime(0.0001, now + 4.5);
+          hg.gain.linearRampToValueAtTime(vol, now + 5.8);
+          hg.gain.linearRampToValueAtTime(vol * 0.85, now + 10.9);
+          hg.gain.linearRampToValueAtTime(0.0001, now + 11.95);
           hum.connect(hg).connect(master);
-          hum.start(now + 5.1);
-          hum.stop(now + 10.0);
+          hum.start(now + 4.5);
+          hum.stop(now + 12.0);
         }
 
-        // 5. 「未知の世界に入ってしまった」畏怖と感動を誘う広がりのあるシネマティックパッド (Dm9)
+        // 7. 立ち上がって世界を見渡す瞬間に広がる「入ってきた！」シネマティック和音 (Dm9, 6.4s - 12.0s)
         const padNotes = [146.83, 220.0, 261.63, 329.63, 440.0];
         padNotes.forEach((freq, idx) => {
           const osc = ctx.createOscillator();
           const lp = ctx.createBiquadFilter();
           const g = ctx.createGain();
           osc.type = 'triangle';
-          osc.frequency.setValueAtTime(freq, now + 5.3 + idx * 0.25);
+          osc.frequency.setValueAtTime(freq, now + 6.4 + idx * 0.25);
           lp.type = 'lowpass';
-          lp.frequency.setValueAtTime(900, now + 5.3);
-          g.gain.setValueAtTime(0.0001, now + 5.3 + idx * 0.25);
-          g.gain.linearRampToValueAtTime(0.042, now + 7.2 + idx * 0.2);
-          g.gain.linearRampToValueAtTime(0.0001, now + 9.95);
+          lp.frequency.setValueAtTime(920, now + 6.4);
+          g.gain.setValueAtTime(0.0001, now + 6.4 + idx * 0.25);
+          g.gain.linearRampToValueAtTime(0.045, now + 8.4 + idx * 0.2);
+          g.gain.linearRampToValueAtTime(0.0001, now + 11.95);
           osc.connect(lp).connect(g).connect(master);
-          osc.start(now + 5.3 + idx * 0.25);
-          osc.stop(now + 10.0);
+          osc.start(now + 6.4 + idx * 0.25);
+          osc.stop(now + 12.0);
         });
       } else {
         // ENDING AUDIO
