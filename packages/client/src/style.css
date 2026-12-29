@@ -845,8 +845,9 @@ canvas {
   flex-direction: column;
   align-items: flex-end;
   gap: 6px;
-  max-width: min(420px, calc(100vw - 136px));
+  max-width: min(420px, calc(100vw - 230px));
   max-height: 58vh;
+  z-index: 28;
 }
 
 .hud-hand-row {
@@ -914,6 +915,8 @@ canvas {
   justify-content: flex-start;
   gap: 5px;
   max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   overflow-x: auto;
   overflow-y: hidden;
   padding: 2px 2px 4px;
@@ -2268,6 +2271,8 @@ html.motion-sickness-mode .crosshair {
   .hud-bottom-left {
     bottom: max(8px, env(safe-area-inset-bottom));
     left: max(8px, env(safe-area-inset-left));
+    flex-direction: column-reverse;
+    align-items: flex-start;
     gap: 6px;
     z-index: 28;
   }
@@ -2291,7 +2296,7 @@ html.motion-sickness-mode .crosshair {
   .hud-bottom-right {
     bottom: max(8px, env(safe-area-inset-bottom));
     right: max(8px, env(safe-area-inset-right));
-    max-width: calc(100vw - 112px);
+    max-width: min(420px, calc(100vw - 122px));
     gap: 4px;
     z-index: 28;
   }
