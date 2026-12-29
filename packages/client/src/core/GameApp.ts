@@ -2983,6 +2983,17 @@ export class GameApp {
       this.levels.breakerPanels.length,
     );
 
+    // プレイ画面の小さいミニ地図をリアルタイム更新（そのレベルの地図を所持している場合に表示！）
+    const curMapKey = this.getCurrentLevelKey();
+    const ownedCurrentMap = this.inventory.unlockedMaps[curMapKey] ?? null;
+    if (ownedCurrentMap) {
+      const liveSnap = this.levels.exportCurrentMapSnapshot();
+      const playerMapPos = this.levels.getPlayerMapGridPos(this.player.position);
+      this.hud.updateMiniMap(liveSnap ?? ownedCurrentMap, playerMapPos, this.player.yaw);
+    } else {
+      this.hud.updateMiniMap(null, null, this.player.yaw);
+    }
+
     // オンライン同期：Level 3 で修理済み配電盤がある場合は途中参加の仲間にも定期共有する
     if (
       this.network.isConnected &&

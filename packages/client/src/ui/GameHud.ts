@@ -64,6 +64,12 @@ export class GameHud {
   private readonly onlineBadgeEl: HTMLSpanElement;
   private readonly flashlightBadgeEl: HTMLSpanElement;
   private readonly sanityHallucinationEl: HTMLDivElement;
+  private readonly miniMapWrapEl: HTMLDivElement;
+  private readonly miniMapCanvas: HTMLCanvasElement;
+  private readonly miniMapCtx: CanvasRenderingContext2D;
+  private readonly miniMapToggleBtn: HTMLButtonElement;
+  private miniMapEnabled = true;
+  private miniMapLastDrawMs = 0;
   private readonly handPreviewEl: HTMLDivElement;
   private readonly useButtonsWrapEl: HTMLDivElement;
   private readonly quickBarEl: HTMLDivElement;
@@ -183,10 +189,19 @@ export class GameHud {
         <button class="btn btn-secondary hud-btn" data-action="shop">🏪 売店</button>
         <button class="btn btn-secondary hud-btn" data-action="crane">🕹️ クレーン</button>
         <button class="btn btn-secondary hud-btn" data-action="maps">🗺️ 地図</button>
+        <button class="btn btn-secondary hud-btn" data-action="toggle-minimap" title="プレイ画面のミニ地図を表示/非表示">📍 ミニ地図</button>
         <button class="btn btn-secondary hud-btn" data-action="encyclopedia">📖 図鑑</button>
         <button class="btn btn-secondary hud-btn" data-action="update">🔄 更新</button>
         <button class="btn btn-secondary hud-btn" data-action="settings">⚙️</button>
         <button class="btn btn-secondary hud-btn" data-action="exit">🚪 退出</button>
+      </div>
+
+      <div class="hud-minimap-wrap hidden" data-minimap-wrap>
+        <div class="hud-minimap-head">
+          <span>🗺️ ミニ地図</span>
+          <button type="button" class="hud-minimap-close" data-action="close-minimap" title="ミニ地図を隠す">✕</button>
+        </div>
+        <canvas class="hud-minimap-canvas" width="144" height="144" data-minimap-canvas></canvas>
       </div>
 
       <div class="crosshair">+</div>
@@ -271,7 +286,30 @@ export class GameHud {
     this.onlineBadgeEl = this.root.querySelector('[data-online-badge]')!;
     this.flashlightBadgeEl = this.root.querySelector('[data-flashlight-badge]')!;
     this.sanityHallucinationEl = this.root.querySelector('[data-sanity-hallucination]')!;
+    this.miniMapWrapEl = this.root.querySelector('[data-minimap-wrap]')!;
+    this.miniMapCanvas = this.root.querySelector('[data-minimap-canvas]')!;
+    this.miniMapCtx = this.miniMapCanvas.getContext('2d')!;
+    this.miniMapToggleBtn = this.root.querySelector('[data-action="toggle-minimap"]')!;
     this.populateSmilerHallucinations();
+
+    this.miniMapToggleBtn.addEventListener('click', () => {
+      this.miniMapEnabled = !this.miniMapEnabled;
+      this.miniMapToggleBtn.classList.toggle('btn-primary', this.miniMapEnabled);
+      this.miniMapToggleBtn.classList.toggle('btn-secondary', !this.miniMapEnabled);
+      if (!this.miniMapEnabled) {
+        this.miniMapWrapEl.classList.add('hidden');
+      }
+    });
+    this.root.querySelector('[data-action="close-minimap"]')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.miniMapEnabled = false;
+      this.miniMapWrapEl.classList.add('hidden');
+      this.miniMapToggleBtn.classList.remove('btn-primary');
+      this.miniMapToggleBtn.classList.add('btn-secondary');
+    });
+    this.miniMapCanvas.addEventListener('click', () => {
+      this.callbacks.onOpenMaps();
+    });
     this.handPreviewEl = this.root.querySelector('[data-hand-preview]')!;
     this.useButtonsWrapEl = this.root.querySelector('[data-use-buttons]')!;
     this.quickBarEl = this.root.querySelector('[data-quick-bar]')!;
@@ -587,6 +625,112 @@ export class GameHud {
         ? `⚡ 配電盤: 全${total}個 修理完了！エレベーター開通！`
         : `⚡ 配電盤: 残り ${rem} / ${total}個（修理済 ${fixed}個）`;
     this.breakerBadgeEl.classList.toggle('all-fixed', rem === 0);
+  }
+
+  /**
+   * プレイ画面の小さいミニ地図をリアルタイム描画（現在地＋向いている方向矢印＋出口＋配電盤）
+   */
+  updateMiniMap(
+    map: {
+      levelId: string;
+      grid: number[][];
+      spawnGx: number;
+      spawnGz: number;
+      exitGx: number;
+      exitGz: number;
+      extraExits?: Array<{ gx: number; gz: number }>;
+      breakers?: Array<{ gx: number; gz: number; fixed: boolean }>;
+    } | null,
+    playerPos: { levelKey: string; gx: number; gz: number } | null,
+    playerYaw: number,
+  ): void {
+    if (!this.miniMapEnabled || !map || !map.grid || map.grid.length === 0) {
+      this.miniMapWrapEl.classList.add('hidden');
+      return;
+    }
+    this.miniMapWrapEl.classList.remove('hidden');
+    this.miniMapToggleBtn.classList.add('btn-primary');
+    this.miniMapToggleBtn.classList.remove('btn-secondary');
+
+    const now = performance.now();
+    if (now - this.miniMapLastDrawMs < 100) return;
+    this.miniMapLastDrawMs = now;
+
+    const ctx = this.miniMapCtx;
+    const W = this.miniMapCanvas.width;
+    const H = this.miniMapCanvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#090f1d';
+    ctx.fillRect(0, 0, W, H);
+
+    const rows = map.grid.length;
+    const cols = map.grid[0].length;
+    const cellW = W / cols;
+    const cellH = H / rows;
+
+    for (let z = 0; z < rows; z++) {
+      for (let x = 0; x < cols; x++) {
+        const cell = map.grid[z][x];
+        ctx.fillStyle =
+          cell === 1
+            ? '#334155'
+            : cell === 2
+              ? '#38bdf8'
+              : cell === 3
+                ? '#f59e0b'
+                : cell === 4
+                  ? '#991b1b'
+                  : '#cbd5e1';
+        ctx.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+      }
+    }
+
+    // Exits (green)
+    ctx.fillStyle = '#22c55e';
+    ctx.beginPath();
+    ctx.arc((map.exitGx + 0.5) * cellW, (map.exitGz + 0.5) * cellH, Math.max(2.5, cellW * 0.36), 0, Math.PI * 2);
+    ctx.fill();
+    if (map.extraExits) {
+      for (const ex of map.extraExits) {
+        ctx.beginPath();
+        ctx.arc((ex.gx + 0.5) * cellW, (ex.gz + 0.5) * cellH, Math.max(2.2, cellW * 0.32), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Breakers on Level 3
+    if (map.breakers) {
+      for (const b of map.breakers) {
+        ctx.fillStyle = b.fixed ? '#4ade80' : '#facc15';
+        ctx.beginPath();
+        ctx.arc((b.gx + 0.5) * cellW, (b.gz + 0.5) * cellH, Math.max(2, cellW * 0.28), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Player live marker + facing direction cone
+    if (playerPos && playerPos.levelKey === map.levelId) {
+      const px = Math.max(0, Math.min(cols - 1, playerPos.gx));
+      const pz = Math.max(0, Math.min(rows - 1, playerPos.gz));
+      const cx = (px + 0.5) * cellW;
+      const cy = (pz + 0.5) * cellH;
+      const dirX = -Math.sin(playerYaw);
+      const dirZ = -Math.cos(playerYaw);
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + dirX * 11, cy + dirZ * 11);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(3.5, cellW * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
 
   private populateSmilerHallucinations(): void {
