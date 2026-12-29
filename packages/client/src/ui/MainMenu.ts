@@ -113,29 +113,52 @@ export class MainMenu {
     this.updateBtn = this.root.querySelector('[data-action="check-update"]')!;
     this.installAppBtn = this.root.querySelector('[data-action="install-app"]')!;
 
+    const isStandaloneApp =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    if (isStandaloneApp) {
+      this.installAppBtn.textContent = '✅ アプリとして起動中';
+    }
+
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       this.deferredInstallPrompt = e as unknown as {
         prompt: () => Promise<void>;
         userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
       };
-      this.installAppBtn.textContent = '📲 アプリとしてアイコンを追加（1タップ）';
+      this.installAppBtn.textContent = '📲 アプリとしてインストール（1タップ）';
+    });
+
+    window.addEventListener('appinstalled', () => {
+      this.deferredInstallPrompt = null;
+      this.installAppBtn.textContent = '✅ アプリをインストール済み';
     });
 
     this.installAppBtn.addEventListener('click', () => {
+      if (isStandaloneApp) {
+        window.alert(
+          '✅ 現在、ブラウザ枠なしの「アプリモード」で起動しています！\n\nもしアイコンが古いままの場合は、一度ホーム画面／デスクトップの古いアイコンを削除してから再度インストールすると新しいアイコンに更新されます。',
+        );
+        return;
+      }
       if (this.deferredInstallPrompt) {
         void this.deferredInstallPrompt.prompt().then(() => {
           this.deferredInstallPrompt = null;
         });
       } else {
         const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        const isAndroid = /android/i.test(navigator.userAgent);
         if (isIos) {
           window.alert(
-            '📱 iPhone / iPad でホーム画面にアイコンを出す方法：\n\n1. 画面下の「共有ボタン（□に↑）」をタップ\n2.「ホーム画面に追加」をタップして「追加」を押す\n\nこれでホーム画面に Backrooms 3999 のアイコンが出ます！',
+            '📱 iPhone / iPad で「アプリ」として使う方法：\n\n1. 必ず「Safari」でこのページを開く（LINE内ブラウザやChromeではWebのままになります）\n2. 画面下の「共有ボタン（□に↑）」をタップ\n3.「ホーム画面に追加」→「追加」をタップ\n\n追加されたアイコンから開くと、URLバーなしのフルスクリーンアプリとして起動します！',
+          );
+        } else if (isAndroid) {
+          window.alert(
+            '📱 Android で「アプリ」として使う方法：\n\n1.「Chrome」でこのページを開く\n2. 右上の「︙」メニュー →「アプリをインストール」（または「ホーム画面に追加 → インストール」）をタップ\n\n※「ショートカットを作成」ではなく「インストール」を選ぶと、ブラウザではなくアプリとして起動します！',
           );
         } else {
           window.alert(
-            '💻 PC / Android で画面にアイコンを出す方法：\n\n・PC（Chrome / Edge）：アドレスバー右端の「インストール（🖥️↓）」アイコン、またはメニュー「保存して共有 → ショートカットを作成」をクリック！\n・Android（Chrome）：右上の「︙」メニュー →「ホーム画面に追加（アプリをインストール）」をタップ！',
+            '💻 PC で「アプリ」として追加・アイコン更新する方法：\n\n・Chrome / Edge のアドレスバー右端にある「インストール（🖥️↓）」をクリックしてください。\n・すでに古いアイコンが入っている場合は、一度アンインストールしてから入れ直すと新しいシンプルなアイコンになります！',
           );
         }
       }
