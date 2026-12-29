@@ -190,8 +190,9 @@ export class LevelManager {
   private exitLight: THREE.PointLight | null = null;
   private elevatorDoorLeft: THREE.Mesh | null = null;
   private elevatorDoorRight: THREE.Mesh | null = null;
+  private extraElevatorDoors: Array<{ left: THREE.Mesh; right: THREE.Mesh }> = [];
   private elevatorDoorsTargetOpen = true;
-  private elevatorShaftCell: { gx: number; gz: number } | null = null;
+  private elevatorShaftCells: Array<{ gx: number; gz: number }> = [];
   private noclipWallTex: THREE.CanvasTexture | null = null;
   private noclipNoiseAccum = 0;
   private noclipWallCell: {
@@ -1014,10 +1015,62 @@ export class LevelManager {
       levelId === 'level-3' ||
       levelId === 'level-4';
     if (willBuildElevator && exitWallDir) {
-      this.elevatorShaftCell = {
+      this.elevatorShaftCells.push({
         gx: bestCell.gx + exitWallDir.dx,
         gz: bestCell.gz + exitWallDir.dz,
-      };
+      });
+    }
+
+    // 複数出口を壁の生成前に選定し、必ず実在する壁にぴったり接する自然な位置へ配置する（エレベーター階層ならすべて中に入れるかご空間を予約！）
+    const targetExits =
+      levelId === 'test-room' || this.gridSize <= 10
+        ? 1
+        : this.gridSize <= 20
+          ? 3
+          : 5;
+    const plannedExtraExits: Array<{
+      gx: number;
+      gz: number;
+      wallDir: { dx: number; dz: number; rotY: number };
+    }> = [];
+    if (targetExits > 1) {
+      const usedPositions: THREE.Vector3[] = [
+        new THREE.Vector3(CELL_SIZE, 1.5, CELL_SIZE),
+        new THREE.Vector3(bestCell.gx * CELL_SIZE, 1.5, bestCell.gz * CELL_SIZE),
+      ];
+      const extraCandidates = openCells.filter(
+        (c) =>
+          Math.hypot(c.gx - 1, c.gz - 1) >= 6 &&
+          this.findAdjacentWallDir(c.gx, c.gz) !== null,
+      );
+      const randEx = this.createSeededRand('extra_exits');
+      for (let i = extraCandidates.length - 1; i > 0; i--) {
+        const j = Math.floor(randEx() * (i + 1));
+        [extraCandidates[i], extraCandidates[j]] = [extraCandidates[j], extraCandidates[i]];
+      }
+      for (const cand of extraCandidates) {
+        if (plannedExtraExits.length >= targetExits - 1) break;
+        const wx = cand.gx * CELL_SIZE;
+        const wz = cand.gz * CELL_SIZE;
+        if (usedPositions.some((p) => Math.hypot(p.x - wx, p.z - wz) < 16)) continue;
+        const exWallDir = this.findAdjacentWallDir(cand.gx, cand.gz);
+        if (!exWallDir) continue;
+        const shaftGx = cand.gx + exWallDir.dx;
+        const shaftGz = cand.gz + exWallDir.dz;
+        if (
+          this.elevatorShaftCells.some((s) => s.gx === shaftGx && s.gz === shaftGz) ||
+          (this.noclipWallCell &&
+            this.noclipWallCell.gx === shaftGx &&
+            this.noclipWallCell.gz === shaftGz)
+        ) {
+          continue;
+        }
+        usedPositions.push(new THREE.Vector3(wx, 1.5, wz));
+        plannedExtraExits.push({ gx: cand.gx, gz: cand.gz, wallDir: exWallDir });
+        if (willBuildElevator) {
+          this.elevatorShaftCells.push({ gx: shaftGx, gz: shaftGz });
+        }
+      }
     }
 
     for (let gz = 0; gz < this.gridSize; gz++) {
@@ -1027,9 +1080,7 @@ export class LevelManager {
             (this.noclipWallCell &&
               gx === this.noclipWallCell.gx &&
               gz === this.noclipWallCell.gz) ||
-            (this.elevatorShaftCell &&
-              gx === this.elevatorShaftCell.gx &&
-              gz === this.elevatorShaftCell.gz)
+            this.elevatorShaftCells.some((s) => s.gx === gx && s.gz === gz)
           ) {
             // ノークリップ先の隠し空間／中に入れるエレベーターかごにするため、通常壁は生成しない
             continue;
@@ -1396,50 +1447,129 @@ export class LevelManager {
     this.root.add(exitLight);
     this.exitLight = exitLight;
 
-    // ステージサイズに応じた複数出口を配置（小さい=1、中くらい=2〜3、通常30×30=5つ！）
-    const targetExits =
-      levelId === 'test-room' || this.gridSize <= 10
-        ? 1
-        : this.gridSize <= 20
-          ? 3
-          : 5;
-    if (targetExits > 1) {
-      const usedPositions: THREE.Vector3[] = [this.spawnPos.clone(), this.exitPos.clone()];
-      const extraCandidates = openCells.filter(
-        (c) => Math.hypot(c.gx - 1, c.gz - 1) >= 6,
-      );
-      const randEx = this.createSeededRand('extra_exits');
-      for (let i = extraCandidates.length - 1; i > 0; i--) {
-        const j = Math.floor(randEx() * (i + 1));
-        [extraCandidates[i], extraCandidates[j]] = [extraCandidates[j], extraCandidates[i]];
-      }
-      for (const cand of extraCandidates) {
-        if (this.extraExitPositions.length >= targetExits - 1) break;
-        const wx = cand.gx * CELL_SIZE;
-        const wz = cand.gz * CELL_SIZE;
-        if (usedPositions.some((p) => Math.hypot(p.x - wx, p.z - wz) < 18)) continue;
-        usedPositions.push(new THREE.Vector3(wx, 1.5, wz));
+    // ステージサイズに応じた複数出口を壁に違和感なく配置（エレベーター階層はすべての追加エレベーターも中に入れる実物かご！）
+    for (const plan of plannedExtraExits) {
+      const wx = plan.gx * CELL_SIZE;
+      const wz = plan.gz * CELL_SIZE;
+      const exWallDir = plan.wallDir;
 
+      if (willBuildElevator) {
+        const faceX = wx + exWallDir.dx * (CELL_SIZE / 2 - 0.14);
+        const faceZ = wz + exWallDir.dz * (CELL_SIZE / 2 - 0.14);
+        const startOpen = !this.exitLocked;
+        const steelMat = new THREE.MeshStandardMaterial({
+          color: 0x94a3b8,
+          metalness: 0.78,
+          roughness: 0.28,
+        });
+        const cabWallMat = new THREE.MeshStandardMaterial({
+          color: 0x64748b,
+          metalness: 0.55,
+          roughness: 0.38,
+          side: THREE.DoubleSide,
+        });
+        const darkSteelMat = new THREE.MeshStandardMaterial({
+          color: 0x1e293b,
+          metalness: 0.65,
+          roughness: 0.4,
+        });
+        const frameMat = new THREE.MeshStandardMaterial({
+          color: 0x334155,
+          metalness: 0.6,
+          roughness: 0.38,
+        });
+        const lampMat = new THREE.MeshStandardMaterial({
+          color: doorColor,
+          emissive: doorColor,
+          emissiveIntensity: 0.95,
+        });
+        this.disposables.push(steelMat, cabWallMat, darkSteelMat, frameMat, lampMat);
+
+        const exGroup = new THREE.Group();
+        const cabDepth = 2.8;
+        const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(1.04, WALL_HEIGHT, 0.28), frameMat);
+        leftJamb.position.set(-1.48, WALL_HEIGHT / 2, 0.02);
+        const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(1.04, WALL_HEIGHT, 0.28), frameMat);
+        rightJamb.position.set(1.48, WALL_HEIGHT / 2, 0.02);
+        const topTransom = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.72, 0.28), frameMat);
+        topTransom.position.set(0, WALL_HEIGHT - 0.36, 0.02);
+
+        const cabBack = new THREE.Mesh(new THREE.BoxGeometry(2.8, WALL_HEIGHT, 0.16), cabWallMat);
+        cabBack.position.set(0, WALL_HEIGHT / 2, -cabDepth);
+        const cabLeft = new THREE.Mesh(new THREE.BoxGeometry(0.16, WALL_HEIGHT, cabDepth), cabWallMat);
+        cabLeft.position.set(-1.38, WALL_HEIGHT / 2, -cabDepth / 2);
+        const cabRight = new THREE.Mesh(new THREE.BoxGeometry(0.16, WALL_HEIGHT, cabDepth), cabWallMat);
+        cabRight.position.set(1.38, WALL_HEIGHT / 2, -cabDepth / 2);
+        const cabFloor = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.08, cabDepth), darkSteelMat);
+        cabFloor.position.set(0, 0.04, -cabDepth / 2);
+        const cabCeil = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, cabDepth), cabWallMat);
+        cabCeil.position.set(0, WALL_HEIGHT - 0.08, -cabDepth / 2);
+
+        const insidePanel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 0.34), darkSteelMat);
+        insidePanel.position.set(1.24, 1.35, -0.75);
+        const insideBtn = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.14), lampMat);
+        insideBtn.position.set(1.22, 1.42, -0.75);
+
+        const leftDoor = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.66, 0.1), steelMat);
+        leftDoor.position.set(startOpen ? -1.28 : -0.48, 1.33, 0.04);
+        const rightDoor = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.66, 0.1), steelMat);
+        rightDoor.position.set(startOpen ? 1.28 : 0.48, 1.33, 0.04);
+        this.extraElevatorDoors.push({ left: leftDoor, right: rightDoor });
+
+        const indicator = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.24, 0.14), lampMat);
+        indicator.position.set(0, 2.86, 0.16);
+        exGroup.add(
+          leftJamb,
+          rightJamb,
+          topTransom,
+          cabBack,
+          cabLeft,
+          cabRight,
+          cabFloor,
+          cabCeil,
+          insidePanel,
+          insideBtn,
+          leftDoor,
+          rightDoor,
+          indicator,
+        );
+        exGroup.position.set(faceX, 0, faceZ);
+        exGroup.rotation.y = exWallDir.rotY;
+
+        // 追加エレベーターのかご壁＆開閉扉の当たり判定を登録（中に入れて貫通しない！）
+        this.addLocalWallBox(faceX, 0, faceZ, exWallDir.rotY, 0, -cabDepth, 2.8, 0.24, WALL_HEIGHT);
+        this.addLocalWallBox(faceX, 0, faceZ, exWallDir.rotY, -1.38, -cabDepth / 2, 0.24, cabDepth, WALL_HEIGHT);
+        this.addLocalWallBox(faceX, 0, faceZ, exWallDir.rotY, 1.38, -cabDepth / 2, 0.24, cabDepth, WALL_HEIGHT);
+        this.addLocalWallBox(faceX, 0, faceZ, exWallDir.rotY, 0, 0.04, 1.9, 0.22, WALL_HEIGHT, undefined, true);
+
+        const exPos = new THREE.Vector3(
+          faceX + exWallDir.dx * 1.15,
+          1.5,
+          faceZ + exWallDir.dz * 1.15,
+        );
+        this.extraExitPositions.push(exPos);
+
+        const exLight = new THREE.PointLight(doorColor, isDark ? 1.5 : 2.1, 12, 1.8);
+        exLight.position.set(exPos.x, 2.5, exPos.z);
+        this.root.add(exGroup, exLight);
+        this.extraExitMeshes.push(indicator);
+        this.extraExitLights.push(exLight);
+      } else {
         const exPos = new THREE.Vector3(wx, 1.5, wz);
         this.extraExitPositions.push(exPos);
 
-        // 各レベルの Fandom Wiki 出口仕様に完全に合わせた自然な3D出口構造を生成！
+        // 各レベルの Fandom Wiki 出口仕様に完全に合わせた自然な3D出口構造を壁に密着配置！
         const { group: exGroup, coreMesh: exDoor } = this.buildWikiThemedExitMesh(
           levelId,
           doorColor,
           def,
         );
-        const exWallDir = this.findAdjacentWallDir(cand.gx, cand.gz);
-        if (exWallDir) {
-          exGroup.position.set(
-            cand.gx * CELL_SIZE + exWallDir.dx * (CELL_SIZE / 2 - 0.16),
-            0,
-            cand.gz * CELL_SIZE + exWallDir.dz * (CELL_SIZE / 2 - 0.16),
-          );
-          exGroup.rotation.y = exWallDir.rotY;
-        } else {
-          exGroup.position.set(wx, 0, wz);
-        }
+        exGroup.position.set(
+          wx + exWallDir.dx * (CELL_SIZE / 2 - 0.16),
+          0,
+          wz + exWallDir.dz * (CELL_SIZE / 2 - 0.16),
+        );
+        exGroup.rotation.y = exWallDir.rotY;
         const exLight = new THREE.PointLight(doorColor, isDark ? 1.5 : 2.1, 12, 1.8);
         exLight.position.set(wx, 2.3, wz);
         this.root.add(exGroup, exLight);
@@ -3388,13 +3518,17 @@ export class LevelManager {
         }
       }
     }
-    // エレベーター両開き扉のスムーズ開閉アニメーション
+    // エレベーター両開き扉（メイン＋全追加エレベーター）のスムーズ開閉アニメーション
+    const targetLeftX = this.elevatorDoorsTargetOpen ? -1.28 : -0.48;
+    const targetRightX = this.elevatorDoorsTargetOpen ? 1.28 : 0.48;
+    const lerpT = Math.min(1, dt * 4.5);
     if (this.elevatorDoorLeft && this.elevatorDoorRight) {
-      const targetLeftX = this.elevatorDoorsTargetOpen ? -1.28 : -0.48;
-      const targetRightX = this.elevatorDoorsTargetOpen ? 1.28 : 0.48;
-      const lerpT = Math.min(1, dt * 4.5);
       this.elevatorDoorLeft.position.x += (targetLeftX - this.elevatorDoorLeft.position.x) * lerpT;
       this.elevatorDoorRight.position.x += (targetRightX - this.elevatorDoorRight.position.x) * lerpT;
+    }
+    for (const pair of this.extraElevatorDoors) {
+      pair.left.position.x += (targetLeftX - pair.left.position.x) * lerpT;
+      pair.right.position.x += (targetRightX - pair.right.position.x) * lerpT;
     }
   }
 
@@ -3482,15 +3616,13 @@ export class LevelManager {
     for (let gz = minGz; gz <= maxGz; gz++) {
       for (let gx = minGx; gx <= maxGx; gx++) {
         if (this.grid[gz]?.[gx] !== 1) continue;
-        // Level 0 ノークリップ壁セル＆解錠済みエレベーターかごセルは中に入れる！
+        // Level 0 ノークリップ壁セル＆解錠済みエレベーターかごセル（すべて）は中に入れる！
         if (
           (this.noclipWallCell &&
             gx === this.noclipWallCell.gx &&
             gz === this.noclipWallCell.gz) ||
-          (this.elevatorShaftCell &&
-            !this.exitLocked &&
-            gx === this.elevatorShaftCell.gx &&
-            gz === this.elevatorShaftCell.gz)
+          (!this.exitLocked &&
+            this.elevatorShaftCells.some((s) => s.gx === gx && s.gz === gz))
         ) {
           continue;
         }
@@ -3516,7 +3648,7 @@ export class LevelManager {
     }
 
     // ノークリップ先の隠し部屋／エレベーターかごからマップ外へ落ちないようにクランプ
-    if (this.noclipWallCell || this.elevatorShaftCell) {
+    if (this.noclipWallCell || this.elevatorShaftCells.length > 0) {
       const minBound = -half + radius;
       const maxBound = (this.gridSize - 1) * CELL_SIZE + half - radius;
       pos.x = Math.max(minBound, Math.min(maxBound, pos.x));
@@ -5607,8 +5739,9 @@ export class LevelManager {
     this.exitLight = null;
     this.elevatorDoorLeft = null;
     this.elevatorDoorRight = null;
+    this.extraElevatorDoors = [];
     this.elevatorDoorsTargetOpen = true;
-    this.elevatorShaftCell = null;
+    this.elevatorShaftCells = [];
     this.noclipWallTex = null;
     this.noclipWallCell = null;
 
