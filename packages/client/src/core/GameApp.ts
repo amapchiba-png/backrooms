@@ -172,6 +172,7 @@ export class GameApp {
   private wasInPool = false;
   private greetedFriendlySet = new Set<string>();
   private selfReviveTimer = 0;
+  private downedElapsedSec = 0;
   private revivingAllyId: string | null = null;
   private revivingAllyTimer = 0;
   private miniMapSyncAccum = 0.2;
@@ -1926,6 +1927,7 @@ export class GameApp {
     if (this.player.isDowned) {
       this.player.isDowned = false;
       this.selfReviveTimer = 0;
+      this.downedElapsedSec = 0;
       this.hud.setDownedUi({ isDowned: false, canSelfRevive: false, reviveProgress: 0, revivingNow: false });
     }
     if (this.isSpectating) {
@@ -3179,6 +3181,34 @@ export class GameApp {
 
     // ダウン（うずくまり）中および味方蘇生の進行更新
     if (this.player.isDowned) {
+      this.downedElapsedSec += dt;
+      const remainingSeconds = Math.max(0, 300 - this.downedElapsedSec);
+
+      // うずくまって5分（300秒）経過：低確率（20%）で自然回復、高確率（80%）で力尽きて死亡！
+      if (this.downedElapsedSec >= 300) {
+        this.downedElapsedSec = 0;
+        if (Math.random() < 0.2) {
+          this.completeReviveSelf('✨ 5分耐え抜き、奇跡的に傷が治って立ち上がった！');
+          return;
+        }
+        this.player.isDowned = false;
+        this.selfReviveTimer = 0;
+        this.hud.setDownedUi({ isDowned: false, canSelfRevive: false, reviveProgress: 0, revivingNow: false });
+        const pos = this.player.position.clone();
+        this.levels.spawnPlayerCorpse(pos, this.inventory.playerName);
+        this.broadcastWorldEvent('player_corpse', this.inventory.playerName, true, {
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+        });
+        this.audio.playDanger();
+        this.triggerGameOver(
+          'TIME EXPIRED...',
+          'うずくまったまま5分が経過し、力尽きてしまった…（低確率で5分後に自然回復することもあります）。',
+        );
+        return;
+      }
+
       const sameLevelAllies = this.getAllyMapMarkers();
       const hasPartyAlliesHere = Boolean(this.inventory.partyName.trim()) && sameLevelAllies.length > 0;
       const canSelfRevive = !hasPartyAlliesHere;
@@ -3190,6 +3220,7 @@ export class GameApp {
           canSelfRevive,
           reviveProgress: prog,
           revivingNow: true,
+          remainingSeconds,
         });
         if (this.selfReviveTimer >= 8.0) {
           this.completeReviveSelf('🩹 時間をかけて自力で立ち上がった！');
@@ -3200,6 +3231,7 @@ export class GameApp {
           canSelfRevive,
           reviveProgress: 0,
           revivingNow: false,
+          remainingSeconds,
         });
       }
       this.hud.setReviveAllyPrompt(null);
@@ -3534,6 +3566,7 @@ export class GameApp {
 
     this.player.isDowned = true;
     this.selfReviveTimer = 0;
+    this.downedElapsedSec = 0;
     const myId = this.myServerPlayerId || this.inventory.playerName;
     this.broadcastWorldEvent('player_downed', `${myId}|${this.inventory.playerName}`, true, {
       x: this.player.position.x,
@@ -3541,8 +3574,8 @@ export class GameApp {
       z: this.player.position.z,
     });
     this.hud.showToast(
-      '🩹 地面にうずくまった！敵には襲われません（蘇生には時間がかかります）',
-      3800,
+      '🩹 地面にうずくまった！5分経つと高確率で死亡（低確率で自然回復）します！',
+      4200,
     );
   }
 
@@ -3564,6 +3597,7 @@ export class GameApp {
   private completeReviveSelf(message: string): void {
     this.player.isDowned = false;
     this.selfReviveTimer = 0;
+    this.downedElapsedSec = 0;
     this.player.sanity = Math.max(45, this.player.sanity);
     this.player.invincibleTimer = 4.0;
     this.hud.setDownedUi({ isDowned: false, canSelfRevive: false, reviveProgress: 0, revivingNow: false });

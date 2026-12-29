@@ -713,18 +713,21 @@ export class GameHud {
     canSelfRevive: boolean;
     reviveProgress: number; // 0..1
     revivingNow: boolean;
+    remainingSeconds?: number;
   }): void {
     this.downedOverlayEl.classList.toggle('hidden', !opts.isDowned);
     if (!opts.isDowned) return;
     this.downedProgressEl.style.width = `${Math.round(Math.max(0, Math.min(1, opts.reviveProgress)) * 100)}%`;
+    const remSec = Math.max(0, Math.ceil(opts.remainingSeconds ?? 300));
+    const remStr = `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')}`;
     if (opts.revivingNow) {
-      this.downedMsgEl.textContent = `🩹 蘇生中... (${Math.round(opts.reviveProgress * 100)}%)`;
+      this.downedMsgEl.textContent = `🩹 蘇生中... (${Math.round(opts.reviveProgress * 100)}%) ｜ 限界まで ${remStr}`;
       this.selfReviveBtn.classList.add('hidden');
     } else if (opts.canSelfRevive) {
-      this.downedMsgEl.textContent = '🩹 地面にうずくまっています（敵に襲われません・仲間不在のため自力蘇生可）';
+      this.downedMsgEl.textContent = `🩹 うずくまり中（限界まで ${remStr} — 5分経過で高確率で死亡／低確率で自然回復・自力蘇生可）`;
       this.selfReviveBtn.classList.remove('hidden');
     } else {
-      this.downedMsgEl.textContent = '🩹 地面にうずくまっています（敵に襲われません・仲間の蘇生を待っています…）';
+      this.downedMsgEl.textContent = `🩹 うずくまり中（限界まで ${remStr} — 5分経過で高確率で死亡／低確率で自然回復・仲間の蘇生待ち）`;
       this.selfReviveBtn.classList.add('hidden');
     }
   }
