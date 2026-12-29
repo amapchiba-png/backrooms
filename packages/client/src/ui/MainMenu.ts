@@ -25,6 +25,7 @@ export interface MainMenuCallbacks {
   onOpenAdminWarp: () => void;
   onOpenSettings: () => void;
   onMenuCamModeChange: (mode: 'auto' | 'overview' | 'p0' | 'p1' | 'p2') => void;
+  onMenuCamDrag: (dx: number, dy: number) => void;
   onShowUpdateModal: (hasUpdate: boolean, changelog: UpdateChangelog | null) => void;
   onProfileChange: (playerName: string, roomId: string, serverUrl: string) => void;
 }
@@ -146,7 +147,7 @@ export class MainMenu {
               <div class="menu-speech-feed" data-speech-feed></div>
               <div class="menu-hero-title">
                 <h1>BACKROOMS <span>3999</span></h1>
-                <p>防護服を纏い、迷宮の奥へ — 左右のメニューから探索・ミニゲーム・設定を選択</p>
+                <p>中央を長押し＆ドラッグで視点回転 ／ 熟練コース順でチーム探索中</p>
               </div>
             </div>
 
@@ -401,6 +402,39 @@ export class MainMenu {
         this.callbacks.onMenuCamModeChange(mode);
       });
     });
+
+    // 中央エリアを長押ししながらドラッグすると3Dカメラを自在に回転！
+    let camDragPointerId: number | null = null;
+    let camDragLastX = 0;
+    let camDragLastY = 0;
+    this.homeCenterEl.addEventListener('pointerdown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('button, input, select, textarea, a')) return;
+      camDragPointerId = e.pointerId;
+      camDragLastX = e.clientX;
+      camDragLastY = e.clientY;
+      this.homeCenterEl.classList.add('dragging');
+      try {
+        this.homeCenterEl.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failure
+      }
+    });
+    this.homeCenterEl.addEventListener('pointermove', (e) => {
+      if (camDragPointerId !== e.pointerId) return;
+      const dx = e.clientX - camDragLastX;
+      const dy = e.clientY - camDragLastY;
+      camDragLastX = e.clientX;
+      camDragLastY = e.clientY;
+      this.callbacks.onMenuCamDrag(dx, dy);
+    });
+    const endCamDrag = (e: PointerEvent) => {
+      if (camDragPointerId !== e.pointerId) return;
+      camDragPointerId = null;
+      this.homeCenterEl.classList.remove('dragging');
+    };
+    this.homeCenterEl.addEventListener('pointerup', endCamDrag);
+    this.homeCenterEl.addEventListener('pointercancel', endCamDrag);
 
     this.updateBtn.addEventListener('click', () => {
       if (this.updateAvailable) {

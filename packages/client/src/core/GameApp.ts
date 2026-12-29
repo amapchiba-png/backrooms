@@ -232,6 +232,10 @@ export class GameApp {
   private menuIsPov = false;
   private menuCamMode: 'auto' | 'overview' | 'p0' | 'p1' | 'p2' = 'auto';
   private menuPovMemberIdx = 0;
+  private menuCamOrbitYaw = 0;
+  private menuCamOrbitPitch = 0.72;
+  private menuPovLookYawOffset = 0;
+  private menuPovLookPitchOffset = 0;
   private menuChatTimer = 1.6;
   private menuPanicSpokenCooldown = 0;
   private menuPersonalityShiftTimer = 18;
@@ -304,6 +308,23 @@ export class GameApp {
         if (mode === 'p0') this.menuPovMemberIdx = 0;
         else if (mode === 'p1') this.menuPovMemberIdx = 1;
         else if (mode === 'p2') this.menuPovMemberIdx = 2;
+        this.menuPovLookYawOffset = 0;
+        this.menuPovLookPitchOffset = 0;
+      },
+      onMenuCamDrag: (dx, dy) => {
+        if (this.menuIsPov) {
+          this.menuPovLookYawOffset -= dx * 0.007;
+          this.menuPovLookPitchOffset = Math.max(
+            -0.85,
+            Math.min(0.85, this.menuPovLookPitchOffset - dy * 0.0055),
+          );
+        } else {
+          this.menuCamOrbitYaw -= dx * 0.0075;
+          this.menuCamOrbitPitch = Math.max(
+            0.22,
+            Math.min(1.28, this.menuCamOrbitPitch + dy * 0.0055),
+          );
+        }
       },
       onShowUpdateModal: (hasUpdate, changelog) => {
         this.updateNotesModal.open({
@@ -4022,28 +4043,25 @@ export class GameApp {
   }
 
   /**
-   * メインメニュー背景用：複数人の防護服プレイヤーチームが実際のプレイと同じルールで攻略・探索・敵回避・会話を行うライブ3Dムービー
+   * メインメニュー背景用：複数人の防護服プレイヤーチームが「熟練コース」と同じレベル順で攻略・探索・敵回避・会話を行うライブ3Dムービー
    */
   private initMenuMovieStage(stageIdx: number): void {
-    const MENU_STAGE_ROUTE: Array<{ levelId: LevelId; label: string }> = [
-      { levelId: 'level-0', label: 'LEVEL 0 (THE LOBBY)' },
-      { levelId: 'level-1', label: 'LEVEL 1 (色パスワード駐車場)' },
-      { levelId: 'level-3', label: 'LEVEL 3 (電気ステーション)' },
-      { levelId: 'level-5', label: 'LEVEL 5 (テラーホテル)' },
-      { levelId: 'level-40', label: 'LEVEL 40 (アーケード)' },
-      { levelId: 'level-11', label: 'LEVEL 11 (エンドレスシティ)' },
-    ];
-    this.menuStageIndex = stageIdx % MENU_STAGE_ROUTE.length;
-    const spec = MENU_STAGE_ROUTE[this.menuStageIndex];
-    const def = getLevelDefinition(spec.levelId);
+    const skilledRoute = DIFFICULTIES.skilled.route;
+    this.menuStageIndex = stageIdx % skilledRoute.length;
+    const levelId = skilledRoute[this.menuStageIndex];
+    const def = getLevelDefinition(levelId);
+    const label = `${def.levelNumber} (${def.name}) [${this.menuStageIndex + 1}/${skilledRoute.length}]`;
     this.menuStageTimer = 0;
 
-    this.levels.load(spec.levelId, this.menuStageIndex + 1, 1, 'menu_demo');
-    this.levels.setCeilingVisible(false);
+    this.levels.load(levelId, this.menuStageIndex + 1, 1, 'menu_demo');
+    this.levels.setCeilingVisible(this.menuIsPov);
 
     // 実際のプレイと完全に同じ敵設定を使用！（本来敵がいない階層には絶対に敵を出さない）
-    const actualEnemyCount = spec.levelId === 'level-1' ? 0 : def.enemyCount;
-    const actualEnemyStyle = spec.levelId === 'level-3' ? 'hound' : def.enemyStyle;
+    const actualEnemyCount =
+      levelId === 'level-1' || levelId === 'level-2' || levelId === 'level-7'
+        ? 0
+        : def.enemyCount;
+    const actualEnemyStyle = levelId === 'level-3' ? 'hound' : def.enemyStyle;
     this.enemies.spawnForLevel(
       this.levels,
       actualEnemyCount,
@@ -4072,7 +4090,7 @@ export class GameApp {
     });
     this.menuLeaderWorld.set(spawn.x, 1.6, spawn.z);
     this.levels.updateLightCulling(this.menuLeaderWorld, 1.0);
-    this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${spec.label} — 本格攻略中`;
+    this.menuStatusBanner = `🎥 熟練 ${this.menuStageIndex + 1}/${skilledRoute.length} // ${label}`;
     this.menuStatusHoldTimer = 2.6;
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
 
@@ -4093,7 +4111,7 @@ export class GameApp {
       }>
     > = [
       [
-        { speaker: 'Hazmat-1', text: `「${spec.label}」に入ったぞ！${objectiveHint}`, tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-1', text: `「${def.levelNumber}」に入ったぞ！${objectiveHint}`, tone: 'normal', emotion: 'calm' },
         {
           speaker: 'Hazmat-2',
           text: hasEnemies
@@ -4112,7 +4130,7 @@ export class GameApp {
         },
       ],
       [
-        { speaker: 'Hazmat-2', text: `わっ、ここが「${spec.label}」か…ちゃんとクリアできるかな？`, tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-2', text: `わっ、ここが「${def.levelNumber}」か…ちゃんとクリアできるかな？`, tone: 'normal', emotion: 'question' },
         { speaker: 'Hazmat-1', text: `${objectiveHint}。順番にこなせば絶対いけるさ`, tone: 'normal', emotion: 'calm' },
         { speaker: 'Hazmat-3', text: '了解っす！ライトとスタミナ管理しつつ行こうぜ！', tone: 'normal', emotion: 'excited' },
       ],
@@ -4563,6 +4581,12 @@ export class GameApp {
     } else {
       // 3. 出口（解錠済みまたはキーパッド位置）
       goalPos = this.levels.getExitPosition();
+    }
+
+    // Level 2（一直線配管）や Level 7（オープンオーシャン）は迷路グリッドではないため、直接目標へ進む
+    if (this.levels.isLevel2Corridor || Boolean(this.levels.level7)) {
+      member.target.set(goalPos.x, 0, goalPos.z);
+      return;
     }
 
     const nextCell = this.findNextGridStepBFS(member.pos, goalPos);
@@ -5295,20 +5319,26 @@ export class GameApp {
       const isDownedPov = activePovMember.downedTimer > 0;
       const bobY = isDownedPov ? 0 : Math.abs(Math.cos(activePovMember.walkPhase)) * 0.05;
       const eyeY = isDownedPov ? 0.62 : 1.62 + bobY;
-      const lookX = -Math.sin(activePovMember.yaw);
-      const lookZ = -Math.cos(activePovMember.yaw);
+      const viewYaw = activePovMember.yaw + this.menuPovLookYawOffset;
+      const lookX = -Math.sin(viewYaw);
+      const lookZ = -Math.cos(viewYaw);
+      const pitchOffset = Math.tan(this.menuPovLookPitchOffset) * 6;
       this.camera.position.set(activePovMember.pos.x, eyeY, activePovMember.pos.z);
       this.camera.lookAt(
-        activePovMember.pos.x + lookX * 6 + Math.sin(this.elapsed * 1.1 + this.menuPovMemberIdx) * 0.45,
-        (isDownedPov ? 0.58 : 1.56) + Math.sin(this.elapsed * 1.8) * 0.06,
-        activePovMember.pos.z + lookZ * 6 + Math.cos(this.elapsed * 1.1 + this.menuPovMemberIdx) * 0.45,
+        activePovMember.pos.x + lookX * 6 + Math.sin(this.elapsed * 1.1 + this.menuPovMemberIdx) * 0.3,
+        (isDownedPov ? 0.58 : 1.56) + pitchOffset + Math.sin(this.elapsed * 1.8) * 0.05,
+        activePovMember.pos.z + lookZ * 6 + Math.cos(this.elapsed * 1.1 + this.menuPovMemberIdx) * 0.3,
       );
     } else {
-      const desiredCamX = leader.pos.x + Math.sin(this.elapsed * 0.14) * 1.9;
-      const desiredCamY = 11.4;
-      const desiredCamZ = leader.pos.z + 5.0;
-      this.menuCamGoal.set(desiredCamX, desiredCamY, desiredCamZ);
-      this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 3.0));
+      // 中央長押しドラッグで360°自在に回転できる俯瞰オービットカメラ！
+      const orbitDist = 12.4;
+      const horiz = Math.cos(this.menuCamOrbitPitch) * orbitDist;
+      const camY = Math.max(2.8, Math.sin(this.menuCamOrbitPitch) * orbitDist + 1.8);
+      const yaw = this.menuCamOrbitYaw + Math.sin(this.elapsed * 0.14) * 0.12;
+      const desiredCamX = leader.pos.x + Math.sin(yaw) * horiz;
+      const desiredCamZ = leader.pos.z + Math.cos(yaw) * horiz;
+      this.menuCamGoal.set(desiredCamX, camY, desiredCamZ);
+      this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 6.0));
       this.camera.lookAt(leader.pos.x, 1.0, leader.pos.z);
     }
     this.levels.updateLightCulling(this.menuLeaderWorld, dt);
