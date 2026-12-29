@@ -1640,12 +1640,18 @@ export class GameApp {
       }
     } else if (msg.event === 'random_door_tried' && msg.targetId) {
       const door = this.levels.randomDoors.find((d) => d.id === msg.targetId);
-      if (door && !door.tried) {
-        door.tried = true;
+      if (door) {
         if (!door.isRealExit) {
+          door.tried = true;
           const mat = door.doorMesh.material as THREE.MeshStandardMaterial;
           mat.color.setHex(0x475569);
           mat.emissive.setHex(0x1e293b);
+        } else {
+          // 当たり扉は誰かが先に入っても他のプレイヤーが入れるまま維持＆緑に光らせて分かりやすくする！
+          const mat = door.doorMesh.material as THREE.MeshStandardMaterial;
+          mat.color.setHex(0x22c55e);
+          mat.emissive.setHex(0x16a34a);
+          this.hud.showToast('🚪 当たりの出口扉が見つかりました！緑に光る扉から次のステージへ進めます！', 3400);
         }
       }
     } else if (msg.event === 'cardboard_opened' && msg.targetId) {

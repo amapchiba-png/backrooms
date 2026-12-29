@@ -148,6 +148,7 @@ export class LevelManager {
   isLevel1MultiStoryParking = false;
   isLevel1Stage2Parking = false;
   private multiStoryFloorCount: 2 | 3 = 2;
+  private stage3ElevatorFloor = 2;
   private twoStoryPillars: Array<{ x: number; z: number; halfW: number; halfD: number }> = [];
   private safeRoomWallBoxes: SolidWallBox[] = [];
 
@@ -258,7 +259,8 @@ export class LevelManager {
 
   getNearestUntriedRandomDoor(playerPos: THREE.Vector3, radius = 2.6): RandomGoalDoor | null {
     for (const d of this.randomDoors) {
-      if (d.tried) continue;
+      // ハズレ扉のみ1回調べたら無効化。当たりの出口扉は誰かが先に入っても全員何度でも入れる！
+      if (d.tried && !d.isRealExit) continue;
       if (this.isLevel1MultiStoryParking && Math.abs(playerPos.y - d.position.y) > 2.4) continue;
       if (Math.hypot(playerPos.x - d.position.x, playerPos.z - d.position.z) <= radius) {
         return d;
@@ -4530,19 +4532,30 @@ export class LevelManager {
     topCeil.position.y = TOTAL_H;
     this.root.add(topCeil);
 
-    // 外周4面のコンクリート壁（ステージ3の北壁最上階はエレベーター開口部 X∈[-1.28,1.28] を綺麗にくり抜いて埋まらないようにする！）
+    // ステージ3は毎回ランダムな階層（B3F=0 / B2F=1 / B1F=2）にエレベーターを配置！
+    this.stage3ElevatorFloor = !isBlackoutStage ? Math.floor(Math.random() * floorCount) : floorCount - 1;
+    const ELEV_Y = this.stage3ElevatorFloor * FLOOR_STEP;
+
+    // 外周4面のコンクリート壁（ステージ3の北壁はエレベーター階層のみ中央2.56mを完全開口！）
     if (!isBlackoutStage) {
-      // 下層階（B3F・B2F）の北壁
-      const wallNorthLow = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, TOP_Y, 0.4), wallMat);
-      wallNorthLow.position.set(0, TOP_Y / 2, 30);
-      // 最上階（B1F）の北壁：エレベーター左右に分割（中央2.56mは完全開口！）
       const sideW = 30 - 1.28;
-      const wallNorthTopL = new THREE.Mesh(new THREE.BoxGeometry(sideW, FLOOR_H, 0.4), wallMat);
-      wallNorthTopL.position.set(-(1.28 + sideW / 2), TOP_Y + FLOOR_H / 2, 30);
-      const wallNorthTopR = new THREE.Mesh(new THREE.BoxGeometry(sideW, FLOOR_H, 0.4), wallMat);
-      wallNorthTopR.position.set(1.28 + sideW / 2, TOP_Y + FLOOR_H / 2, 30);
-      this.root.add(wallNorthLow, wallNorthTopL, wallNorthTopR);
-      this.wallMeshes.push(wallNorthLow, wallNorthTopL, wallNorthTopR);
+      for (let fl = 0; fl < floorCount; fl++) {
+        const flBaseY = fl * FLOOR_STEP;
+        const flH = fl === floorCount - 1 ? FLOOR_H : FLOOR_STEP;
+        if (fl === this.stage3ElevatorFloor) {
+          const wallNorthL = new THREE.Mesh(new THREE.BoxGeometry(sideW, flH, 0.4), wallMat);
+          wallNorthL.position.set(-(1.28 + sideW / 2), flBaseY + flH / 2, 30);
+          const wallNorthR = new THREE.Mesh(new THREE.BoxGeometry(sideW, flH, 0.4), wallMat);
+          wallNorthR.position.set(1.28 + sideW / 2, flBaseY + flH / 2, 30);
+          this.root.add(wallNorthL, wallNorthR);
+          this.wallMeshes.push(wallNorthL, wallNorthR);
+        } else {
+          const wallNorthFl = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, flH, 0.4), wallMat);
+          wallNorthFl.position.set(0, flBaseY + flH / 2, 30);
+          this.root.add(wallNorthFl);
+          this.wallMeshes.push(wallNorthFl);
+        }
+      }
     } else {
       const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(DECK_W, TOTAL_H, 0.4), wallMat);
       wallNorth.position.set(0, TOTAL_H / 2, 30);
@@ -4742,23 +4755,23 @@ export class LevelManager {
         btnBox,
         btnLamp,
       );
-      elevGroup.position.set(0, TOP_Y, 29.85);
+      elevGroup.position.set(0, ELEV_Y, 29.85);
       elevGroup.rotation.y = Math.PI;
       this.root.add(elevGroup);
       this.exitPortalMesh = indicator;
 
       // ステージ3エレベーターの壁・扉の当たり判定を登録（貫通バグ防止！）
-      this.addLocalWallBox(0, TOP_Y, 29.85, Math.PI, 0, -cabD, 2.6, 0.24, FLOOR_H);
-      this.addLocalWallBox(0, TOP_Y, 29.85, Math.PI, -1.28, -cabD / 2, 0.24, cabD, FLOOR_H);
-      this.addLocalWallBox(0, TOP_Y, 29.85, Math.PI, 1.28, -cabD / 2, 0.24, cabD, FLOOR_H);
-      this.addLocalWallBox(0, TOP_Y, 29.85, Math.PI, 0, 0.04, 1.9, 0.22, FLOOR_H, undefined, true);
+      this.addLocalWallBox(0, ELEV_Y, 29.85, Math.PI, 0, -cabD, 2.6, 0.24, FLOOR_H);
+      this.addLocalWallBox(0, ELEV_Y, 29.85, Math.PI, -1.28, -cabD / 2, 0.24, cabD, FLOOR_H);
+      this.addLocalWallBox(0, ELEV_Y, 29.85, Math.PI, 1.28, -cabD / 2, 0.24, cabD, FLOOR_H);
+      this.addLocalWallBox(0, ELEV_Y, 29.85, Math.PI, 0, 0.04, 1.9, 0.22, FLOOR_H, undefined, true);
 
       const exitLight = new THREE.PointLight(0x4ade80, 2.4, 16);
-      exitLight.position.set(0, TOP_Y + 2.6, 28.4);
+      exitLight.position.set(0, ELEV_Y + 2.6, 28.4);
       this.root.add(exitLight);
       this.exitLight = exitLight;
       // エレベーターかごの中（Z=30.8）に出口操作ポイントを配置
-      this.exitPos.set(0, TOP_Y + 1.6, 30.8);
+      this.exitPos.set(0, ELEV_Y + 1.6, 30.8);
     } else {
       // ステージ4（停電する2階建て駐車場）：
       // 壁に「ト」の字型のへこみ安全地帯を6か所（1Fに3つ、2Fに3つ）配置！各安全地帯に2つの扉＆ランダムアイテム入り段ボール箱あり！
@@ -4914,11 +4927,12 @@ export class LevelManager {
     const isPlayer = pos.y >= 1.0;
     const eyeOffset = isPlayer ? 1.6 : 0;
 
-    // 外周壁クランプ（最上階エレベーターかご X∈[-1.0,1.0], Z∈[29,32.0] は扉が開いている時のみ中に入れる！）
+    // 外周壁クランプ（エレベーター配置階のかご X∈[-1.05,1.05], Z∈[28.8,32.0] は扉が開いている時のみ中に入れる！）
+    const elevFloorY = this.stage3ElevatorFloor * FLOOR_STEP;
     const inTopElevCab =
       this.multiStoryFloorCount === 3 &&
       this.elevatorDoorsTargetOpen &&
-      pos.y - eyeOffset >= FLOOR_STEP * 1.8 &&
+      Math.abs(pos.y - eyeOffset - elevFloorY) < 1.8 &&
       Math.abs(pos.x) <= 1.05 &&
       pos.z >= 28.8;
     pos.x = Math.max(-29.3 + radius, Math.min(29.3 - radius, pos.x));
