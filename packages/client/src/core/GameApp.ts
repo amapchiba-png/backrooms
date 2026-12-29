@@ -235,8 +235,12 @@ export class GameApp {
   private menuPovMemberIdx = 0;
   private menuCamOrbitYaw = 0;
   private menuCamOrbitPitch = 0.72;
+  private menuCamOrbitYawTarget = 0;
+  private menuCamOrbitPitchTarget = 0.72;
   private menuPovLookYawOffset = 0;
   private menuPovLookPitchOffset = 0;
+  private menuPovLookYawTarget = 0;
+  private menuPovLookPitchTarget = 0;
   private menuChatTimer = 1.6;
   private menuPanicSpokenCooldown = 0;
   private menuPersonalityShiftTimer = 18;
@@ -311,19 +315,22 @@ export class GameApp {
         else if (mode === 'p2') this.menuPovMemberIdx = 2;
         this.menuPovLookYawOffset = 0;
         this.menuPovLookPitchOffset = 0;
+        this.menuPovLookYawTarget = 0;
+        this.menuPovLookPitchTarget = 0;
       },
       onMenuCamDrag: (dx, dy) => {
+        // 勢いよく回らず、少しゆっくり滑らかに回転する落ち着いた感度に設定
         if (this.menuIsPov) {
-          this.menuPovLookYawOffset -= dx * 0.007;
-          this.menuPovLookPitchOffset = Math.max(
+          this.menuPovLookYawTarget -= dx * 0.0032;
+          this.menuPovLookPitchTarget = Math.max(
             -0.85,
-            Math.min(0.85, this.menuPovLookPitchOffset - dy * 0.0055),
+            Math.min(0.85, this.menuPovLookPitchTarget - dy * 0.0024),
           );
         } else {
-          this.menuCamOrbitYaw -= dx * 0.0075;
-          this.menuCamOrbitPitch = Math.max(
+          this.menuCamOrbitYawTarget -= dx * 0.0032;
+          this.menuCamOrbitPitchTarget = Math.max(
             0.22,
-            Math.min(1.28, this.menuCamOrbitPitch + dy * 0.0055),
+            Math.min(1.28, this.menuCamOrbitPitchTarget + dy * 0.0024),
           );
         }
       },
@@ -5488,6 +5495,13 @@ export class GameApp {
       Math.round(activePovMember.sanity),
       Math.round(activePovMember.stamina),
     );
+
+    // ドラッグ回転の目標値へしっとりゆっくり滑らかに追従
+    const smoothK = Math.min(1, dt * 4.5);
+    this.menuCamOrbitYaw += (this.menuCamOrbitYawTarget - this.menuCamOrbitYaw) * smoothK;
+    this.menuCamOrbitPitch += (this.menuCamOrbitPitchTarget - this.menuCamOrbitPitch) * smoothK;
+    this.menuPovLookYawOffset += (this.menuPovLookYawTarget - this.menuPovLookYawOffset) * smoothK;
+    this.menuPovLookPitchOffset += (this.menuPovLookPitchTarget - this.menuPovLookPitchOffset) * smoothK;
 
     if (this.menuIsPov) {
       const isDownedPov = activePovMember.downedTimer > 0;
