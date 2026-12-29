@@ -165,6 +165,12 @@ export class GameApp {
   private selfReviveTimer = 0;
   private revivingAllyId: string | null = null;
   private revivingAllyTimer = 0;
+  private miniMapSyncAccum = 0.2;
+  private lastMiniMapOwned = false;
+  private maxDpr = 1.5;
+  private currentDpr = 1.5;
+  private avgFrameMs = 16.7;
+  private dprCheckAccum = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -174,12 +180,14 @@ export class GameApp {
 
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    this.camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 120);
+    this.camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 82);
     this.camera.position.set(4, 1.6, 4);
 
     const isMobileLike = window.innerWidth <= 960 || 'ontouchstart' in window;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.5 : 2));
+    this.maxDpr = Math.min(window.devicePixelRatio || 1, isMobileLike ? 1.5 : 2);
+    this.currentDpr = this.maxDpr;
+    this.renderer = new THREE.WebGLRenderer({ antialias: !isMobileLike, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(this.currentDpr);
     this.renderer.setSize(width, height);
     this.container.appendChild(this.renderer.domElement);
 
@@ -2711,6 +2719,21 @@ export class GameApp {
     // カットシーン再生中は背景の二重3DレンダリングをスキップしてGPU負荷を削減
     if (this.cutsceneModal.root.classList.contains('hidden')) {
       this.renderer.render(this.scene, this.camera);
+      // フレーム負荷に応じた自動動的解像度スケーリング（ラグ発生時だけ自動で解像度を微調整して60FPSを維持）
+      if (this.mode === 'playing' && dt > 0 && dt < 0.25) {
+        this.avgFrameMs = this.avgFrameMs * 0.92 + dt * 1000 * 0.08;
+        this.dprCheckAccum += dt;
+        if (this.dprCheckAccum >= 1.2) {
+          this.dprCheckAccum = 0;
+          if (this.avgFrameMs > 26 && this.currentDpr > 0.85) {
+            this.currentDpr = Math.max(0.85, Math.round((this.currentDpr - 0.15) * 100) / 100);
+            this.renderer.setPixelRatio(this.currentDpr);
+          } else if (this.avgFrameMs < 18.5 && this.currentDpr < this.maxDpr) {
+            this.currentDpr = Math.min(this.maxDpr, Math.round((this.currentDpr + 0.1) * 100) / 100);
+            this.renderer.setPixelRatio(this.currentDpr);
+          }
+        }
+      }
     }
   };
 
@@ -3133,16 +3156,21 @@ export class GameApp {
       this.levels.breakerPanels.length,
     );
 
-    // プレイ画面の小さいミニ地図をリアルタイム更新（そのレベルの地図を所持している場合に表示！）
+    // プレイ画面の小さいミニ地図を一定間隔（0.18秒）で更新（毎フレームの30×30配列コピーによるGCラグを解消！）
+    this.miniMapSyncAccum += dt;
     const curMapKey = this.getCurrentLevelKey();
     const ownedCurrentMap = this.inventory.unlockedMaps[curMapKey] ?? null;
-    if (ownedCurrentMap) {
-      const liveSnap = this.levels.exportCurrentMapSnapshot();
-      const playerMapPos = this.levels.getPlayerMapGridPos(this.player.position);
-      const allyMarkers = this.getAllyMapMarkers();
-      this.hud.updateMiniMap(liveSnap ?? ownedCurrentMap, playerMapPos, this.player.yaw, allyMarkers);
-    } else {
-      this.hud.updateMiniMap(null, null, this.player.yaw);
+    if (Boolean(ownedCurrentMap) !== this.lastMiniMapOwned || this.miniMapSyncAccum >= 0.18) {
+      this.miniMapSyncAccum = 0;
+      this.lastMiniMapOwned = Boolean(ownedCurrentMap);
+      if (ownedCurrentMap) {
+        const liveSnap = this.levels.exportCurrentMapSnapshot();
+        const playerMapPos = this.levels.getPlayerMapGridPos(this.player.position);
+        const allyMarkers = this.getAllyMapMarkers();
+        this.hud.updateMiniMap(liveSnap ?? ownedCurrentMap, playerMapPos, this.player.yaw, allyMarkers);
+      } else {
+        this.hud.updateMiniMap(null, null, this.player.yaw);
+      }
     }
 
     // オンライン同期：Level 3 で修理済み配電盤がある場合は途中参加の仲間にも定期共有する

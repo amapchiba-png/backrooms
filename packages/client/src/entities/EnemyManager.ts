@@ -58,6 +58,8 @@ export class EnemyManager {
   readonly root = new THREE.Group();
   enemies: WanderingEnemy[] = [];
   private appearanceMode: 'escape' | 'classic' = 'escape';
+  private readonly losFrom = new THREE.Vector3();
+  private readonly losTo = new THREE.Vector3();
 
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
@@ -269,8 +271,8 @@ export class EnemyManager {
           dist < 12.0 &&
           dy < 2.2 &&
           levels.hasLineOfSight(
-            new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z),
-            new THREE.Vector3(enemy.position.x, enemy.position.y + 1.2, enemy.position.z),
+            this.losFrom.set(playerPos.x, playerPos.y, playerPos.z),
+            this.losTo.set(enemy.position.x, enemy.position.y + 1.2, enemy.position.z),
           )
         ) {
           // 懐中電灯がハウンドの方を向いているか（前方コーン内）判定
@@ -303,8 +305,8 @@ export class EnemyManager {
         dy < 2.2 &&
         dist < detectRange &&
         levels.hasLineOfSight(
-          new THREE.Vector3(enemy.position.x, enemy.position.y + 1.4, enemy.position.z),
-          new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z),
+          this.losFrom.set(enemy.position.x, enemy.position.y + 1.4, enemy.position.z),
+          this.losTo.set(playerPos.x, playerPos.y, playerPos.z),
         );
 
       if (enemy.state === 'flee') {

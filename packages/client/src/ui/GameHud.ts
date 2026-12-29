@@ -76,11 +76,16 @@ export class GameHud {
   private lastDangerOpacity = '';
   private lastHallucinationCount = -1;
   private readonly miniMapWrapEl: HTMLDivElement;
+  private readonly miniMapTitleEl: HTMLElement | null;
   private readonly miniMapCanvas: HTMLCanvasElement;
   private readonly miniMapCtx: CanvasRenderingContext2D;
   private readonly miniMapToggleBtn: HTMLButtonElement;
   private miniMapEnabled = true;
   private miniMapLastDrawMs = 0;
+  private miniMapCacheCanvas: HTMLCanvasElement | null = null;
+  private miniMapCacheKey = '';
+  private lastMiniMapTitle = '';
+  private lastBreakerText = '';
   private readonly handPreviewEl: HTMLDivElement;
   private readonly useButtonsWrapEl: HTMLDivElement;
   private readonly quickBarEl: HTMLDivElement;
@@ -312,6 +317,7 @@ export class GameHud {
     this.flashlightBadgeEl = this.root.querySelector('[data-flashlight-badge]')!;
     this.sanityHallucinationEl = this.root.querySelector('[data-sanity-hallucination]')!;
     this.miniMapWrapEl = this.root.querySelector('[data-minimap-wrap]')!;
+    this.miniMapTitleEl = this.root.querySelector('[data-minimap-title]');
     this.miniMapCanvas = this.root.querySelector('[data-minimap-canvas]')!;
     this.miniMapCtx = this.miniMapCanvas.getContext('2d')!;
     this.miniMapToggleBtn = this.root.querySelector('[data-action="toggle-minimap"]')!;
@@ -683,16 +689,23 @@ export class GameHud {
 
   setBreakerProgress(fixed: number, total: number): void {
     if (total <= 0) {
-      this.breakerBadgeEl.classList.add('hidden');
+      if (this.lastBreakerText !== '') {
+        this.lastBreakerText = '';
+        this.breakerBadgeEl.classList.add('hidden');
+      }
       return;
     }
     const rem = Math.max(0, total - fixed);
-    this.breakerBadgeEl.classList.remove('hidden');
-    this.breakerBadgeEl.textContent =
+    const nextText =
       rem === 0
         ? `⚡ 配電盤: 全${total}個 修理完了！エレベーター開通！`
         : `⚡ 配電盤: 残り ${rem} / ${total}個（修理済 ${fixed}個）`;
-    this.breakerBadgeEl.classList.toggle('all-fixed', rem === 0);
+    if (nextText !== this.lastBreakerText) {
+      this.lastBreakerText = nextText;
+      this.breakerBadgeEl.classList.remove('hidden');
+      this.breakerBadgeEl.textContent = nextText;
+      this.breakerBadgeEl.classList.toggle('all-fixed', rem === 0);
+    }
   }
 
   setDownedUi(opts: {
@@ -768,46 +781,59 @@ export class GameHud {
       this.miniMapWrapEl.classList.add('hidden');
       return;
     }
-    const titleEl = this.root.querySelector('[data-minimap-title]');
-    if (titleEl) {
-      titleEl.textContent = floorLayer ? `🗺️ ミニ地図 (${floorLayer.label})` : '🗺️ ミニ地図';
+    const nextTitle = floorLayer ? `🗺️ ミニ地図 (${floorLayer.label})` : '🗺️ ミニ地図';
+    if (this.miniMapTitleEl && nextTitle !== this.lastMiniMapTitle) {
+      this.lastMiniMapTitle = nextTitle;
+      this.miniMapTitleEl.textContent = nextTitle;
     }
     this.miniMapWrapEl.classList.remove('hidden');
     this.miniMapToggleBtn.classList.add('btn-primary');
     this.miniMapToggleBtn.classList.remove('btn-secondary');
 
     const now = performance.now();
-    if (now - this.miniMapLastDrawMs < 100) return;
+    if (now - this.miniMapLastDrawMs < 140) return;
     this.miniMapLastDrawMs = now;
 
     const ctx = this.miniMapCtx;
     const W = this.miniMapCanvas.width;
     const H = this.miniMapCanvas.height;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#090f1d';
-    ctx.fillRect(0, 0, W, H);
 
     const rows = activeGrid.length;
     const cols = activeGrid[0].length;
     const cellW = W / cols;
     const cellH = H / rows;
 
-    for (let z = 0; z < rows; z++) {
-      for (let x = 0; x < cols; x++) {
-        const cell = activeGrid[z][x];
-        ctx.fillStyle =
-          cell === 1
-            ? '#334155'
-            : cell === 2
-              ? '#38bdf8'
-              : cell === 3
-                ? '#f59e0b'
-                : cell === 4
-                  ? '#991b1b'
-                  : '#cbd5e1';
-        ctx.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+    // 静的な迷路地形（最大900マス）はオフスクリーンCanvasに1回だけキャッシュ描画し、毎回1回のdrawImageで済ませる！
+    const cacheKey = `${map.levelId}:${flIdx}:${rows}x${cols}:${W}x${H}`;
+    if (!this.miniMapCacheCanvas || this.miniMapCacheKey !== cacheKey) {
+      const c = this.miniMapCacheCanvas ?? document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const cctx = c.getContext('2d');
+      if (cctx) {
+        cctx.fillStyle = '#090f1d';
+        cctx.fillRect(0, 0, W, H);
+        for (let z = 0; z < rows; z++) {
+          for (let x = 0; x < cols; x++) {
+            const cell = activeGrid[z][x];
+            cctx.fillStyle =
+              cell === 1
+                ? '#334155'
+                : cell === 2
+                  ? '#38bdf8'
+                  : cell === 3
+                    ? '#f59e0b'
+                    : cell === 4
+                      ? '#991b1b'
+                      : '#cbd5e1';
+            cctx.fillRect(x * cellW, z * cellH, Math.ceil(cellW), Math.ceil(cellH));
+          }
+        }
       }
+      this.miniMapCacheCanvas = c;
+      this.miniMapCacheKey = cacheKey;
     }
+    ctx.drawImage(this.miniMapCacheCanvas, 0, 0);
 
     // Exits (bright emerald green with crisp white ring)
     const drawMiniGoal = (gx: number, gz: number) => {

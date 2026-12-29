@@ -143,6 +143,8 @@ export class LevelManager {
   private lightsIndexed = false;
   private lightCullTimer = 0;
   private readonly lightWorldPos = new THREE.Vector3();
+  private readonly losDir = new THREE.Vector3();
+  private readonly losProbe = new THREE.Vector3();
   pickups: WorldPickup[] = [];
   worldBasket: WorldBasketEntity | null = null;
   arrivedBird: ArrivedBirdMail | null = null;
@@ -3823,7 +3825,7 @@ export class LevelManager {
     // Level 0 ノークリップ壁の極粗12×12モザイクノイズをリアルタイムでザラザラ動かす！
     if (this.noclipWallTex) {
       this.noclipNoiseAccum += dt;
-      if (this.noclipNoiseAccum >= 0.07) {
+      if (this.noclipNoiseAccum >= 0.12) {
         this.noclipNoiseAccum = 0;
         const img = this.noclipWallTex.image as HTMLCanvasElement;
         const ctx = img.getContext('2d');
@@ -4024,15 +4026,15 @@ export class LevelManager {
     ) {
       return true;
     }
-    const dir = new THREE.Vector3().subVectors(to, from);
-    const dist = dir.length();
+    this.losDir.subVectors(to, from);
+    const dist = this.losDir.length();
     if (dist < 0.01) return true;
     const steps = Math.ceil(dist / 0.6);
-    const stepVec = dir.divideScalar(steps);
-    const probe = from.clone();
+    this.losDir.divideScalar(steps);
+    this.losProbe.copy(from);
     for (let i = 1; i < steps; i++) {
-      probe.add(stepVec);
-      const { gx, gz } = this.worldToGrid(probe.x, probe.z);
+      this.losProbe.add(this.losDir);
+      const { gx, gz } = this.worldToGrid(this.losProbe.x, this.losProbe.z);
       if (!this.isWalkableGrid(gx, gz)) {
         return false;
       }
