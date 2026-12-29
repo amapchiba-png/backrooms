@@ -227,6 +227,10 @@ export class GameApp {
   private menuStageIndex = 0;
   private menuLevel1Stage: 1 | 2 | 3 | 4 = 1;
   private menuStageTimer = 0;
+  private menuStageInitialDist = 24;
+  private menuSpokenMidpoint = false;
+  private menuSpokenNearExit = false;
+  private menuLastAnnouncedFloor = 0;
   private menuStatusBanner = '';
   private menuStatusHoldTimer = 0;
   private menuPovCycleTimer = 0;
@@ -4110,6 +4114,14 @@ export class GameApp {
 
     const spawn = this.levels.getSpawnPosition();
     const spawnFloorY = Math.max(0, spawn.y - 1.6);
+    const exitInit = this.levels.getExitPosition();
+    this.menuStageInitialDist = Math.max(
+      10,
+      Math.hypot(spawn.x - exitInit.x, spawn.z - exitInit.z),
+    );
+    this.menuSpokenMidpoint = false;
+    this.menuSpokenNearExit = false;
+    this.menuLastAnnouncedFloor = Math.round(spawnFloorY / 4.2);
     const offsets: Array<[number, number]> = [
       [0, 0],
       [-0.85, 0.75],
@@ -4272,6 +4284,194 @@ export class GameApp {
         },
       });
     }
+  }
+
+  /** 現在のレベルの攻略具合（0.0〜1.0）とフェーズを計算 */
+  private getMenuStageProgress(leaderPos: THREE.Vector3): {
+    ratio: number;
+    phase: 'early' | 'mid' | 'late';
+    distToExit: number;
+    summary: string;
+  } {
+    const exitPos = this.levels.getExitPosition();
+    const distToExit = Math.hypot(leaderPos.x - exitPos.x, leaderPos.z - exitPos.z);
+
+    if (this.levels.colorClues.length > 0) {
+      const found = this.levels.colorClues.filter((c) => c.discovered).length;
+      const unlockPart = this.levels.exitLocked ? 0 : 0.2;
+      const exitPart = this.levels.exitLocked
+        ? 0
+        : Math.max(0, Math.min(0.2, (1 - distToExit / 18) * 0.2));
+      const ratio = Math.min(0.99, (found / 4) * 0.6 + unlockPart + exitPart);
+      return {
+        ratio,
+        phase: ratio < 0.35 ? 'early' : ratio < 0.75 ? 'mid' : 'late',
+        distToExit,
+        summary: this.levels.exitLocked ? `色紙 ${found}/4` : 'エレベ解錠済み',
+      };
+    }
+
+    if (this.levels.isLevel1Stage2Parking) {
+      const remKeys = this.levels.pickups.filter((p) => p.kind === 'key').length;
+      const gotKeys = Math.max(0, 4 - remKeys);
+      const unlockPart = this.levels.exitLocked ? 0 : 0.2;
+      const ratio = Math.min(0.99, (gotKeys / 4) * 0.65 + unlockPart + (this.levels.exitLocked ? 0 : Math.max(0, 1 - distToExit / 20) * 0.15));
+      return {
+        ratio,
+        phase: ratio < 0.35 ? 'early' : ratio < 0.75 ? 'mid' : 'late',
+        distToExit,
+        summary: this.levels.exitLocked ? `鍵 ${gotKeys}/4` : '4鍵穴解錠済み',
+      };
+    }
+
+    if (this.levels.breakerPanels.length > 0) {
+      const total = this.levels.breakerPanels.length;
+      const fixed = this.levels.level3BreakersFixed;
+      const ratio = Math.min(
+        0.99,
+        (fixed / total) * 0.8 + (this.levels.exitLocked ? 0 : Math.max(0, 1 - distToExit / 20) * 0.2),
+      );
+      return {
+        ratio,
+        phase: ratio < 0.35 ? 'early' : ratio < 0.75 ? 'mid' : 'late',
+        distToExit,
+        summary: this.levels.exitLocked ? `ブレーカー ${fixed}/${total}` : 'エレベ解錠済み',
+      };
+    }
+
+    if (this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0) {
+      const tried = this.levels.randomDoors.filter((d) => d.tried).length;
+      const total = Math.max(1, this.levels.randomDoors.length);
+      const ratio = Math.min(0.95, tried / total);
+      return {
+        ratio,
+        phase: ratio < 0.35 ? 'early' : ratio < 0.75 ? 'mid' : 'late',
+        distToExit,
+        summary: `扉調査 ${tried}/${total}`,
+      };
+    }
+
+    const ratio = Math.max(0.05, Math.min(0.98, 1 - distToExit / Math.max(10, this.menuStageInitialDist)));
+    return {
+      ratio,
+      phase: ratio < 0.35 ? 'early' : ratio < 0.75 ? 'mid' : 'late',
+      distToExit,
+      summary: `出口まで約${Math.max(1, Math.round(distToExit))}m`,
+    };
+  }
+
+  /** 今のレベルの攻略具合（序盤・中盤・終盤＆ギミック進捗）に完全に合わせた掛け合い会話を生成 */
+  private pickProgressSyncedConversation(
+    leaderPos: THREE.Vector3,
+    forcedPhase?: 'early' | 'mid' | 'late',
+  ): Array<{
+    speaker: string;
+    text: string;
+    tone: 'normal' | 'alert' | 'item';
+    emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+  }> {
+    const prog = this.getMenuStageProgress(leaderPos);
+    const phase = forcedPhase ?? prog.phase;
+    const pct = Math.round(prog.ratio * 100);
+    const lvlDef = this.levels.levelId ? getLevelDefinition(this.levels.levelId) : null;
+    const lvlName = lvlDef ? lvlDef.levelNumber : 'この階層';
+
+    const roles = ['Hazmat-1', 'Hazmat-2', 'Hazmat-3'];
+    for (let i = roles.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [roles[i], roles[j]] = [roles[j], roles[i]];
+    }
+    const [a, b, c] = roles;
+
+    if (this.levels.colorClues.length > 0 && this.levels.exitLocked) {
+      const found = this.levels.colorClues.filter((x) => x.discovered).length;
+      if (found === 0) {
+        return [
+          { speaker: a, text: 'まずは色紙を1枚目見つけないとパスポ分かんないよね？', tone: 'normal', emotion: 'question' },
+          { speaker: b, text: 'そうだな、壁や床の色紙と番号の紙をセットで探そう！', tone: 'normal', emotion: 'calm' },
+          { speaker: c, text: 'りょ！敵いないから落ち着いて4枚サクッと回収しよっ！', tone: 'normal', emotion: 'excited' },
+        ];
+      }
+      if (found < 4) {
+        return [
+          { speaker: a, text: `今色紙${found}枚見つかったね！あと${4 - found}枚どこにあるかな？`, tone: 'normal', emotion: 'question' },
+          { speaker: b, text: 'まだ通ってない通路の奥にありそうだぞ、地図見ながら回ろう', tone: 'normal', emotion: 'calm' },
+          { speaker: c, text: 'この調子ならすぐパスポ揃えられそうっすね！', tone: 'normal', emotion: 'excited' },
+        ];
+      }
+      return [
+        { speaker: a, text: '色紙4枚揃ったし、今エレベ横のキーパッド向かってるところだね！', tone: 'item', emotion: 'excited' },
+        { speaker: b, text: 'パスポ打ち込めばすぐ扉開くぞ、もう一息だ！', tone: 'normal', emotion: 'calm' },
+      ];
+    }
+
+    if (this.levels.isLevel1Stage2Parking && this.levels.exitLocked) {
+      const rem = this.levels.pickups.filter((p) => p.kind === 'key').length;
+      return rem > 0
+        ? [
+            { speaker: a, text: `鍵あと${rem}個だよね？ 駐車場広すぎて目が回りそうなんだけど…`, tone: 'normal', emotion: 'question' },
+            { speaker: b, text: '四隅の棚の中にあるから順番に回れば確実に見つかるぞ', tone: 'normal', emotion: 'calm' },
+            { speaker: c, text: 'スキンスティーラーに気をつけつつ全部回収しちゃおうぜ！', tone: 'normal', emotion: 'excited' },
+          ]
+        : [
+            { speaker: a, text: '鍵4つ全部揃ったぞ！中央の4鍵穴扉に差し込みに行くぞ！', tone: 'item', emotion: 'excited' },
+            { speaker: b, text: 'やったー！もうすぐこの駐車場抜けられるね！', tone: 'normal', emotion: 'excited' },
+          ];
+    }
+
+    if (this.levels.breakerPanels.length > 0 && this.levels.exitLocked) {
+      const fixed = this.levels.level3BreakersFixed;
+      const total = this.levels.breakerPanels.length;
+      return [
+        { speaker: a, text: `ブレーカー今${fixed}個直したね！残り${total - fixed}個、あとどれくらいかな？`, tone: 'normal', emotion: 'question' },
+        { speaker: b, text: fixed >= 5 ? 'もう半分以上終わったぞ！ハウンドに気をつけてこのまま押し切ろう' : 'まだ序盤だな、焦らず近くのブレーカーから1個ずつ片付けようぜ', tone: 'normal', emotion: 'calm' },
+        { speaker: c, text: '了解っす！全部直してエレベ開いたら一気に脱出しよ！', tone: 'normal', emotion: 'excited' },
+      ];
+    }
+
+    if (phase === 'early') {
+      const earlySets = [
+        [
+          { speaker: a, text: `${lvlName}、まだ始まったばっかだね。出口までどれくらいあるんだろ？`, tone: 'normal' as const, emotion: 'question' as const },
+          { speaker: b, text: `まだ序盤（${pct}パー）だ。ライトとアイテム確認しながら慎重に進もう`, tone: 'normal' as const, emotion: 'calm' as const },
+          { speaker: c, text: 'りょ！まずは道なりに進んで手がかり探そうぜ！', tone: 'normal' as const, emotion: 'excited' as const },
+        ],
+        [
+          { speaker: a, text: `このエリア入ったばっかりだけど、なんか空気独特じゃない？`, tone: 'normal' as const, emotion: 'question' as const },
+          { speaker: b, text: 'だな、油断するとすぐ迷うから3人固まって攻略していこう', tone: 'normal' as const, emotion: 'calm' as const },
+        ],
+      ];
+      return earlySets[Math.floor(Math.random() * earlySets.length)];
+    }
+
+    if (phase === 'mid') {
+      const midSets = [
+        [
+          { speaker: a, text: `おっ、${lvlName}もだいたい半分くらい進んだんじゃない？`, tone: 'normal' as const, emotion: 'question' as const },
+          { speaker: b, text: `ああ、攻略${pct}パーってところだな！いいペースで進んでるぞ`, tone: 'normal' as const, emotion: 'excited' as const },
+          { speaker: c, text: 'この調子でサクッと出口まで突っ走ろうぜ！', tone: 'normal' as const, emotion: 'excited' as const },
+        ],
+        [
+          { speaker: a, text: 'だいぶ奥まで来たね〜、みんなサニティとかスタミナまだ平気？', tone: 'normal' as const, emotion: 'question' as const },
+          { speaker: b, text: 'まだ余裕あるよ！ヤバくなったらすぐアーモンド水かエネバー使うわ', tone: 'normal' as const, emotion: 'calm' as const },
+          { speaker: c, text: 'ナイス！折り返し地点過ぎたし後半も気抜かずいこっ！', tone: 'normal' as const, emotion: 'normal' as const },
+        ],
+      ];
+      return midSets[Math.floor(Math.random() * midSets.length)];
+    }
+
+    const lateSets = [
+      [
+        { speaker: a, text: `あっ！！もう出口めっちゃ近くない！？ あと${Math.max(2, Math.round(prog.distToExit))}メートルくらいだよ！`, tone: 'item' as const, emotion: 'excited' as const },
+        { speaker: b, text: 'マジか！！最後まで油断すんなよ、このまま一気に抜け切るぞ！！', tone: 'normal' as const, emotion: 'excited' as const },
+        { speaker: c, text: 'よし、クリア目前だ！全員そのまま出口へ飛び込めー！', tone: 'normal' as const, emotion: 'excited' as const },
+      ],
+      [
+        { speaker: a, text: `${lvlName}、もうゴール目の前じゃん！ここまで長かった〜！`, tone: 'item' as const, emotion: 'excited' as const },
+        { speaker: b, text: 'だな！後ろの気配だけ確認して、そのまま次の階層へ行こうぜ！', tone: 'normal' as const, emotion: 'calm' as const },
+      ],
+    ];
+    return lateSets[Math.floor(Math.random() * lateSets.length)];
   }
 
   private pickRandomChatterConversation(): Array<{
@@ -4986,6 +5186,49 @@ export class GameApp {
       return;
     }
 
+    // (e) 攻略の進み具合（フロア移動・50%突破・出口間近）に合わせて自動で話を進める！
+    const stageProg = this.getMenuStageProgress(leader.pos);
+    if (this.levels.isLevel1MultiStoryParking) {
+      const curFloor = Math.round(leader.pos.y / 4.2);
+      if (curFloor !== this.menuLastAnnouncedFloor) {
+        const wentUp = curFloor > this.menuLastAnnouncedFloor;
+        this.menuLastAnnouncedFloor = curFloor;
+        this.startMenuConversation(
+          [
+            {
+              speaker: leader.name,
+              text: wentUp
+                ? `よし、スロープ登って上のフロア（${curFloor + 1}層目）に着いたぞ！`
+                : `スロープ降りて下のフロア（${curFloor + 1}層目）に移動したぞ！`,
+              tone: 'item',
+              emotion: 'excited',
+            },
+            {
+              speaker: 'Hazmat-2',
+              text: 'おおっ、順調に進んでるね！このまま目標探そう！',
+              tone: 'normal',
+              emotion: 'excited',
+            },
+          ],
+          false,
+          false,
+        );
+      }
+    }
+    if (!this.menuSpokenMidpoint && stageProg.ratio >= 0.5 && stageProg.ratio < 0.82 && !this.menuConversationActive) {
+      this.menuSpokenMidpoint = true;
+      this.startMenuConversation(this.pickProgressSyncedConversation(leader.pos, 'mid'), true, false);
+    } else if (
+      !this.menuSpokenNearExit &&
+      !this.levels.exitLocked &&
+      stageProg.distToExit < 12.0 &&
+      stageProg.distToExit > 2.8 &&
+      !this.menuConversationActive
+    ) {
+      this.menuSpokenNearExit = true;
+      this.startMenuConversation(this.pickProgressSyncedConversation(leader.pos, 'late'), false, false);
+    }
+
     // 2. 敵のAI＆アニメーションを更新し、最も近い敵の位置を把握
     this.menuLeaderWorld.set(leader.pos.x, leader.pos.y + 1.6, leader.pos.z);
     const enemyRes = this.enemies.update(dt, this.elapsed, this.menuLeaderWorld, this.levels, {
@@ -5465,29 +5708,26 @@ export class GameApp {
       r.rightForearm.rotation.x = 1.12;
     });
 
-    // 会話が一段落したら、次の掛け合い（話し合い）を自然にスタート！
+    // 会話が一段落したら、今の攻略具合に合わせた会話（約55%）とランダム雑談（約45%）を織り交ぜてスタート！
     if (!this.menuConversationActive) {
       this.menuChatTimer -= dt;
       if (this.menuChatTimer <= 0) {
-        this.startMenuConversation(this.pickRandomChatterConversation(), true, false);
+        const nextConvo =
+          Math.random() < 0.55
+            ? this.pickProgressSyncedConversation(leader.pos)
+            : this.pickRandomChatterConversation();
+        this.startMenuConversation(nextConvo, true, false);
       }
     }
 
     const activePovMember = this.menuExplorers[this.menuPovMemberIdx] ?? leader;
     if (this.menuStatusHoldTimer <= 0) {
       const lvlLabel = (this.levels.levelId ?? 'level-0').replace('level-', 'LEVEL ').toUpperCase();
-      let goalNote = '出口を探索中';
-      if (this.levels.colorClues.length > 0 && this.levels.exitLocked) {
-        const found = this.levels.colorClues.filter((c) => c.discovered).length;
-        goalNote = found < 4 ? `色紙捜索中 (${found}/4)` : 'キーパッド解除へ移動中';
-      } else if (this.levels.breakerPanels.length > 0 && this.levels.exitLocked) {
-        goalNote = `ブレーカー修理中 (${this.levels.level3BreakersFixed}/${this.levels.breakerPanels.length})`;
-      } else if (!this.levels.exitLocked) {
-        goalNote = '出口へ向かって移動中';
-      }
+      const progPct = Math.round(stageProg.ratio * 100);
+      const goalNote = `${stageProg.summary}・攻略${progPct}%`;
       this.menuStatusBanner = this.menuIsPov
         ? `🎮 POV // ${this.formatMenuSpeakerName(activePovMember.name)} (${lvlLabel}・${goalNote})`
-        : `🎥 CAM-0${this.menuStageIndex + 1} // ${lvlLabel} — ${goalNote}`;
+        : `🎥 熟練 ${this.menuStageIndex + 1}/${DIFFICULTIES.skilled.route.length} // ${lvlLabel} — ${goalNote}`;
     }
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
     this.mainMenu.setMoviePovMode(
