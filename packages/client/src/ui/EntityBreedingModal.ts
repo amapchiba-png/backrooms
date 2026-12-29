@@ -54,6 +54,7 @@ export function getBreedBattleEnemySpec(archetype: string | undefined): BreedBat
 
 const ADVENTURE_LOOT_POOL: ItemTypeId[] = [
   'almond_water',
+  'medkit',
   'battery',
   'juice_small',
   'juice_medium',
@@ -84,6 +85,7 @@ const FEEDABLE_FOOD_IDS: ItemTypeId[] = [
   'juice_medium',
   'juice',
   'energy_bar',
+  'entity_dish',
 ];
 
 export const COOKED_DISH_CATALOG: Record<
@@ -664,10 +666,11 @@ export class EntityBreedingModal {
     if (!inst) return;
     const def = ITEM_DEFINITIONS[typeId];
     this.inventory.removeItem(inst.instanceId);
+    const isDish = typeId === 'entity_dish';
     const isPlush = def.category === 'plush';
-    const durationSec = isPlush ? 90 : 120;
-    const powerBonus = isPlush ? 22 : 10;
-    const luckBonus = isPlush ? 25 : 8;
+    const durationSec = isDish ? 75 : isPlush ? 90 : 120;
+    const powerBonus = isDish ? 30 : isPlush ? 22 : 10;
+    const luckBonus = isDish ? 24 : isPlush ? 25 : 8;
     this.startAdventure(def.name, durationSec, powerBonus, luckBonus);
   }
 
@@ -751,6 +754,14 @@ export class EntityBreedingModal {
       b.specialBoxes += gotBoxes;
     }
 
+    // 2.5 時々「青い箱」が出る！（使うと追加したいエンティティを自分で選べる！）
+    const blueBoxChance = Math.min(0.65, 0.24 + totalLuck * 0.007);
+    let gotBlueBoxes = 0;
+    if (Math.random() < blueBoxChance) {
+      gotBlueBoxes = 1;
+      b.blueBoxes = (b.blueBoxes ?? 0) + 1;
+    }
+
     // 3. 時々「青いコイン」をくれる
     const blueChance = Math.min(0.82, 0.28 + totalLuck * 0.009);
     let gotBlue = 0;
@@ -776,6 +787,7 @@ export class EntityBreedingModal {
       );
     if (overflowCoins > 0) parts.push(`🪙 カバン満杯還元 +${overflowCoins}コイン`);
     if (gotBoxes > 0) parts.push(`📦 特殊な段ボール×${gotBoxes}`);
+    if (gotBlueBoxes > 0) parts.push(`🟦 青い箱×${gotBlueBoxes}（好きな仲間を選べる！）`);
     if (gotBlue > 0) parts.push(`🔵 青いコイン×${gotBlue}`);
 
     this.setLog(`🎉 👑リーダー勝利で帰還！ ${parts.join(' ／ ')}`);
@@ -809,6 +821,27 @@ export class EntityBreedingModal {
     this.inventory.commitBreedingState();
     this.setLog(
       `📦 特殊な段ボールを開封！ <strong>${spec.emoji} ${spec.name}</strong> が飛び出して仲間になった！（合計 ${b.companions.length}体 → 勝利時の持ち帰りアイテムが ${b.companions.length}個 にUP！）`,
+    );
+    this.render();
+  }
+
+  private useBlueBoxToAdd(archetype: string): void {
+    const b = this.inventory.entityBreeding;
+    const count = b.blueBoxes ?? 0;
+    if (count <= 0) return;
+    b.blueBoxes = count - 1;
+    const spec = getBreedEntitySpec(archetype);
+    const sameCount = b.companions.filter((c) => c.archetype === archetype).length + 1;
+    b.companions.push({
+      id: `ent_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      archetype,
+      nickname: `${spec.name} #${sameCount}`,
+      level: 1,
+      weaponId: null,
+    });
+    this.inventory.commitBreedingState();
+    this.setLog(
+      `🟦 青い箱を使用！選んだ <strong>${spec.emoji} ${spec.name}</strong> が仲間になった！（合計 ${b.companions.length}体）`,
     );
     this.render();
   }
@@ -870,11 +903,38 @@ export class EntityBreedingModal {
     topBar.innerHTML = `
       <span>👑 リーダー: <strong>${leaderSpec.emoji}${leader.nickname}</strong> (戦力${leaderPower}${supportPower > 0 ? `+援護${supportPower}` : ''})</span>
       <span>👾 仲間: <strong>${b.companions.length}体</strong></span>
-      <span>📦 特殊段ボール: <strong>${b.specialBoxes}個</strong></span>
+      <span>📦 段ボール: <strong>${b.specialBoxes}個</strong></span>
+      <span>🟦 青い箱: <strong>${b.blueBoxes ?? 0}個</strong></span>
       <span>🔵 青コイン: <strong>${this.inventory.blueCoins}枚</strong></span>
       <span>🥩 倒した敵: <strong>${defeatedTotal}体分</strong></span>
     `;
     this.bodyEl.appendChild(topBar);
+
+    // 青い箱（好きなエンティティを選んで追加できる！）
+    if ((b.blueBoxes ?? 0) > 0) {
+      const blueSection = document.createElement('div');
+      blueSection.className = 'play-highlight-box';
+      blueSection.style.borderColor = '#38bdf8';
+      blueSection.style.background = 'rgba(12, 74, 110, 0.42)';
+      blueSection.style.flexDirection = 'column';
+      blueSection.style.alignItems = 'stretch';
+      blueSection.innerHTML = `
+        <div>
+          <strong>🟦 青い箱を ${b.blueBoxes}個 所持中！ — 追加したい好きなエンティティを選んで仲間にしよう！</strong>
+        </div>
+        <div class="play-chip-list" data-blue-box-picker></div>
+      `;
+      const picker = blueSection.querySelector('[data-blue-box-picker]')!;
+      for (const spec of BREEDABLE_ENTITIES) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-primary btn-small';
+        btn.textContent = `${spec.emoji} ${spec.name}を追加`;
+        btn.addEventListener('click', () => this.useBlueBoxToAdd(spec.archetype));
+        picker.appendChild(btn);
+      }
+      this.bodyEl.appendChild(blueSection);
+    }
 
     // 特殊な段ボール開封エリア
     if (b.specialBoxes > 0) {

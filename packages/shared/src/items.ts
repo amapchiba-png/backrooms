@@ -30,7 +30,9 @@ export type ItemTypeId =
   | 'pen'
   | 'eraser'
   | 'pencil_case'
-  | 'paper';
+  | 'paper'
+  | 'medkit'
+  | 'entity_dish';
 
 export type ItemCategory = 'consumable' | 'battery' | 'bag' | 'helper' | 'plush' | 'material';
 
@@ -81,6 +83,8 @@ export interface ItemDefinition {
     wallPen?: boolean;
     wallEraser?: boolean;
     wallPaper?: boolean;
+    isMedkit?: boolean;
+    isEntityDish?: boolean;
   };
 }
 
@@ -653,6 +657,43 @@ export const ITEM_DEFINITIONS: Record<ItemTypeId, ItemDefinition> = {
     shopPrice: 1,
     effects: {
       wallPaper: true,
+    },
+  },
+  medkit: {
+    id: 'medkit',
+    name: '医療キット',
+    shortName: '医療キット',
+    width: 4,
+    height: 4,
+    category: 'consumable',
+    description: '誰の傷でも即座に直せる万能医療キット！自分（うずくまり中含む）にも、倒れている仲間にも即座に使える（サイズ 4×4）。',
+    cranePrize: true,
+    craneWeight: 10,
+    accentColor: '#f87171',
+    bgColor: '#451212',
+    shopPrice: 6,
+    effects: {
+      sanity: 100,
+      stamina: 100,
+      isMedkit: true,
+    },
+  },
+  entity_dish: {
+    id: 'entity_dish',
+    name: '特製エンティティ料理',
+    shortName: '特製料理',
+    width: 7,
+    height: 7,
+    category: 'consumable',
+    description: '料理開発室で倒した敵から作った絶品料理（※安全性に問題はない）。食べると正気度＆スタミナ全回復、育成ゲームで与えると超強化！（サイズ 7×7）',
+    cranePrize: false,
+    craneWeight: 0,
+    accentColor: '#fb923c',
+    bgColor: '#431407',
+    effects: {
+      sanity: 100,
+      stamina: 100,
+      isEntityDish: true,
     },
   },
 };

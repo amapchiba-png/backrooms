@@ -13,6 +13,7 @@ export interface GameHudCallbacks {
   onOpenQuickBasket: () => void;
   onOpenShop: () => void;
   onOpenCrane: () => void;
+  onOpenPlayHub: () => void;
   onOpenMaps: () => void;
   onOpenEncyclopedia: () => void;
   onCheckUpdate: () => void;
@@ -42,6 +43,7 @@ export interface GameHudCallbacks {
   onSprintChange: (sprinting: boolean) => void;
   onSpectateStep: (dir: -1 | 1) => void;
   onSelfRevive: () => void;
+  onUseMedkitSelf: () => void;
   onReviveAlly: () => void;
 }
 
@@ -110,6 +112,7 @@ export class GameHud {
   private readonly downedMsgEl: HTMLDivElement;
   private readonly downedProgressEl: HTMLDivElement;
   private readonly selfReviveBtn: HTMLButtonElement;
+  private readonly selfMedkitBtn: HTMLButtonElement;
   private readonly boatBtn: HTMLButtonElement;
   private readonly helmetBtn: HTMLButtonElement;
   private readonly diveBtn: HTMLButtonElement;
@@ -207,8 +210,8 @@ export class GameHud {
       <div class="hud-top-right">
         <button class="btn btn-accent hud-btn" data-action="bag">🎒 カバン</button>
         <button class="btn btn-secondary hud-btn" data-action="quick-basket">🧺 かご</button>
+        <button class="btn btn-accent hud-btn" data-action="play-hub">🎮 遊ぶ</button>
         <button class="btn btn-secondary hud-btn" data-action="shop">🏪 売店</button>
-        <button class="btn btn-secondary hud-btn" data-action="crane">🕹️ クレーン</button>
         <button class="btn btn-secondary hud-btn" data-action="maps">🗺️ 地図</button>
         <button class="btn btn-secondary hud-btn" data-action="toggle-minimap" title="プレイ画面のミニ地図を表示/非表示">📍 ミニ地図</button>
         <button class="btn btn-secondary hud-btn" data-action="encyclopedia">📖 図鑑</button>
@@ -230,7 +233,10 @@ export class GameHud {
         <div style="height:8px;background:#1e293b;border-radius:999px;overflow:hidden;margin-bottom:10px;">
           <div data-downed-progress style="height:100%;width:0%;background:#38bdf8;transition:width 0.1s linear;"></div>
         </div>
-        <button type="button" class="btn btn-accent btn-small hidden" data-action="self-revive">🩹 自力で蘇生する（8秒）</button>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-accent btn-small hidden" data-action="self-revive">🩹 自力で蘇生する（8秒）</button>
+          <button type="button" class="btn btn-danger btn-small hidden" data-action="self-medkit">🏥 医療キットで今すぐ治す</button>
+        </div>
       </div>
 
       <div class="crosshair">+</div>
@@ -366,6 +372,7 @@ export class GameHud {
     this.downedMsgEl = this.root.querySelector('[data-downed-msg]')!;
     this.downedProgressEl = this.root.querySelector('[data-downed-progress]')!;
     this.selfReviveBtn = this.root.querySelector('[data-action="self-revive"]')!;
+    this.selfMedkitBtn = this.root.querySelector('[data-action="self-medkit"]')!;
     this.boatBtn = this.root.querySelector('[data-action="toggle-boat"]')!;
     this.helmetBtn = this.root.querySelector('[data-action="toggle-helmet"]')!;
     this.diveBtn = this.root.querySelector('[data-action="dive-underwater"]')!;
@@ -392,8 +399,11 @@ export class GameHud {
     this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => {
       this.callbacks.onOpenShop();
     });
-    this.root.querySelector('[data-action="crane"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenCrane();
+    this.root.querySelector('[data-action="play-hub"]')?.addEventListener('click', () => {
+      this.callbacks.onOpenPlayHub();
+    });
+    this.selfMedkitBtn.addEventListener('click', () => {
+      this.callbacks.onUseMedkitSelf();
     });
     this.root.querySelector('[data-action="maps"]')?.addEventListener('click', () => {
       this.callbacks.onOpenMaps();
@@ -714,12 +724,14 @@ export class GameHud {
     reviveProgress: number; // 0..1
     revivingNow: boolean;
     remainingSeconds?: number;
+    hasMedkit?: boolean;
   }): void {
     this.downedOverlayEl.classList.toggle('hidden', !opts.isDowned);
     if (!opts.isDowned) return;
     this.downedProgressEl.style.width = `${Math.round(Math.max(0, Math.min(1, opts.reviveProgress)) * 100)}%`;
     const remSec = Math.max(0, Math.ceil(opts.remainingSeconds ?? 300));
     const remStr = `${Math.floor(remSec / 60)}:${String(remSec % 60).padStart(2, '0')}`;
+    this.selfMedkitBtn.classList.toggle('hidden', !opts.hasMedkit);
     if (opts.revivingNow) {
       this.downedMsgEl.textContent = `🩹 蘇生中... (${Math.round(opts.reviveProgress * 100)}%) ｜ 限界まで ${remStr}`;
       this.selfReviveBtn.classList.add('hidden');
@@ -732,14 +744,15 @@ export class GameHud {
     }
   }
 
-  setReviveAllyPrompt(allyName: string | null, progress = 0): void {
+  setReviveAllyPrompt(allyName: string | null, progress = 0, hasMedkit = false): void {
     if (!allyName) {
       this.reviveAllyBtn.classList.add('hidden');
       return;
     }
     this.reviveAllyBtn.classList.remove('hidden');
-    this.reviveAllyBtn.textContent =
-      progress > 0
+    this.reviveAllyBtn.textContent = hasMedkit
+      ? `🏥 医療キットで ${allyName} を今すぐ治す！`
+      : progress > 0
         ? `💖 ${allyName} を蘇生中... (${Math.round(progress * 100)}%)`
         : `💖 ${allyName} を蘇生する（6秒）`;
   }

@@ -52,6 +52,8 @@ const HIGH_RES_ITEM_IMAGES: Partial<Record<ItemTypeId, string>> = {
   pen: 'pen.png',
   eraser: 'eraser.png',
   pencil_case: 'pencil_case.png',
+  medkit: 'medkit.png',
+  entity_dish: 'entity_dish.png',
 };
 
 function drawItemToCanvas(itemType: ItemTypeId, size = 128): HTMLCanvasElement {

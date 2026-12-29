@@ -46,7 +46,12 @@ import {
 import { HeadphoneModal } from '../ui/HeadphoneModal';
 import { MainMenu } from '../ui/MainMenu';
 import { MapViewerModal } from '../ui/MapViewerModal';
-import { CookingLabModal, ExchangeModal, WeaponLabModal } from '../ui/PlayRoomsModal';
+import {
+  CookingLabModal,
+  ExchangeModal,
+  PlayHubModal,
+  WeaponLabModal,
+} from '../ui/PlayRoomsModal';
 import { SettingsModal } from '../ui/SettingsModal';
 import { SewingModal } from '../ui/SewingModal';
 import { ShopModal } from '../ui/ShopModal';
@@ -146,6 +151,7 @@ export class GameApp {
   private readonly exchangeModal: ExchangeModal;
   private readonly weaponLabModal: WeaponLabModal;
   private readonly cookingLabModal: CookingLabModal;
+  private readonly playHubModal: PlayHubModal;
   private readonly shopModal: ShopModal;
   private readonly mapViewerModal: MapViewerModal;
   private readonly encyclopediaModal: EncyclopediaModal;
@@ -273,6 +279,10 @@ export class GameApp {
       onOpenQuickBasket: () => this.openQuickBasket(),
       onOpenShop: () => this.openShop(),
       onOpenCrane: () => this.openCrane(),
+      onOpenPlayHub: () => {
+        if (this.mode === 'playing') this.player.setActive(false);
+        this.playHubModal.open();
+      },
       onOpenMaps: () => this.openMaps(),
       onOpenEncyclopedia: () => this.openEncyclopedia(),
       onCheckUpdate: () => void this.handleInGameUpdateCheck(),
@@ -315,6 +325,7 @@ export class GameApp {
       onSprintChange: (sprinting) => this.player.setTouchSprint(sprinting),
       onSpectateStep: (dir) => this.cycleSpectateTarget(dir),
       onSelfRevive: () => this.startSelfRevive(),
+      onUseMedkitSelf: () => this.useMedkitOnSelfFromHud(),
       onReviveAlly: () => this.startReviveNearestAlly(),
     });
 
@@ -358,6 +369,31 @@ export class GameApp {
     this.exchangeModal = new ExchangeModal(this.inventory, onPlayModalClose);
     this.weaponLabModal = new WeaponLabModal(this.inventory, onPlayModalClose);
     this.cookingLabModal = new CookingLabModal(this.inventory, onPlayModalClose);
+    this.playHubModal = new PlayHubModal({
+      onOpenCrane: () => this.openCrane(),
+      onOpenBreeding: () => {
+        if (this.mode === 'playing') this.player.setActive(false);
+        this.entityBreedingModal.open();
+      },
+      onOpenCoinPusher: () => {
+        if (this.mode === 'playing') this.player.setActive(false);
+        this.coinPusherModal.open();
+      },
+      onOpenExchange: () => {
+        if (this.mode === 'playing') this.player.setActive(false);
+        this.exchangeModal.open();
+      },
+      onOpenWeaponLab: () => {
+        if (this.mode === 'playing') this.player.setActive(false);
+        this.weaponLabModal.open();
+      },
+      onOpenCookingLab: () => {
+        if (this.mode === 'playing') this.player.setActive(false);
+        this.cookingLabModal.open();
+      },
+      onOpenShop: () => this.openShop(),
+      onClose: onPlayModalClose,
+    });
 
     this.shopModal = new ShopModal(this.inventory, () => {
       if (this.mode === 'playing') {
@@ -606,6 +642,7 @@ export class GameApp {
     this.container.appendChild(this.exchangeModal.root);
     this.container.appendChild(this.weaponLabModal.root);
     this.container.appendChild(this.cookingLabModal.root);
+    this.container.appendChild(this.playHubModal.root);
     this.container.appendChild(this.shopModal.root);
     this.container.appendChild(this.mapViewerModal.root);
     this.container.appendChild(this.encyclopediaModal.root);
@@ -2180,6 +2217,34 @@ export class GameApp {
     const eff = def.effects;
     if (!eff) return;
 
+    if (eff.isMedkit) {
+      // 近くにうずくまっている仲間がいれば医療キットで即座に治療＆蘇生！
+      const nearDowned = this.levels.getNearestDownedAlly(this.player.position, 4.0);
+      if (nearDowned && !this.player.isDowned) {
+        this.inventory.removeItem(item.instanceId);
+        this.levels.removeDownedAlly(nearDowned.id);
+        this.broadcastWorldEvent('player_revived', nearDowned.id);
+        this.revivingAllyId = null;
+        this.revivingAllyTimer = 0;
+        this.audio.playLevelClear();
+        this.hud.showToast(`🏥 医療キットで ${nearDowned.name} を即座に完治させた！`, 3400);
+        return;
+      }
+      // 自分自身に使用（うずくまり中でも即座に完全復活！通常時は正気度＆スタミナ全回復！）
+      this.inventory.removeItem(item.instanceId);
+      if (this.player.isDowned) {
+        this.completeReviveSelf('🏥 医療キットで自分の傷を即座に治して復活した！');
+        this.player.sanity = 100;
+        this.player.stamina = 100;
+      } else {
+        this.player.sanity = 100;
+        this.player.stamina = 100;
+        this.audio.playLevelClear();
+        this.hud.showToast('🏥 医療キットを使用！正気度＆スタミナが全回復した！', 3000);
+      }
+      return;
+    }
+
     if (def.category === 'consumable') {
       if (this.levels.level7?.wearingHelmet) {
         this.hud.showToast('🤿 潜水用ヘルメット装着中は食べ物を食べられません！外してから使ってください。', 3000);
@@ -2780,7 +2845,8 @@ export class GameApp {
       !this.mapViewerModal.root.classList.contains('hidden') ||
       !this.exchangeModal.root.classList.contains('hidden') ||
       !this.weaponLabModal.root.classList.contains('hidden') ||
-      !this.cookingLabModal.root.classList.contains('hidden')
+      !this.cookingLabModal.root.classList.contains('hidden') ||
+      !this.playHubModal.root.classList.contains('hidden')
     );
   }
 
@@ -3212,6 +3278,7 @@ export class GameApp {
       const sameLevelAllies = this.getAllyMapMarkers();
       const hasPartyAlliesHere = Boolean(this.inventory.partyName.trim()) && sameLevelAllies.length > 0;
       const canSelfRevive = !hasPartyAlliesHere;
+      const hasMedkit = this.findAnyMedkitItem() !== null;
       if (this.selfReviveTimer > 0) {
         this.selfReviveTimer += dt;
         const prog = Math.min(1, this.selfReviveTimer / 8.0);
@@ -3221,6 +3288,7 @@ export class GameApp {
           reviveProgress: prog,
           revivingNow: true,
           remainingSeconds,
+          hasMedkit,
         });
         if (this.selfReviveTimer >= 8.0) {
           this.completeReviveSelf('🩹 時間をかけて自力で立ち上がった！');
@@ -3232,17 +3300,19 @@ export class GameApp {
           reviveProgress: 0,
           revivingNow: false,
           remainingSeconds,
+          hasMedkit,
         });
       }
       this.hud.setReviveAllyPrompt(null);
     } else {
       this.hud.setDownedUi({ isDowned: false, canSelfRevive: false, reviveProgress: 0, revivingNow: false });
       const nearDowned = this.levels.getNearestDownedAlly(this.player.position, 3.2);
+      const hasMedkit = this.findAnyMedkitItem() !== null;
       if (nearDowned) {
         if (this.revivingAllyId === nearDowned.id) {
           this.revivingAllyTimer += dt;
           const prog = Math.min(1, this.revivingAllyTimer / 6.0);
-          this.hud.setReviveAllyPrompt(nearDowned.name, prog);
+          this.hud.setReviveAllyPrompt(nearDowned.name, prog, hasMedkit);
           if (this.revivingAllyTimer >= 6.0) {
             this.levels.removeDownedAlly(nearDowned.id);
             this.broadcastWorldEvent('player_revived', nearDowned.id);
@@ -3254,7 +3324,7 @@ export class GameApp {
         } else {
           this.revivingAllyId = null;
           this.revivingAllyTimer = 0;
-          this.hud.setReviveAllyPrompt(nearDowned.name, 0);
+          this.hud.setReviveAllyPrompt(nearDowned.name, 0, hasMedkit);
         }
       } else {
         this.revivingAllyId = null;
@@ -3585,10 +3655,39 @@ export class GameApp {
     this.hud.showToast('🩹 自力蘇生を開始しました…（8秒かかります）', 2400);
   }
 
+  private findAnyMedkitItem(): InventoryItem | null {
+    if (this.inventory.mainHand?.typeId === 'medkit') return this.inventory.mainHand;
+    if (this.inventory.subHand?.typeId === 'medkit') return this.inventory.subHand;
+    return this.inventory.items.find((i) => i.typeId === 'medkit') ?? null;
+  }
+
+  private useMedkitOnSelfFromHud(): void {
+    if (!this.player.isDowned) return;
+    const kit = this.findAnyMedkitItem();
+    if (!kit) return;
+    this.inventory.removeItem(kit.instanceId);
+    this.completeReviveSelf('🏥 医療キットで自分の傷を即座に治して復活した！');
+    this.player.sanity = 100;
+    this.player.stamina = 100;
+  }
+
   private startReviveNearestAlly(): void {
     if (this.player.isDowned) return;
     const nearDowned = this.levels.getNearestDownedAlly(this.player.position, 3.2);
-    if (!nearDowned || this.revivingAllyId === nearDowned.id) return;
+    if (!nearDowned) return;
+    // 医療キットがあれば誰でも即座に完治させられる！
+    const kit = this.findAnyMedkitItem();
+    if (kit) {
+      this.inventory.removeItem(kit.instanceId);
+      this.levels.removeDownedAlly(nearDowned.id);
+      this.broadcastWorldEvent('player_revived', nearDowned.id);
+      this.revivingAllyId = null;
+      this.revivingAllyTimer = 0;
+      this.audio.playLevelClear();
+      this.hud.showToast(`🏥 医療キットで ${nearDowned.name} を即座に治した！`, 3200);
+      return;
+    }
+    if (this.revivingAllyId === nearDowned.id) return;
     this.revivingAllyId = nearDowned.id;
     this.revivingAllyTimer = 0.01;
     this.hud.showToast(`💖 ${nearDowned.name} の蘇生を開始！（6秒間そばにいてください）`, 2600);

@@ -131,6 +131,8 @@ export interface EntityAdventureState {
 export interface EntityBreedingSave {
   companions: OwnedBreedEntity[];
   specialBoxes: number;
+  /** 青い箱：使うと追加したい好きなエンティティを自分で選べる！ */
+  blueBoxes?: number;
   defeatedEnemies: Record<string, number>;
   weapons: CraftedEntityWeapon[];
   cookedDishes: Record<string, number>;
@@ -143,6 +145,7 @@ export function createEmptyBreedingSave(): EntityBreedingSave {
   return {
     companions: [],
     specialBoxes: 0,
+    blueBoxes: 0,
     defeatedEnemies: {},
     weapons: [],
     cookedDishes: {},
@@ -1924,6 +1927,10 @@ export class InventoryManager {
             specialBoxes:
               typeof data.entityBreeding.specialBoxes === 'number'
                 ? Math.max(0, Math.floor(data.entityBreeding.specialBoxes))
+                : 0,
+            blueBoxes:
+              typeof data.entityBreeding.blueBoxes === 'number'
+                ? Math.max(0, Math.floor(data.entityBreeding.blueBoxes))
                 : 0,
             defeatedEnemies:
               data.entityBreeding.defeatedEnemies && typeof data.entityBreeding.defeatedEnemies === 'object'

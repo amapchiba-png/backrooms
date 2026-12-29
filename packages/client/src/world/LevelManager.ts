@@ -449,6 +449,8 @@ export class LevelManager {
     }
     const pool: ItemTypeId[] = [
       'almond_water',
+      'medkit',
+      'medkit',
       'battery',
       'battery',
       'energy_bar',
@@ -4566,6 +4568,8 @@ export class LevelManager {
       ? [
           'almond_water',
           'almond_water',
+          'medkit',
+          'medkit',
           'juice_small',
           'juice_small',
           'juice_small',
@@ -4581,6 +4585,8 @@ export class LevelManager {
         ]
       : [
           'almond_water',
+          'medkit',
+          'medkit',
           'battery',
           'juice_small',
           'juice_small',

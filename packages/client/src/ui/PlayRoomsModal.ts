@@ -392,9 +392,16 @@ export class CookingLabModal {
 
     b.defeatedEnemies[archetype] = count - 1;
     if (b.defeatedEnemies[archetype] <= 0) delete b.defeatedEnemies[archetype];
-    b.cookedDishes[dishId] = (b.cookedDishes[dishId] ?? 0) + 1;
-    this.inventory.commitBreedingState();
-    this.lastLog = `🍳 <strong>${dish.emoji} ${dish.name}</strong> が完成！（安全性に問題はない！）育成ゲームで与えると時短＆大幅パワーアップ！`;
+    // 調理した料理はまず 7×7 のアイテム（特製エンティティ料理）としてカバンへ入れる！入らなければ料理ストックに保管
+    const addedToBag = this.inventory.addItem('entity_dish');
+    if (addedToBag) {
+      this.inventory.commitBreedingState();
+      this.lastLog = `🍳 <strong>${dish.emoji} ${dish.name}</strong> が完成し、<strong>7×7 サイズの特製料理</strong>としてカバンに入りました！（※安全性に問題はない！）`;
+    } else {
+      b.cookedDishes[dishId] = (b.cookedDishes[dishId] ?? 0) + 1;
+      this.inventory.commitBreedingState();
+      this.lastLog = `🍳 <strong>${dish.emoji} ${dish.name}</strong> が完成！（カバンに7×7の空きがないため料理ストックへ保管しました。空きを作ってからカバンへ入れられます）`;
+    }
     this.render();
   }
 
@@ -403,17 +410,17 @@ export class CookingLabModal {
     const count = b.cookedDishes[dishId] ?? 0;
     const dish = COOKED_DISH_CATALOG[dishId];
     if (count <= 0 || !dish) return;
-    // 探索用の飲食アイテム（エナジーバー or アーモンドウォーター）としてお弁当パック化
-    const added = this.inventory.addItem('energy_bar') || this.inventory.addItem('almond_water');
+    // 7×7 の特製料理アイテムとしてカバンへ入れる！
+    const added = this.inventory.addItem('entity_dish');
     if (!added) {
-      this.lastLog = '⚠ カバンがいっぱいで探索用パックを入れられませんでした！';
+      this.lastLog = '⚠ カバンに 7×7 の空きスペースがありません！カバンを整理してからもう一度試してね。';
       this.render();
       return;
     }
     b.cookedDishes[dishId] = count - 1;
     if (b.cookedDishes[dishId] <= 0) delete b.cookedDishes[dishId];
     this.inventory.commitBreedingState();
-    this.lastLog = `🍱 ${dish.name} を探索用のお弁当（エナジーバー）としてカバンに詰めました！安全性に問題はない！`;
+    this.lastLog = `🍽️ ${dish.name} を <strong>7×7 の特製料理</strong>としてカバンに入れました！安全性に問題はない！`;
     this.render();
   }
 
@@ -478,12 +485,108 @@ export class CookingLabModal {
           <div style="font-size:24px;">${dish.emoji}</div>
           <div class="play-card-title">${dish.name} ×${qty}</div>
           <div class="play-card-sub">育成ゲームの冒険でそのまま与えられます！</div>
-          <button type="button" class="btn btn-secondary btn-small">🍱 探索用お弁当にしてカバンへ</button>
+          <button type="button" class="btn btn-secondary btn-small">🍽️ 7×7でカバンへ入れる</button>
         `;
         card.querySelector('button')?.addEventListener('click', () => this.packDishForExploration(dishId));
         grid.appendChild(card);
       }
       this.bodyEl.appendChild(grid);
     }
+  }
+}
+
+
+/* =========================================================
+ * 4. プレイ画面からも開ける「🎮 遊ぶ」ハブモーダル
+ * ========================================================= */
+export interface PlayHubCallbacks {
+  onOpenCrane: () => void;
+  onOpenBreeding: () => void;
+  onOpenCoinPusher: () => void;
+  onOpenExchange: () => void;
+  onOpenWeaponLab: () => void;
+  onOpenCookingLab: () => void;
+  onOpenShop: () => void;
+  onClose: () => void;
+}
+
+export class PlayHubModal {
+  readonly root: HTMLDivElement;
+  private readonly callbacks: PlayHubCallbacks;
+
+  constructor(callbacks: PlayHubCallbacks) {
+    this.callbacks = callbacks;
+    this.root = document.createElement('div');
+    this.root.className = 'modal-overlay hidden';
+    this.root.innerHTML = `
+      <div class="modal-card shop-modal-card" style="width:min(760px,100%);">
+        <div class="modal-header">
+          <div>
+            <h2>🎮 遊ぶ — ミニゲーム＆開発室</h2>
+            <p class="modal-sub">探索の途中でもクレーンゲーム・育成ゲーム・コインプッシャー・両替機・武器＆料理開発室を利用できます！</p>
+          </div>
+          <button class="btn btn-secondary" data-action="close">閉じる</button>
+        </div>
+        <div class="menu-fun-grid">
+          <button type="button" class="menu-fun-card" data-hub="crane">
+            <div class="menu-fun-ico">🕹️</div>
+            <div class="menu-fun-title">クレーンゲーム</div>
+            <div class="menu-fun-desc">コインでアイテムやぬいぐるみをキャッチ！</div>
+          </button>
+          <button type="button" class="menu-fun-card" data-hub="breeding">
+            <div class="menu-fun-ico">🥚</div>
+            <div class="menu-fun-title">エンティティ育成ゲーム</div>
+            <div class="menu-fun-desc">2Dバトル＆冒険でアイテム・特殊段ボール・青い箱・青いコインを獲得</div>
+          </button>
+          <button type="button" class="menu-fun-card" data-hub="pusher">
+            <div class="menu-fun-ico">🪙</div>
+            <div class="menu-fun-title">コインプッシャー</div>
+            <div class="menu-fun-desc">赤いコイン(50枚分)・青いコイン(赤×12枚=600枚分)を押し落とせ！</div>
+          </button>
+          <button type="button" class="menu-fun-card" data-hub="exchange">
+            <div class="menu-fun-ico">💱</div>
+            <div class="menu-fun-title">両替機</div>
+            <div class="menu-fun-desc">通常コイン50枚 ⇄ 赤いコイン1枚 を相互両替</div>
+          </button>
+          <button type="button" class="menu-fun-card" data-hub="weapon">
+            <div class="menu-fun-ico">⚒️</div>
+            <div class="menu-fun-title">武器開発室</div>
+            <div class="menu-fun-desc">フェイスリングにアイテムを渡して育成用武器を開発</div>
+          </button>
+          <button type="button" class="menu-fun-card" data-hub="cooking">
+            <div class="menu-fun-ico">🍳</div>
+            <div class="menu-fun-title">料理開発室</div>
+            <div class="menu-fun-desc">倒した敵を7×7の絶品料理へ（※安全性に問題はない）</div>
+          </button>
+          <button type="button" class="menu-fun-card" data-hub="shop">
+            <div class="menu-fun-ico">🏪</div>
+            <div class="menu-fun-title">売店</div>
+            <div class="menu-fun-desc">医療キットや探索アイテムを購入</div>
+          </button>
+        </div>
+      </div>
+    `;
+
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    const launch = (fn: () => void) => {
+      this.root.classList.add('hidden');
+      fn();
+    };
+    this.root.querySelector('[data-hub="crane"]')?.addEventListener('click', () => launch(this.callbacks.onOpenCrane));
+    this.root.querySelector('[data-hub="breeding"]')?.addEventListener('click', () => launch(this.callbacks.onOpenBreeding));
+    this.root.querySelector('[data-hub="pusher"]')?.addEventListener('click', () => launch(this.callbacks.onOpenCoinPusher));
+    this.root.querySelector('[data-hub="exchange"]')?.addEventListener('click', () => launch(this.callbacks.onOpenExchange));
+    this.root.querySelector('[data-hub="weapon"]')?.addEventListener('click', () => launch(this.callbacks.onOpenWeaponLab));
+    this.root.querySelector('[data-hub="cooking"]')?.addEventListener('click', () => launch(this.callbacks.onOpenCookingLab));
+    this.root.querySelector('[data-hub="shop"]')?.addEventListener('click', () => launch(this.callbacks.onOpenShop));
+  }
+
+  open(): void {
+    this.root.classList.remove('hidden');
+  }
+
+  close(): void {
+    this.root.classList.add('hidden');
+    this.callbacks.onClose();
   }
 }
