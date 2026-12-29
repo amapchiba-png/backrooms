@@ -38,13 +38,72 @@ function drawYuruEntity(
     }
   };
 
+  /** ぷにぷに可愛い手と足を描く（トコトコ歩行＆パタパタ腕振りアニメ付き） */
+  const drawYuruLimbs = (
+    fill: string,
+    stroke: string,
+    opts?: {
+      armX?: number;
+      armY?: number;
+      armLen?: number;
+      armR?: number;
+      legX?: number;
+      legY?: number;
+      legLen?: number;
+      legR?: number;
+      handFill?: string;
+      footFill?: string;
+    },
+  ) => {
+    const armX = opts?.armX ?? 14;
+    const armY = opts?.armY ?? 2;
+    const armLen = opts?.armLen ?? 8.5;
+    const armR = opts?.armR ?? 4.2;
+    const legX = opts?.legX ?? 7;
+    const legY = opts?.legY ?? 15;
+    const legLen = opts?.legLen ?? 8.5;
+    const legR = opts?.legR ?? 4.6;
+    const swing = Math.sin(t * 8.5);
+
+    ctx.lineWidth = 2.2;
+    // 左足・右足（トコトコ歩く）
+    for (const side of [-1, 1] as const) {
+      ctx.save();
+      ctx.translate(side * legX, legY);
+      ctx.rotate(side * swing * 0.36);
+      ctx.fillStyle = opts?.footFill ?? fill;
+      ctx.strokeStyle = stroke;
+      ctx.beginPath();
+      ctx.ellipse(0, legLen * 0.55, legR, legLen * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 左手・右手（パタパタ振る）
+    for (const side of [-1, 1] as const) {
+      ctx.save();
+      ctx.translate(side * armX, armY);
+      ctx.rotate(side * (0.45 - swing * 0.38));
+      ctx.fillStyle = opts?.handFill ?? fill;
+      ctx.strokeStyle = stroke;
+      ctx.beginPath();
+      ctx.ellipse(side * armLen * 0.5, 0, armLen * 0.62, armR, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.lineWidth = 2.4;
+  };
+
   ctx.lineWidth = 2.4;
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
   switch (archetype) {
     case 'bacteria': {
-      // もじゃもじゃ黒い毛玉風のゆるバクテリア
+      // もじゃもじゃ黒い毛玉風のゆるバクテリア（手足付き）
+      drawYuruLimbs('#18181b', '#3f3f46', { armX: 15, armY: 3, legX: 7.5, legY: 16 });
       ctx.fillStyle = '#18181b';
       ctx.strokeStyle = '#3f3f46';
       for (let i = 0; i < 6; i++) {
@@ -70,20 +129,30 @@ function drawYuruEntity(
     }
 
     case 'hound': {
-      // 垂れ黒髪が可愛いわんこ風ゆるハウンド
+      // 垂れ黒髪が可愛いわんこ風ゆるハウンド（トコトコ4本足＋前足パタパタ）
       ctx.fillStyle = '#cbd5e1';
       ctx.strokeStyle = '#475569';
+      // トコトコ動く4本足
+      const legs: Array<[number, number]> = [
+        [-12, 0],
+        [-5, Math.PI],
+        [5, 0],
+        [12, Math.PI],
+      ];
+      for (const [lx, phase] of legs) {
+        ctx.save();
+        ctx.translate(lx, 14);
+        ctx.rotate(Math.sin(t * 9 + phase) * 0.35);
+        ctx.beginPath();
+        ctx.ellipse(0, 4.5, 3.8, 5.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.beginPath();
       ctx.ellipse(0, 4, 19, 14, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // ちょこんと4本足
-      for (const lx of [-11, -4, 5, 12]) {
-        ctx.beginPath();
-        ctx.ellipse(lx, 17, 3.6, 4.8, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
       // 頭＆ふわふわ黒髪前髪
       ctx.beginPath();
       ctx.arc(8, -5, 13, 0, Math.PI * 2);
@@ -105,7 +174,8 @@ function drawYuruEntity(
     }
 
     case 'skin_stealer': {
-      // パッチワーク縫い目のあるとぼけ顔ゆるスキンスティーラー
+      // パッチワーク縫い目のあるとぼけ顔ゆるスキンスティーラー（手足付き）
+      drawYuruLimbs('#e7d7c1', '#785a46', { armX: 13, armY: 2, legX: 7, legY: 16 });
       ctx.fillStyle = '#e7d7c1';
       ctx.strokeStyle = '#785a46';
       ctx.beginPath();
@@ -133,11 +203,12 @@ function drawYuruEntity(
     }
 
     case 'smiler': {
-      // まんまる漆黒お化け＋ニッコリ光るスマイルのゆるスマイラー
+      // まんまる漆黒お化け＋ニッコリ光るスマイルのゆるスマイラー（手足付き）
       ctx.fillStyle = 'rgba(15, 23, 42, 0.45)';
       ctx.beginPath();
       ctx.arc(0, 0, 22 + Math.sin(t * 5) * 1.5, 0, Math.PI * 2);
       ctx.fill();
+      drawYuruLimbs('#09090b', '#475569', { armX: 15, armY: 3, legX: 7, legY: 15 });
       ctx.fillStyle = '#09090b';
       ctx.strokeStyle = '#334155';
       ctx.beginPath();
@@ -160,7 +231,8 @@ function drawYuruEntity(
     }
 
     case 'partygoer': {
-      // 黄色いもちもちボディ＋赤い手描きスマイルのゆるパーティーゴアー
+      // 黄色いもちもちボディ＋赤い手描きスマイルのゆるパーティーゴアー（手足付き）
+      drawYuruLimbs('#facc15', '#a16207', { armX: 14, armY: 2, legX: 7.5, legY: 16 });
       ctx.fillStyle = '#facc15';
       ctx.strokeStyle = '#a16207';
       ctx.beginPath();
@@ -178,7 +250,8 @@ function drawYuruEntity(
     }
 
     case 'deathmoth': {
-      // もふもふ羽のまんまる蛾ゆるデスモス
+      // もふもふ羽のまんまる蛾ゆるデスモス（ちっちゃな手足付き）
+      drawYuruLimbs('#6b4f35', '#4a3525', { armX: 10, armY: 4, armLen: 7.5, armR: 3.6, legX: 5.5, legY: 13, legLen: 7.5, legR: 3.8 });
       const flap = Math.sin(t * 14) * 0.25;
       ctx.fillStyle = '#c49a6c';
       ctx.strokeStyle = '#5c4028';
@@ -216,7 +289,8 @@ function drawYuruEntity(
     }
 
     case 'clump': {
-      // ぷにぷにタコ足風のゆるクランプ
+      // ぷにぷにタコ足風のゆるクランプ（しっかり動く手足付き）
+      drawYuruLimbs('#b94a4a', '#5c1818', { armX: 14, armY: 2, legX: 7.5, legY: 14 });
       ctx.fillStyle = '#b94a4a';
       ctx.strokeStyle = '#5c1818';
       for (let i = 0; i < 6; i++) {
@@ -236,7 +310,8 @@ function drawYuruEntity(
     }
 
     case 'wretch': {
-      // ぷんすか赤オニ風のゆるレッチ
+      // ぷんすか赤オニ風のゆるレッチ（手足付き）
+      drawYuruLimbs('#991b1b', '#450a0a', { armX: 14, armY: 2, legX: 7.5, legY: 15 });
       ctx.fillStyle = '#991b1b';
       ctx.strokeStyle = '#450a0a';
       ctx.beginPath();
@@ -268,7 +343,8 @@ function drawYuruEntity(
     }
 
     case 'kitty': {
-      // ピンクのリボンをつけたのっぽ黒猫風ゆるキティ
+      // ピンクのリボンをつけたのっぽ黒猫風ゆるキティ（すらっと可愛い手足付き）
+      drawYuruLimbs('#18181b', '#3f3f46', { armX: 10.5, armY: 2, armLen: 9.5, armR: 3.6, legX: 5.5, legY: 19, legLen: 9.5, legR: 3.8 });
       ctx.fillStyle = '#18181b';
       ctx.strokeStyle = '#3f3f46';
       ctx.beginPath();
@@ -291,7 +367,18 @@ function drawYuruEntity(
     }
 
     case 'jerry': {
-      // まんまる青いインコゆるジェリー
+      // まんまる青いインコゆるジェリー（パタパタ翼の手＋オレンジの足付き）
+      drawYuruLimbs('#0ea5e9', '#0369a1', {
+        armX: 14,
+        armY: 1,
+        armLen: 9.5,
+        armR: 4.5,
+        legX: 6,
+        legY: 13,
+        legLen: 7.5,
+        legR: 3.6,
+        footFill: '#f97316',
+      });
       ctx.fillStyle = '#0ea5e9';
       ctx.strokeStyle = '#0369a1';
       ctx.beginPath();
@@ -317,8 +404,8 @@ function drawYuruEntity(
     }
 
     case 'party_destroyer': {
-      // 特製料理で覚醒した「パーティーデストロイヤー」：紅蓮オーラ＋黒赤バトルパーカー＋黄金スパイク＋燃える闘志仮面！
-      const auraR = 24 + Math.sin(t * 10) * 2.5;
+      // 特製料理で覚醒した「パーティーデストロイヤー」：紅蓮オーラ＋黒赤バトルパーカー＋黄金スパイク＋力強い手足！
+      const auraR = 25 + Math.sin(t * 10) * 2.5;
       const auraG = ctx.createRadialGradient(0, 0, 6, 0, 0, auraR);
       auraG.addColorStop(0, 'rgba(251, 146, 60, 0.7)');
       auraG.addColorStop(0.6, 'rgba(239, 68, 68, 0.45)');
@@ -327,6 +414,19 @@ function drawYuruEntity(
       ctx.beginPath();
       ctx.arc(0, 0, auraR, 0, Math.PI * 2);
       ctx.fill();
+
+      drawYuruLimbs('#991b1b', '#facc15', {
+        armX: 15,
+        armY: 3,
+        armLen: 10,
+        armR: 4.8,
+        legX: 8,
+        legY: 17,
+        legLen: 9.5,
+        legR: 5,
+        handFill: '#facc15',
+        footFill: '#18181b',
+      });
 
       // 深紅＆黒のバトルパーカー
       ctx.fillStyle = '#991b1b';
@@ -394,7 +494,8 @@ function drawYuruEntity(
 
     case 'partypooper':
     default: {
-      // 青いパーカー＆悲しげ「=(」仮面のゆるパーティープーパー
+      // 青いパーカー＆悲しげ「=(」仮面のゆるパーティープーパー（手足付き）
+      drawYuruLimbs('#2563eb', '#1e3a8a', { armX: 14, armY: 3, legX: 7.5, legY: 16, footFill: '#1e293b' });
       ctx.fillStyle = '#2563eb';
       ctx.strokeStyle = '#1e3a8a';
       ctx.beginPath();
