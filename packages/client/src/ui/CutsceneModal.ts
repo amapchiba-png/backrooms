@@ -32,6 +32,11 @@ export class CutsceneModal {
   private renderer: THREE.WebGLRenderer | null = null;
   private resizeHandler: (() => void) | null = null;
   private disposables: Array<{ dispose: () => void }> = [];
+  private noiseFrames: HTMLCanvasElement[] = [];
+  private noiseFrameIdx = 0;
+  private lastSubtitleText = '';
+  private titleRenderedKey = '';
+  private lastCameraFov = 62;
 
   constructor() {
     this.root = document.createElement('div');
@@ -75,9 +80,13 @@ export class CutsceneModal {
     this.titleEl.innerHTML = '';
     this.titleEl.style.opacity = '0';
     this.subtitleEl.textContent = '';
+    this.lastSubtitleText = '';
+    this.titleRenderedKey = '';
+    this.lastCameraFov = 62;
+    this.ensureNoiseFrames();
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
@@ -106,12 +115,19 @@ export class CutsceneModal {
     window.addEventListener('resize', this.resizeHandler);
 
     const duration = kind === 'intro' ? 12.0 : 10.5;
-    const startMs = performance.now();
-    this.playCutsceneAudio(kind);
 
     if (kind === 'intro') {
       const hallway = this.buildFrontroomsHallwayScene();
       const level0 = this.buildLevel0ArrivalScene();
+      // 再生開始前に両シーンの全シェーダーを事前コンパイルしてシーン切替時のカクつきをゼロにする
+      try {
+        renderer.compile(hallway.scene, camera);
+        renderer.compile(level0.scene, camera);
+      } catch {
+        // Ignore compile fallback
+      }
+      const startMs = performance.now();
+      this.playCutsceneAudio(kind);
 
       const loop = (now: number) => {
         if (!this.active || !this.renderer) return;
@@ -138,6 +154,14 @@ export class CutsceneModal {
       this.roughEl.style.opacity = '0';
       const exitAtrium = this.buildLevel3999ExitScene();
       const frontrooms = this.buildFrontroomsCityScene();
+      try {
+        renderer.compile(exitAtrium.scene, camera);
+        renderer.compile(frontrooms.scene, camera);
+      } catch {
+        // Ignore compile fallback
+      }
+      const startMs = performance.now();
+      this.playCutsceneAudio(kind);
 
       const loop = (now: number) => {
         if (!this.active || !this.renderer) return;
@@ -706,29 +730,48 @@ export class CutsceneModal {
   // 7.8-10.8s: 見渡して探索へ歩き出す
   // 10.8-12.0s: ゆっくり暗転してゲーム開始
   // =========================================================================
-  private drawRoughFallNoise(intensity: number): void {
-    if (intensity <= 0.01) {
-      this.roughEl.style.opacity = '0';
-      return;
-    }
-    const ctx = this.roughCtx;
+  private ensureNoiseFrames(): void {
+    if (this.noiseFrames.length > 0) return;
     const w = this.roughEl.width;
     const h = this.roughEl.height;
-    const img = ctx.createImageData(w, h);
-    const buf = img.data;
-    for (let i = 0; i < buf.length; i += 4) {
-      const v = Math.random() > 0.5 ? 255 : 0;
-      buf[i] = v;
-      buf[i + 1] = v;
-      buf[i + 2] = v;
-      buf[i + 3] = Math.floor(140 + Math.random() * 115);
+    for (let f = 0; f < 4; f++) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d')!;
+      const img = ctx.createImageData(w, h);
+      const buf = img.data;
+      for (let i = 0; i < buf.length; i += 4) {
+        const v = Math.random() > 0.5 ? 255 : 0;
+        buf[i] = v;
+        buf[i + 1] = v;
+        buf[i + 2] = v;
+        buf[i + 3] = Math.floor(140 + Math.random() * 115);
+      }
+      ctx.putImageData(img, 0, 0);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      for (let s = 0; s < 5; s++) {
+        ctx.fillRect(0, Math.floor(Math.random() * h), w, 2 + Math.floor(Math.random() * 5));
+      }
+      this.noiseFrames.push(c);
     }
-    ctx.putImageData(img, 0, 0);
-    // 粗い横ブレ帯
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    for (let s = 0; s < 5; s++) {
-      ctx.fillRect(0, Math.floor(Math.random() * h), w, 2 + Math.floor(Math.random() * 5));
+  }
+
+  private setSubtitle(text: string): void {
+    if (this.lastSubtitleText === text) return;
+    this.lastSubtitleText = text;
+    this.subtitleEl.textContent = text;
+  }
+
+  private drawRoughFallNoise(intensity: number): void {
+    if (intensity <= 0.01) {
+      if (this.roughEl.style.opacity !== '0') {
+        this.roughEl.style.opacity = '0';
+      }
+      return;
     }
+    this.noiseFrameIdx = (this.noiseFrameIdx + 1) % this.noiseFrames.length;
+    this.roughCtx.drawImage(this.noiseFrames[this.noiseFrameIdx], 0, 0);
     this.roughEl.style.opacity = String(Math.min(0.82, intensity).toFixed(3));
   }
 
@@ -742,17 +785,16 @@ export class CutsceneModal {
       const v = Math.max(0, Math.min(1, (x - a) / (b - a)));
       return v * v * (3 - 2 * v);
     };
-    const normalDpr = Math.min(window.devicePixelRatio || 1, 2);
 
     if (t < 4.35) {
       // Act 1 (0.0 - 2.8s): 現実世界の夕暮れの廊下を歩く
-      // Act 2 (2.8 - 4.35s): 勢いよく落下（No-Clip）＋ 画面が荒くなる！
+      // Act 2 (2.8 - 4.35s): 勢いよく落下（No-Clip）＋ 粗ノイズ演出（setPixelRatio不使用でラグゼロ！）
       if (t < 1.6) {
-        this.subtitleEl.textContent = 'いつもの帰り道。夕陽の差し込む、静かな廊下。';
+        this.setSubtitle('いつもの帰り道。夕陽の差し込む、静かな廊下。');
       } else if (t < 2.8) {
-        this.subtitleEl.textContent = '……何かおかしい。足元の床が……';
+        this.setSubtitle('……何かおかしい。足元の床が……');
       } else {
-        this.subtitleEl.textContent = 'っ！？ 落ちるッ——！！';
+        this.setSubtitle('っ！？ 落ちるッ——！！');
       }
 
       const fallT = Math.max(0, (t - 2.8) / 1.55); // 0 -> 1
@@ -761,12 +803,16 @@ export class CutsceneModal {
       const stepBob = t < 2.8 ? Math.sin(t * 10.5) * 0.045 : 0;
 
       // 落下中はカメラが激しく揺れながら急降下＋広角スピード感（FOV 62 -> 94）
-      const shake = fallT > 0 ? (0.06 + fallT * 0.24) : 0;
+      const shake = fallT > 0 ? 0.06 + fallT * 0.24 : 0;
       const sx = (Math.random() - 0.5) * shake;
       const sy = (Math.random() - 0.5) * shake;
 
-      camera.fov = 62 + fallT * fallT * 32;
-      camera.updateProjectionMatrix();
+      const nextFov = 62 + fallT * fallT * 32;
+      if (Math.abs(nextFov - this.lastCameraFov) > 0.05) {
+        this.lastCameraFov = nextFov;
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
+      }
 
       camera.position.set(
         Math.sin(t * 2.2) * 0.04 + sx,
@@ -778,21 +824,8 @@ export class CutsceneModal {
       camera.rotation.x = -fallT * 1.15;
       camera.rotation.z = fallT * 0.42 * Math.sin(fallT * 9.0);
 
-      // 落下中だけレンダリング解像度を落として画面を荒くピクセル化＋粗ノイズを重ねる
-      if (this.renderer) {
-        if (fallT > 0.02) {
-          const roughDpr = Math.max(0.14, normalDpr * (1 - fallT * 0.88));
-          this.renderer.setPixelRatio(roughDpr);
-          this.renderer.domElement.style.imageRendering = 'pixelated';
-          this.renderer.domElement.style.filter = `contrast(${(1 + fallT * 0.55).toFixed(2)}) saturate(${(1 - fallT * 0.45).toFixed(2)})`;
-          this.drawRoughFallNoise(0.25 + fallT * 0.65);
-        } else {
-          this.renderer.setPixelRatio(normalDpr);
-          this.renderer.domElement.style.imageRendering = 'auto';
-          this.renderer.domElement.style.filter = 'none';
-          this.drawRoughFallNoise(0);
-        }
-      }
+      // 落下中はキャッシュ済み粗ノイズオーバーレイのみ重ねる（WebGLバッファ再確保ゼロで完全60FPS！）
+      this.drawRoughFallNoise(fallT > 0.02 ? 0.25 + fallT * 0.65 : 0);
 
       // 2.55s付近で照明が一度瞬き、落下とともに暗くなる
       const dip = t > 2.55 && t < 2.8 ? 0.25 : 1.0 - fallT * 0.9;
@@ -806,32 +839,24 @@ export class CutsceneModal {
       this.fadeEl.style.opacity = String(Math.max(fadeIn, fadeOut).toFixed(3));
       this.titleEl.style.opacity = '0';
     } else {
-      // Act 3 (4.35 - 12.0s):
-      //  4.35 - 6.2s: Level 0 の地面にドスンと倒れて少しの間うずくまる
-      //  6.2  - 7.8s: 手をついてゆっくり立ち上がる
-      //  7.8  - 10.8s: 周囲を見渡し、前へ探索して歩き出す
-      //  10.8 - 12.0s: ゆっくり暗くなって本編へ！
+      // Act 3 (4.35 - 12.0s)
       const lt = t - 4.35; // 0.0 -> 7.65s
-
-      // 高精細レンダリングに復帰（着地直後 0.25s だけ衝撃の余韻を残してクリアに）
-      if (this.renderer) {
-        this.renderer.setPixelRatio(normalDpr);
-        this.renderer.domElement.style.imageRendering = 'auto';
-        this.renderer.domElement.style.filter = 'none';
-      }
       this.drawRoughFallNoise(lt < 0.2 ? (1 - lt / 0.2) * 0.35 : 0);
 
-      camera.fov = 62;
-      camera.updateProjectionMatrix();
+      if (Math.abs(62 - this.lastCameraFov) > 0.05) {
+        this.lastCameraFov = 62;
+        camera.fov = 62;
+        camera.updateProjectionMatrix();
+      }
 
       if (lt < 1.85) {
-        this.subtitleEl.textContent = '……っ、痛っ……！ 湿ったカーペットの匂い……';
+        this.setSubtitle('……っ、痛っ……！ 湿ったカーペットの匂い……');
       } else if (lt < 3.55) {
-        this.subtitleEl.textContent = 'ゆっくりと立ち上がる。……ここは、どこだ？';
+        this.setSubtitle('ゆっくりと立ち上がる。……ここは、どこだ？');
       } else if (lt < 6.2) {
-        this.subtitleEl.textContent = 'どこまでも続く黄色い壁と蛍光灯……「Backrooms」に入ってしまった。';
+        this.setSubtitle('どこまでも続く黄色い壁と蛍光灯……「Backrooms」に入ってしまった。');
       } else {
-        this.subtitleEl.textContent = '出口を探して、進もう。';
+        this.setSubtitle('出口を探して、進もう。');
       }
 
       // 着地衝撃の微振動 (lt: 0 -> 0.35s)
@@ -875,13 +900,16 @@ export class CutsceneModal {
         pl.intensity = 1.95 + Math.sin(t * 28 + i * 2.1) * 0.06;
       });
 
-      // タイトル演出（立ち上がって探索を始めるタイミング）
+      // タイトル演出（立ち上がって探索を始めるタイミング：innerHTMLは1回だけ設定）
       if (lt >= 3.7 && lt <= 6.2) {
         const alpha = Math.min(smoothstep(3.7, 4.3, lt), 1 - smoothstep(5.5, 6.2, lt));
-        this.titleEl.innerHTML = `
-          <div style="font-size:clamp(12px,1.5vw,15px);letter-spacing:0.35em;color:#fde047;margin-bottom:6px;text-shadow:0 2px 10px rgba(0,0,0,0.9);">ENTERED</div>
-          <div style="font-size:clamp(26px,4.5vw,44px);font-weight:800;letter-spacing:0.18em;color:#fef9c3;text-shadow:0 4px 24px rgba(0,0,0,0.95);">LEVEL 0 — THE LOBBY</div>
-        `;
+        if (this.titleRenderedKey !== 'intro') {
+          this.titleRenderedKey = 'intro';
+          this.titleEl.innerHTML = `
+            <div style="font-size:clamp(12px,1.5vw,15px);letter-spacing:0.35em;color:#fde047;margin-bottom:6px;text-shadow:0 2px 10px rgba(0,0,0,0.9);">ENTERED</div>
+            <div style="font-size:clamp(26px,4.5vw,44px);font-weight:800;letter-spacing:0.18em;color:#fef9c3;text-shadow:0 4px 24px rgba(0,0,0,0.95);">LEVEL 0 — THE LOBBY</div>
+          `;
+        }
         this.titleEl.style.opacity = alpha.toFixed(3);
       } else {
         this.titleEl.style.opacity = '0';

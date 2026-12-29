@@ -2856,10 +2856,15 @@ export class GameApp {
       this.time.reset(now);
       return;
     }
+    // 動画（カットシーン）再生中は裏のゲーム更新と3D描画を完全に停止し、CPU/GPUを100%動画に専念させてラグゼロにする
+    if (!this.cutsceneModal.root.classList.contains('hidden')) {
+      this.time.reset(now);
+      return;
+    }
     const dt = this.time.tick(now);
     this.elapsed += dt;
     this.update(dt);
-    // カットシーンや全画面モーダル（育成2Dバトル・コインプッシャー・図鑑・カバン等）の裏側での無駄な二重3Dレンダリングを停止してラグを解消
+    // 全画面モーダル（育成2Dバトル・コインプッシャー・図鑑・カバン等）の裏側での無駄な二重3Dレンダリングを停止してラグを解消
     if (!this.isFullscreenModalCovering3D()) {
       this.renderer.render(this.scene, this.camera);
     }
