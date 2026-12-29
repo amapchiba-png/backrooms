@@ -511,7 +511,7 @@ export class MainMenu {
     }
     const preview = upcoming.slice(0, 3);
     const badge = fastMode
-      ? `<span class="menu-speech-fast-badge">⏩ 早口モード（待機 ${upcoming.length}件）</span>`
+      ? `<span class="menu-speech-fast-badge">⏩ 追いつき早口中（待機 ${upcoming.length}件）</span>`
       : `<span class="menu-speech-wait-badge">⏳ 次の会話（待機 ${upcoming.length}件）</span>`;
     const rows = preview
       .map(

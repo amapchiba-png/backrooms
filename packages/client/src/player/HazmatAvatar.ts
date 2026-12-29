@@ -24,6 +24,8 @@ export interface HazmatRig {
   medkitBox?: THREE.Group;
   /** 蘇生中／治療中に足元で光る緑の回復オーラリング */
   reviveHalo?: THREE.Mesh;
+  /** 安全地帯で「遊ぶ」「カバン整理」をする時に手元に光る携帯端末・整理パネル */
+  playPad?: THREE.Group;
 }
 
 const TAPE_ACCENT_COLORS = [0x111827, 0xdc2626, 0x2563eb, 0x059669, 0x7c3aed, 0xea580c];
@@ -321,6 +323,24 @@ export function buildHazmatPlayerAvatar(opts?: {
   reviveHalo.visible = false;
   group.add(reviveHalo);
 
+  // 安全地帯で「遊ぶ（クレーン・育成・プッシャー）」「カバン整理」をする時の光る携帯端末
+  const playPad = new THREE.Group();
+  const padBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.025, 0.16),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 }),
+  );
+  const padScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.2, 0.12),
+    new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+  );
+  padScreen.rotation.x = -Math.PI / 2;
+  padScreen.position.y = 0.015;
+  playPad.add(padBody, padScreen);
+  playPad.position.set(0.06, -0.32, -0.08);
+  playPad.rotation.x = 0.35;
+  playPad.visible = false;
+  lArm.elbow.add(playPad);
+
   // オプション：右手に懐中電灯＆スポットライトを装備（肘を曲げて前方を自然に照らす向き）
   let flashlightLight: THREE.SpotLight | undefined;
   let flashlightTarget: THREE.Object3D | undefined;
@@ -393,6 +413,7 @@ export function buildHazmatPlayerAvatar(opts?: {
       drinkBottleBodyMat,
       medkitBox,
       reviveHalo,
+      playPad,
     },
   };
 }

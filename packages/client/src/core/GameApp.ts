@@ -215,7 +215,7 @@ export class GameApp {
     panicTimer: number;
     itemFlashTimer: number;
     itemUseAnimTimer: number;
-    itemUseAnimKind: 'none' | 'drink' | 'heal' | 'plush' | 'battery';
+    itemUseAnimKind: 'none' | 'drink' | 'heal' | 'plush' | 'battery' | 'organize' | 'play';
     itemUseBottleColor: number;
     revivingTargetName: string | null;
     speedBoostTimer: number;
@@ -251,6 +251,9 @@ export class GameApp {
   private menuPanicSpokenCooldown = 0;
   private menuPersonalityShiftTimer = 18;
   private menuItemUseCooldown = 4;
+  private menuSafeRestTimer = 0;
+  private menuSafeRestCooldown = 14;
+  private menuCloserTargetCheckTimer = 0;
   private menuConversationQueue: Array<{
     speaker: string;
     text: string;
@@ -4125,6 +4128,8 @@ export class GameApp {
     );
     this.menuSpokenMidpoint = false;
     this.menuSpokenNearExit = false;
+    this.menuSafeRestTimer = 0;
+    this.menuSafeRestCooldown = 12;
     this.menuLastAnnouncedFloor = Math.round(spawnFloorY / 4.2);
     const offsets: Array<[number, number]> = [
       [0, 0],
@@ -4243,7 +4248,8 @@ export class GameApp {
       speaker: this.formatMenuSpeakerName(q.speaker),
       text: q.text,
     }));
-    this.mainMenu.setUpcomingMovieDialogue(upcoming, upcoming.length >= 2);
+    // 下の待機リストに1つでも控えていれば（少しでも離れていれば）追いつき早口モード！
+    this.mainMenu.setUpcomingMovieDialogue(upcoming, upcoming.length >= 1);
   }
 
   private speakNextMenuConversationTurn(interruptAudio: boolean): void {
@@ -4262,11 +4268,11 @@ export class GameApp {
     const displaySpeaker = this.formatMenuSpeakerName(next.speaker);
     this.mainMenu.pushMovieDialogue(displaySpeaker, next.text, next.tone);
 
-    // 今話している行の下に2つ以上待機セリフがあるときはしっかり早く喋る！
+    // 下の話具合と喋っているところが少しでも離れていたら（待機1件以上）すぐ早口で追いつく！
     const queuedCount = this.menuConversationQueue.length;
-    const rateBoost = queuedCount >= 2 ? Math.min(0.42, 0.28 + (queuedCount - 2) * 0.06) : 0;
+    const rateBoost = queuedCount >= 1 ? Math.min(0.48, 0.22 + (queuedCount - 1) * 0.1) : 0;
     const speedFactor = 1 / (1 + rateBoost);
-    const estSec = Math.max(1.6, Math.min(7.8, (next.text.length * 0.14 + 1.0) * speedFactor));
+    const estSec = Math.max(1.4, Math.min(7.8, (next.text.length * 0.135 + 0.95) * speedFactor));
     this.menuNextTurnTimer = estSec;
 
     const member = this.menuExplorers.find((m) => m.name === next.speaker);
@@ -4293,7 +4299,7 @@ export class GameApp {
         onEnd: () => {
           if (this.menuConversationToken !== token) return;
           this.menuSpeakingName = null;
-          this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, queuedCount >= 2 ? 0.18 : 0.35);
+          this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, queuedCount >= 1 ? 0.14 : 0.32);
         },
       });
     }
@@ -4957,6 +4963,15 @@ export class GameApp {
     if (this.menuItemUseCooldown > 0) {
       this.menuItemUseCooldown = Math.max(0, this.menuItemUseCooldown - dt);
     }
+    if (this.menuSafeRestCooldown > 0) {
+      this.menuSafeRestCooldown = Math.max(0, this.menuSafeRestCooldown - dt);
+    }
+    if (this.menuSafeRestTimer > 0) {
+      this.menuSafeRestTimer = Math.max(0, this.menuSafeRestTimer - dt);
+    }
+    if (this.menuCloserTargetCheckTimer > 0) {
+      this.menuCloserTargetCheckTimer = Math.max(0, this.menuCloserTargetCheckTimer - dt);
+    }
 
     // 時々3人の誰かの性格が自然に変化する！
     this.menuPersonalityShiftTimer -= dt;
@@ -5259,8 +5274,149 @@ export class GameApp {
       }
     }
 
-    // 3. 敵に襲われたら、絶対に敵へ突き進まず反対方向へ全力逃走！
+    // 3. 敵に襲われたら、絶対に敵へ突き進まず反対方向へ全力逃走！（休憩中も即中断）
     const underThreat = Boolean(nearestEnemyPos && (enemyRes.isChasing || nearestEnemyDist < 8.5));
+    if (underThreat && this.menuSafeRestTimer > 0) {
+      this.menuSafeRestTimer = 0;
+      for (const m of this.menuExplorers) {
+        if (m.itemUseAnimKind === 'organize' || m.itemUseAnimKind === 'play') {
+          m.itemUseAnimTimer = 0;
+          m.itemUseAnimKind = 'none';
+        }
+      }
+    }
+
+    // 3.2 最初に決めた目的地へ向かっている途中で「目的地と似たもの（別の色紙・鍵・ブレーカー・扉・出口・アイテム）」がもっと近くに見つかったらそっちへ切り替える！
+    if (!underThreat && this.menuSafeRestTimer <= 0 && this.menuCloserTargetCheckTimer <= 0) {
+      this.menuCloserTargetCheckTimer = 0.55;
+      const curTargetDist = Math.hypot(leader.target.x - leader.pos.x, leader.target.z - leader.pos.z);
+      let switchedLabel: string | null = null;
+      let betterPos: THREE.Vector3 | null = null;
+
+      if (this.levels.colorClues.some((c) => !c.discovered)) {
+        for (const c of this.levels.colorClues) {
+          if (c.discovered) continue;
+          const d = Math.hypot(c.position.x - leader.pos.x, c.position.z - leader.pos.z);
+          if (d < 9.5 && d + 1.5 < curTargetDist) {
+            betterPos = c.position;
+            switchedLabel = '別の色紙';
+            break;
+          }
+        }
+      } else if (this.levels.isLevel1Stage2Parking && this.levels.exitLocked) {
+        for (const k of this.levels.pickups) {
+          if (k.kind !== 'key') continue;
+          const d = Math.hypot(k.position.x - leader.pos.x, k.position.z - leader.pos.z);
+          if (d < 12 && d + 1.5 < curTargetDist) {
+            betterPos = k.position;
+            switchedLabel = 'もっと近い鍵';
+            break;
+          }
+        }
+      } else if (this.levels.breakerPanels.some((b) => !b.fixed)) {
+        for (const b of this.levels.breakerPanels) {
+          if (b.fixed) continue;
+          const d = Math.hypot(b.position.x - leader.pos.x, b.position.z - leader.pos.z);
+          if (d < 10.5 && d + 1.5 < curTargetDist) {
+            betterPos = b.position;
+            switchedLabel = '近くのブレーカー';
+            break;
+          }
+        }
+      } else if (this.levels.isLevel1MultiStoryParking && this.levels.randomDoors.length > 0) {
+        for (const dDoor of this.levels.randomDoors) {
+          if (dDoor.tried) continue;
+          if (Math.abs(leader.pos.y - Math.max(0, dDoor.position.y - 1.3)) > 2.4) continue;
+          const d = Math.hypot(dDoor.position.x - leader.pos.x, dDoor.position.z - leader.pos.z);
+          if (d < 11 && d + 1.5 < curTargetDist) {
+            betterPos = dDoor.position;
+            switchedLabel = '手前の扉';
+            break;
+          }
+        }
+      } else if (!this.levels.exitLocked && this.levels.extraExitPositions.length > 0) {
+        for (const ex of this.levels.extraExitPositions) {
+          const d = Math.hypot(ex.x - leader.pos.x, ex.z - leader.pos.z);
+          if (d < 10 && d + 1.5 < distToExit) {
+            betterPos = ex;
+            switchedLabel = '別の出口';
+            break;
+          }
+        }
+      }
+
+      if (betterPos && switchedLabel) {
+        const step = this.levels.isLevel1Stage2Parking || this.levels.isLevel1MultiStoryParking
+          ? null
+          : this.findNextGridStepBFS(leader.pos, betterPos);
+        if (step) {
+          const w = this.levels.gridToWorld(step.gx, step.gz, 0);
+          leader.target.set(w.x, leader.pos.y, w.z);
+        } else {
+          leader.target.set(betterPos.x, leader.pos.y, betterPos.z);
+        }
+        this.menuStatusBanner = `👀 途中で${switchedLabel}を発見！そっちへルート変更！`;
+        this.menuStatusHoldTimer = 2.0;
+      }
+    }
+
+    // 3.5 安全地帯（シェルター内・または敵のいない安全エリア）で時々「🎒カバン整理 ＆ 🎮遊ぶ」タイム！
+    if (
+      !underThreat &&
+      this.menuSafeRestTimer <= 0 &&
+      this.menuSafeRestCooldown <= 0 &&
+      this.menuExplorers.every((m) => m.downedTimer <= 0)
+    ) {
+      const inShelter = this.levels.shelterRooms.some(
+        (s) =>
+          Math.abs(leader.pos.y - Math.max(0, s.center.y - 1.3)) < 2.4 &&
+          Math.hypot(leader.pos.x - s.center.x, leader.pos.z - s.center.z) < 4.8,
+      );
+      const isSafeMoment = inShelter || this.enemies.enemies.length === 0 || nearestEnemyDist > 16;
+      if (isSafeMoment) {
+        this.menuSafeRestTimer = 6.8;
+        this.menuSafeRestCooldown = 26 + Math.random() * 14;
+        // 3人それぞれが「カバン整理」「遊ぶ（クレーン・育成・プッシャー）」「見張り／整理」をする！
+        if (this.menuExplorers[0]) {
+          this.menuExplorers[0].itemUseAnimTimer = 6.8;
+          this.menuExplorers[0].itemUseAnimKind = 'organize';
+        }
+        if (this.menuExplorers[1]) {
+          this.menuExplorers[1].itemUseAnimTimer = 6.8;
+          this.menuExplorers[1].itemUseAnimKind = 'play';
+        }
+        if (this.menuExplorers[2]) {
+          this.menuExplorers[2].itemUseAnimTimer = 6.8;
+          this.menuExplorers[2].itemUseAnimKind = Math.random() < 0.5 ? 'play' : 'organize';
+        }
+        this.menuStatusBanner = `🏠 安全地帯で小休止中：🎒 カバン＆かご整理 ＆ 🎮 遊ぶ（育成・クレーン・プッシャー）`;
+        this.menuStatusHoldTimer = 6.5;
+        const restConvos: Array<
+          Array<{
+            speaker: string;
+            text: string;
+            tone: 'normal' | 'alert' | 'item';
+            emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+          }>
+        > = [
+          [
+            { speaker: 'Hazmat-1', text: 'ここ安全地帯だし、ちょっとカバンとかご整理してくか！', tone: 'item', emotion: 'calm' },
+            { speaker: 'Hazmat-2', text: 'あっ、じゃあその間にちょっとだけ「遊ぶ」でクレーンと育成見よっかな〜', tone: 'normal', emotion: 'excited' },
+            { speaker: 'Hazmat-3', text: 'おっ、エンティティ冒険から帰ってきてない？ 俺もプッシャーちょっと回そ！', tone: 'normal', emotion: 'excited' },
+          ],
+          [
+            { speaker: 'Hazmat-2', text: 'ふぅ〜一休み！今のうちに電池ケースと筆箱にアイテム詰め替えよっ', tone: 'item', emotion: 'normal' },
+            { speaker: 'Hazmat-3', text: '俺は料理開発室で倒した敵を特料にしてもらうわ！安全性に問題ないし！', tone: 'normal', emotion: 'excited' },
+            { speaker: 'Hazmat-1', text: 'りょ、整理終わったらすぐ攻略再開するから準備しとけよ〜', tone: 'normal', emotion: 'calm' },
+          ],
+        ];
+        this.startMenuConversation(
+          restConvos[Math.floor(Math.random() * restConvos.length)],
+          false,
+          false,
+        );
+      }
+    }
     if (underThreat && nearestEnemyPos) {
       for (const m of this.menuExplorers) {
         m.panicTimer = Math.max(m.panicTimer, 2.2);
@@ -5575,29 +5731,32 @@ export class GameApp {
       const toZ = m.target.z - m.pos.z;
       const dist = Math.hypot(toX, toZ);
       const boostMul = m.speedBoostTimer > 0 ? 1.45 : 1.0;
-      const speed = (m.panicTimer > 0 ? 4.6 : idx === 0 ? 3.2 : 3.35) * boostMul;
+      const isRestingInSafeZone = this.menuSafeRestTimer > 0 && !underThreat;
+      const speed = isRestingInSafeZone ? 0 : (m.panicTimer > 0 ? 4.6 : idx === 0 ? 3.2 : 3.35) * boostMul;
 
-      if (dist < 0.28) {
-        if (idx === 0) {
-          this.pickMenuObjectiveTarget(m, underThreat ? nearestEnemyPos : null);
-        }
-      } else {
-        const step = Math.min(dist, speed * dt);
-        m.pos.x += (toX / dist) * step;
-        m.pos.z += (toZ / dist) * step;
-        if (this.levels.isLevel1MultiStoryParking) {
-          // 多層駐車場では床＋スロープの高さを resolveCollision で自動追従させる
-          const probe = new THREE.Vector3(m.pos.x, m.pos.y + 1.6, m.pos.z);
-          this.levels.resolveCollision(probe, 0.36);
-          m.pos.set(probe.x, Math.max(0, probe.y - 1.6), probe.z);
+      if (!isRestingInSafeZone) {
+        if (dist < 0.28) {
+          if (idx === 0) {
+            this.pickMenuObjectiveTarget(m, underThreat ? nearestEnemyPos : null);
+          }
         } else {
-          this.levels.resolveCollision(m.pos, 0.36);
+          const step = Math.min(dist, speed * dt);
+          m.pos.x += (toX / dist) * step;
+          m.pos.z += (toZ / dist) * step;
+          if (this.levels.isLevel1MultiStoryParking) {
+            // 多層駐車場では床＋スロープの高さを resolveCollision で自動追従させる
+            const probe = new THREE.Vector3(m.pos.x, m.pos.y + 1.6, m.pos.z);
+            this.levels.resolveCollision(probe, 0.36);
+            m.pos.set(probe.x, Math.max(0, probe.y - 1.6), probe.z);
+          } else {
+            this.levels.resolveCollision(m.pos, 0.36);
+          }
+          const desiredYaw = Math.atan2(-toX, -toZ);
+          let diff = desiredYaw - m.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          m.yaw += diff * Math.min(1, dt * 8.0);
         }
-        const desiredYaw = Math.atan2(-toX, -toZ);
-        let diff = desiredYaw - m.yaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        m.yaw += diff * Math.min(1, dt * 8.0);
       }
 
       // アイテム獲得判定！拾ったアイテムは実際にカバンへ入れて後で使う！
@@ -5653,10 +5812,35 @@ export class GameApp {
       if (r.reviveHalo) r.reviveHalo.visible = false;
       if (r.drinkBottle) r.drinkBottle.visible = false;
       if (r.medkitBox) r.medkitBox.visible = false;
+      if (r.playPad) r.playPad.visible = false;
 
       if (m.itemUseAnimTimer > 0) {
-        // アイテム使用中の分かりやすい3Dプロップ＆手・顔アニメーション！
-        if (m.itemUseAnimKind === 'drink') {
+        // アイテム使用中・安全地帯での整理／遊ぶ中の分かりやすい3Dプロップ＆手・顔アニメーション！
+        if (m.itemUseAnimKind === 'organize') {
+          // 🎒 カバン＆かご整理：しゃがみ気味に前かがみになって両手でカバンの中身を整理する動作！
+          if (r.playPad) r.playPad.visible = true;
+          r.bodyPivot.position.y = 0.72;
+          r.bodyPivot.rotation.x = 0.28;
+          r.leftLeg.rotation.x = -0.45;
+          r.rightLeg.rotation.x = -0.45;
+          r.leftShin.rotation.x = 0.85;
+          r.rightShin.rotation.x = 0.85;
+          r.leftArm.rotation.x = 0.88 + Math.sin(this.elapsed * 8 + idx) * 0.16;
+          r.leftArm.rotation.z = -0.1;
+          r.leftForearm.rotation.x = 0.95 + Math.cos(this.elapsed * 9) * 0.15;
+          r.headGroup.rotation.x = 0.34 + Math.sin(this.elapsed * 5) * 0.06;
+          r.headGroup.rotation.y = Math.sin(this.elapsed * 2.5 + idx) * 0.22;
+          r.headGroup.rotation.z = 0;
+        } else if (m.itemUseAnimKind === 'play') {
+          // 🎮 安全地帯で「遊ぶ」中：光る携帯端末を手元に構えてピコピコ操作＆楽しそうに揺れる！
+          if (r.playPad) r.playPad.visible = true;
+          r.leftArm.rotation.x = 0.92;
+          r.leftArm.rotation.z = -0.22;
+          r.leftForearm.rotation.x = 1.05 + Math.sin(this.elapsed * 14) * 0.06;
+          r.headGroup.rotation.x = 0.24 + Math.sin(this.elapsed * 7) * 0.07;
+          r.headGroup.rotation.y = Math.sin(this.elapsed * 3.5 + idx) * 0.16;
+          r.headGroup.rotation.z = Math.sin(this.elapsed * 4) * 0.08;
+        } else if (m.itemUseAnimKind === 'drink') {
           // 飲食（アーモンド水・ジュース・エネバー）：左手に3Dボトルが出現し、口元へ傾けてゴクゴク飲む！
           if (r.drinkBottle) {
             r.drinkBottle.visible = true;
