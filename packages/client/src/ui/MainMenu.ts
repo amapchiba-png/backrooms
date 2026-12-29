@@ -11,6 +11,11 @@ export interface MainMenuCallbacks {
   onStartTestRoom: () => void;
   onOpenBag: () => void;
   onOpenCrane: () => void;
+  onOpenEntityBreeding: () => void;
+  onOpenCoinPusher: () => void;
+  onOpenExchange: () => void;
+  onOpenWeaponLab: () => void;
+  onOpenCookingLab: () => void;
   onOpenShop: () => void;
   onOpenMaps: () => void;
   onOpenEncyclopedia: () => void;
@@ -21,9 +26,12 @@ export interface MainMenuCallbacks {
   onProfileChange: (playerName: string, roomId: string, serverUrl: string) => void;
 }
 
+type MenuSubView = 'home' | 'play' | 'fun' | 'settings';
+
 export class MainMenu {
   readonly root: HTMLDivElement;
   private selectedDifficulty: DifficultyId = 'easy';
+  private activeSubView: MenuSubView = 'home';
   private readonly inventory: InventoryManager;
   private readonly callbacks: MainMenuCallbacks;
 
@@ -36,6 +44,12 @@ export class MainMenu {
   private readonly onlineStatusEl: HTMLSpanElement;
   private readonly updateBtn: HTMLButtonElement;
   private readonly installAppBtn: HTMLButtonElement;
+
+  private readonly homeCenterEl: HTMLDivElement;
+  private readonly playPanelEl: HTMLDivElement;
+  private readonly funPanelEl: HTMLDivElement;
+  private readonly settingsPanelEl: HTMLDivElement;
+
   private deferredInstallPrompt: {
     prompt: () => Promise<void>;
     userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -47,58 +61,163 @@ export class MainMenu {
     this.callbacks = callbacks;
 
     this.root = document.createElement('div');
-    this.root.className = 'main-menu-overlay';
+    this.root.className = 'main-menu-overlay main-menu-movie-bg';
     this.root.innerHTML = `
-      <div class="main-menu-card">
-        <div class="menu-title-block">
-          <div class="menu-kicker">3D WORLD × 2D ITEMS ／ 全機種対応 ／ オンライン対応</div>
-          <h1>BACKROOMS <span>3999</span></h1>
-          <p class="menu-desc">Fandom Wiki ルートを辿り、徘徊する10種のエンティティを掻い潜って <strong>Level 3999 (The True Ending)</strong> を目指せ。</p>
-        </div>
-
-        <div class="menu-online-bar">
-          <div class="online-field">
-            <label>👤 プレイヤー名</label>
-            <input type="text" data-player-name maxlength="24" placeholder="Wanderer" />
+      <div class="menu-shell">
+        <!-- 上部：プレイヤーやサーバーなどの設定枠 -->
+        <header class="menu-top-bar">
+          <div class="menu-top-brand">
+            <span class="menu-live-dot"></span>
+            <span class="menu-top-title">BACKROOMS <strong>3999</strong></span>
+            <span class="online-pill" data-online-status>🌐 オンライン待機中</span>
           </div>
-          <div class="online-field">
-            <label>🌐 オンラインルーム名</label>
-            <input type="text" data-room-id maxlength="24" placeholder="default" />
+          <div class="menu-online-bar compact">
+            <div class="online-field">
+              <label>👤 プレイヤー名</label>
+              <input type="text" data-player-name maxlength="24" placeholder="Wanderer" />
+            </div>
+            <div class="online-field">
+              <label>🌐 ルーム名</label>
+              <input type="text" data-room-id maxlength="24" placeholder="default" />
+            </div>
+            <div class="online-field">
+              <label>🤝 パーティー名</label>
+              <input type="text" data-party-name maxlength="24" placeholder="空欄=ソロ" />
+            </div>
+            <div class="online-field">
+              <label>🔌 サーバーURL</label>
+              <input type="text" data-server-url maxlength="120" placeholder="wss://..." />
+            </div>
           </div>
-          <div class="online-field">
-            <label>🤝 パーティー名（簡単〜難しいで一緒の進行）</label>
-            <input type="text" data-party-name maxlength="24" placeholder="空欄=ソロ / 例: チームA" />
-          </div>
-          <div class="online-field">
-            <label>🔌 サーバーURL（任意・外部オンライン時）</label>
-            <input type="text" data-server-url maxlength="120" placeholder="例: wss://your-server.onrender.com/ws" />
-          </div>
-          <span class="online-pill" data-online-status>🌐 オンライン待機中</span>
-        </div>
+          <div class="menu-carryover-bar compact" data-summary></div>
+        </header>
 
-        <div class="menu-carryover-bar" data-summary></div>
+        <!-- メインステージ：左メニュー / 中央ムービー＆サブパネル / 右メニュー -->
+        <div class="menu-stage">
+          <!-- 左メニュー -->
+          <nav class="menu-side-col menu-side-left">
+            <button type="button" class="menu-side-btn primary" data-nav="play">
+              <span class="menu-side-ico">▶</span>
+              <span>プレイ</span>
+            </button>
+            <button type="button" class="menu-side-btn accent" data-action="bag">
+              <span class="menu-side-ico">🎒</span>
+              <span>カバン＆かご整理</span>
+            </button>
+            <button type="button" class="menu-side-btn" data-action="maps">
+              <span class="menu-side-ico">🗺️</span>
+              <span>地図を見る</span>
+            </button>
+            <button type="button" class="menu-side-btn" data-action="admin-warp">
+              <span class="menu-side-ico">🔐</span>
+              <span>管理者ワープ</span>
+            </button>
+          </nav>
 
-        <div class="menu-section-title">難易度選択（Fandom Wiki ルート → Level 3999 ゴール）</div>
-        <div class="difficulty-grid" data-diff-grid></div>
+          <!-- 中央エリア：通常時は背景の俯瞰ムービーを見せる -->
+          <main class="menu-center-stage">
+            <div class="menu-home-center" data-view-home>
+              <div class="menu-movie-badge">🎥 CAM-01 // HAZMAT EXPLORER LIVE</div>
+              <div class="menu-hero-title">
+                <h1>BACKROOMS <span>3999</span></h1>
+                <p>防護服を纏い、迷宮の奥へ — 左右のメニューから探索・ミニゲーム・設定を選択</p>
+              </div>
+            </div>
 
-        <div class="menu-actions">
-          <button class="btn btn-primary btn-lg" data-action="start">▶ 探索開始（持ち込み可）</button>
-          <button class="btn btn-secondary btn-lg" data-action="test-room">🧪 試し部屋に入る</button>
-          <button class="btn btn-accent btn-lg" data-action="bag">🎒 カバン＆かご整理</button>
-          <button class="btn btn-secondary btn-lg" data-action="shop">🏪 売店</button>
-          <button class="btn btn-secondary btn-lg" data-action="maps">🗺️ 地図を見る</button>
-          <button class="btn btn-secondary btn-lg" data-action="encyclopedia">📖 図鑑（敵・アイテム）</button>
-          <button class="btn btn-secondary btn-lg" data-action="crane">🕹️ クレーンゲーム</button>
-          <button class="btn btn-secondary btn-lg" data-action="settings">⚙️ 設定・音楽</button>
-          <button class="btn btn-accent btn-lg" data-action="backup-code">💾 セーブデータの読み込み・引継ぎ</button>
-          <button class="btn btn-secondary btn-lg" data-action="admin-warp">🔐 管理者ワープ</button>
-          <button class="btn btn-accent btn-lg" data-action="install-app">📲 ホーム画面 / デスクトップに追加</button>
-          <button class="btn btn-secondary btn-lg" data-action="check-update">🔄 更新確認</button>
-        </div>
+            <!-- 「プレイ」サブ画面 -->
+            <section class="menu-subpanel hidden" data-view-play>
+              <div class="menu-subpanel-head">
+                <h2>▶ プレイ — 難易度選択</h2>
+                <button type="button" class="btn btn-secondary btn-small" data-back-home>← 戻る</button>
+              </div>
+              <div class="difficulty-grid" data-diff-grid></div>
+              <div class="menu-subpanel-actions">
+                <button type="button" class="btn btn-primary btn-lg" data-action="start">▶ 探索開始（持ち込み可）</button>
+                <button type="button" class="btn btn-secondary btn-lg" data-action="test-room">🧪 試し部屋に入る</button>
+                <button type="button" class="btn btn-accent btn-lg" data-action="bag-from-play">🎒 カバン＆かご整理</button>
+                <button type="button" class="btn btn-secondary btn-lg" data-back-home>← 戻る</button>
+              </div>
+            </section>
 
-        <div class="menu-footer-note">
-          PC: WASD移動 / 画面どこでも左クリックドラッグで視点回転 / Shiftダッシュ / Bカバン / Fライト / E使用<br/>
-          スマホ・タブレット: 左スティック移動 / 右スワイプ視点 / 逃走中はスタミナ無限！
+            <!-- 「遊ぶ」サブ画面 -->
+            <section class="menu-subpanel hidden" data-view-fun>
+              <div class="menu-subpanel-head">
+                <h2>🎮 遊ぶ — ミニゲーム＆開発室</h2>
+                <button type="button" class="btn btn-secondary btn-small" data-back-home>← 戻る</button>
+              </div>
+              <div class="menu-fun-grid">
+                <button type="button" class="menu-fun-card" data-action="crane">
+                  <div class="menu-fun-ico">🕹️</div>
+                  <div class="menu-fun-title">クレーンゲーム</div>
+                  <div class="menu-fun-desc">コインでアイテムやぬいぐるみをキャッチ！</div>
+                </button>
+                <button type="button" class="menu-fun-card" data-action="breeding">
+                  <div class="menu-fun-ico">🥚</div>
+                  <div class="menu-fun-title">エンティティ育成ゲーム</div>
+                  <div class="menu-fun-desc">飲食・ぬいぐるみを渡して冒険！アイテム・特殊段ボール・青いコインを持ち帰る</div>
+                </button>
+                <button type="button" class="menu-fun-card" data-action="coin-pusher">
+                  <div class="menu-fun-ico">🪙</div>
+                  <div class="menu-fun-title">コインプッシャー</div>
+                  <div class="menu-fun-desc">赤いコイン(50枚分)や青いコイン(赤×12枚=600枚分)を押し落とせ！</div>
+                </button>
+                <button type="button" class="menu-fun-card" data-action="exchange">
+                  <div class="menu-fun-ico">💱</div>
+                  <div class="menu-fun-title">両替機</div>
+                  <div class="menu-fun-desc">通常コイン50枚 ⇄ 赤いコイン1枚 をいつでも両替</div>
+                </button>
+                <button type="button" class="menu-fun-card" data-action="weapon-lab">
+                  <div class="menu-fun-ico">⚒️</div>
+                  <div class="menu-fun-title">武器開発室</div>
+                  <div class="menu-fun-desc">フェイスリングにアイテムを渡して育成ゲーム用の武器を作成</div>
+                </button>
+                <button type="button" class="menu-fun-card" data-action="cooking-lab">
+                  <div class="menu-fun-ico">🍳</div>
+                  <div class="menu-fun-title">料理開発室</div>
+                  <div class="menu-fun-desc">倒した敵を絶品料理へ変換（※安全性に問題はない）</div>
+                </button>
+                <button type="button" class="menu-fun-card" data-action="shop">
+                  <div class="menu-fun-ico">🏪</div>
+                  <div class="menu-fun-title">売店</div>
+                  <div class="menu-fun-desc">コインで探索アイテムやヘッドホンを購入</div>
+                </button>
+              </div>
+              <div style="display:flex;justify-content:flex-end;margin-top:6px;">
+                <button type="button" class="btn btn-secondary" data-back-home>← 戻る</button>
+              </div>
+            </section>
+
+            <!-- 「設定」サブ画面 -->
+            <section class="menu-subpanel hidden" data-view-settings>
+              <div class="menu-subpanel-head">
+                <h2>⚙️ 設定</h2>
+                <button type="button" class="btn btn-secondary btn-small" data-back-home>← 戻る</button>
+              </div>
+              <div class="menu-settings-stack">
+                <button type="button" class="btn btn-accent btn-lg" data-action="backup-code">💾 セーブデータの読み込み・引継ぎ</button>
+                <button type="button" class="btn btn-secondary btn-lg" data-action="install-app">📲 ホーム画面 / デスクトップに追加</button>
+                <button type="button" class="btn btn-primary btn-lg" data-action="settings-modal">⚙️ 設定・音楽</button>
+                <button type="button" class="btn btn-secondary btn-lg" data-action="check-update">🔄 更新確認</button>
+                <button type="button" class="btn btn-secondary" data-back-home>← 戻る</button>
+              </div>
+            </section>
+          </main>
+
+          <!-- 右メニュー -->
+          <nav class="menu-side-col menu-side-right">
+            <button type="button" class="menu-side-btn" data-action="encyclopedia">
+              <span class="menu-side-ico">📖</span>
+              <span>図鑑</span>
+            </button>
+            <button type="button" class="menu-side-btn accent" data-nav="fun">
+              <span class="menu-side-ico">🎮</span>
+              <span>遊ぶ</span>
+            </button>
+            <button type="button" class="menu-side-btn" data-nav="settings">
+              <span class="menu-side-ico">⚙️</span>
+              <span>設定</span>
+            </button>
+          </nav>
         </div>
       </div>
     `;
@@ -112,6 +231,11 @@ export class MainMenu {
     this.onlineStatusEl = this.root.querySelector('[data-online-status]')!;
     this.updateBtn = this.root.querySelector('[data-action="check-update"]')!;
     this.installAppBtn = this.root.querySelector('[data-action="install-app"]')!;
+
+    this.homeCenterEl = this.root.querySelector('[data-view-home]')!;
+    this.playPanelEl = this.root.querySelector('[data-view-play]')!;
+    this.funPanelEl = this.root.querySelector('[data-view-fun]')!;
+    this.settingsPanelEl = this.root.querySelector('[data-view-settings]')!;
 
     const isStandaloneApp =
       window.matchMedia('(display-mode: standalone)').matches ||
@@ -131,7 +255,7 @@ export class MainMenu {
 
     window.addEventListener('appinstalled', () => {
       this.deferredInstallPrompt = null;
-      this.installAppBtn.textContent = '✅ アプリをインストール済み';
+      this.installAppBtn.textContent = '✅ アプリとして起動中';
     });
 
     this.installAppBtn.addEventListener('click', () => {
@@ -150,15 +274,15 @@ export class MainMenu {
         const isAndroid = /android/i.test(navigator.userAgent);
         if (isIos) {
           window.alert(
-            '📱 iPhone / iPad で「アプリ」として使う方法：\n\n1. 必ず「Safari」でこのページを開く（LINE内ブラウザやChromeではWebのままになります）\n2. 画面下の「共有ボタン（□に↑）」をタップ\n3.「ホーム画面に追加」→「追加」をタップ\n\n追加されたアイコンから開くと、URLバーなしのフルスクリーンアプリとして起動します！',
+            '📱 iPhone / iPad で「アプリ」として使う方法：\n\n1. 必ず「Safari」でこのページを開く\n2. 画面下の「共有ボタン（□に↑）」をタップ\n3.「ホーム画面に追加」→「追加」をタップ',
           );
         } else if (isAndroid) {
           window.alert(
-            '📱 Android で「アプリ」として使う方法：\n\n1.「Chrome」でこのページを開く\n2. 右上の「︙」メニュー →「アプリをインストール」（または「ホーム画面に追加 → インストール」）をタップ\n\n※「ショートカットを作成」ではなく「インストール」を選ぶと、ブラウザではなくアプリとして起動します！',
+            '📱 Android で「アプリ」として使う方法：\n\n1.「Chrome」でこのページを開く\n2. 右上の「︙」メニュー →「アプリをインストール」をタップ',
           );
         } else {
           window.alert(
-            '💻 PC で「アプリ」として追加・アイコン更新する方法：\n\n・Chrome / Edge のアドレスバー右端にある「インストール（🖥️↓）」をクリックしてください。\n・すでに古いアイコンが入っている場合は、一度アンインストールしてから入れ直すと新しいシンプルなアイコンになります！',
+            '💻 PC で「アプリ」として追加する方法：\n\n・Chrome / Edge のアドレスバー右端にある「インストール（🖥️↓）」をクリックしてください。',
           );
         }
       }
@@ -187,6 +311,18 @@ export class MainMenu {
     this.partyInput.addEventListener('change', commitProfile);
     this.serverUrlInput.addEventListener('change', commitProfile);
 
+    // サブ画面ナビゲーション
+    this.root.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.nav as MenuSubView;
+        this.setSubView(this.activeSubView === target ? 'home' : target);
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-back-home]').forEach((btn) => {
+      btn.addEventListener('click', () => this.setSubView('home'));
+    });
+
+    // 各ボタンのハンドラ
     this.root.querySelector('[data-action="start"]')?.addEventListener('click', () => {
       commitProfile();
       this.callbacks.onStartGame(this.selectedDifficulty);
@@ -195,6 +331,23 @@ export class MainMenu {
       commitProfile();
       this.callbacks.onStartTestRoom();
     });
+    this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => this.callbacks.onOpenBag());
+    this.root.querySelector('[data-action="bag-from-play"]')?.addEventListener('click', () => this.callbacks.onOpenBag());
+    this.root.querySelector('[data-action="maps"]')?.addEventListener('click', () => this.callbacks.onOpenMaps());
+    this.root.querySelector('[data-action="admin-warp"]')?.addEventListener('click', () => this.callbacks.onOpenAdminWarp());
+    this.root.querySelector('[data-action="encyclopedia"]')?.addEventListener('click', () => this.callbacks.onOpenEncyclopedia());
+
+    this.root.querySelector('[data-action="crane"]')?.addEventListener('click', () => this.callbacks.onOpenCrane());
+    this.root.querySelector('[data-action="breeding"]')?.addEventListener('click', () => this.callbacks.onOpenEntityBreeding());
+    this.root.querySelector('[data-action="coin-pusher"]')?.addEventListener('click', () => this.callbacks.onOpenCoinPusher());
+    this.root.querySelector('[data-action="exchange"]')?.addEventListener('click', () => this.callbacks.onOpenExchange());
+    this.root.querySelector('[data-action="weapon-lab"]')?.addEventListener('click', () => this.callbacks.onOpenWeaponLab());
+    this.root.querySelector('[data-action="cooking-lab"]')?.addEventListener('click', () => this.callbacks.onOpenCookingLab());
+    this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => this.callbacks.onOpenShop());
+
+    this.root.querySelector('[data-action="backup-code"]')?.addEventListener('click', () => this.callbacks.onOpenBackupCode());
+    this.root.querySelector('[data-action="settings-modal"]')?.addEventListener('click', () => this.callbacks.onOpenSettings());
+
     this.updateBtn.addEventListener('click', () => {
       if (this.updateAvailable) {
         window.location.reload();
@@ -203,36 +356,24 @@ export class MainMenu {
       }
     });
 
-    // 起動時にもバックグラウンドで更新をチェック
     void this.checkForUpdate(false);
-    this.root.querySelector('[data-action="bag"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenBag();
-    });
-    this.root.querySelector('[data-action="shop"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenShop();
-    });
-    this.root.querySelector('[data-action="maps"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenMaps();
-    });
-    this.root.querySelector('[data-action="encyclopedia"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenEncyclopedia();
-    });
-    this.root.querySelector('[data-action="crane"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenCrane();
-    });
-    this.root.querySelector('[data-action="settings"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenSettings();
-    });
-    this.root.querySelector('[data-action="backup-code"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenBackupCode();
-    });
-    this.root.querySelector('[data-action="admin-warp"]')?.addEventListener('click', () => {
-      this.callbacks.onOpenAdminWarp();
-    });
 
     this.inventory.onChange(() => this.renderSummary());
     this.renderDifficulties();
     this.renderSummary();
+    this.setSubView('home');
+  }
+
+  private setSubView(view: MenuSubView): void {
+    this.activeSubView = view;
+    this.homeCenterEl.classList.toggle('hidden', view !== 'home');
+    this.playPanelEl.classList.toggle('hidden', view !== 'play');
+    this.funPanelEl.classList.toggle('hidden', view !== 'fun');
+    this.settingsPanelEl.classList.toggle('hidden', view !== 'settings');
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.nav === view);
+    });
   }
 
   setOnlineStatus(text: string): void {
@@ -293,14 +434,14 @@ export class MainMenu {
   private renderSummary(): void {
     const totalItems = this.inventory.getTotalItemCount();
     const flPct = Math.round((this.inventory.flashlightSeconds / FLASHLIGHT_MAX_SECONDS) * 100);
-    const smallBag = `${this.inventory.smallBagCount}/3個 (15×15)`;
-    const basketCount = this.inventory.basket.length;
+    const companions = this.inventory.entityBreeding.companions.length;
     this.summaryEl.innerHTML = `
       <span>🎒 持ち越し: <strong>${totalItems}個</strong></span>
-      <span>🧺 かご: <strong>${basketCount}/6個</strong></span>
-      <span>📦 小カバン: <strong>${smallBag}</strong></span>
       <span>🔦 ライト: <strong>${flPct}%</strong></span>
       <span>🪙 コイン: <strong>${this.inventory.craneCredits}</strong></span>
+      <span>🔴 赤コイン: <strong>${this.inventory.redCoins}</strong></span>
+      <span>🔵 青コイン: <strong>${this.inventory.blueCoins}</strong></span>
+      <span>👾 育成仲間: <strong>${companions}体</strong></span>
     `;
   }
 }

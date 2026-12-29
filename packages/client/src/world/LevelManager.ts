@@ -39,6 +39,10 @@ export interface ShelterRoom {
   doorMesh: THREE.Mesh;
   closed: boolean;
   calmTimer: number;
+  /** 0 = 完全に閉じた状態, 1 = 完全に開いた状態 */
+  openProgress?: number;
+  doorClosedX?: number;
+  doorOpenX?: number;
 }
 
 export interface RandomGoalDoor {
@@ -244,8 +248,8 @@ export class LevelManager {
   /** プレイヤー死亡時（低確率即死）に地面に3D死体を残す */
   spawnPlayerCorpse(pos: THREE.Vector3, playerName: string): void {
     const group = new THREE.Group();
-    const suitMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd6c7b2, roughness: 0.75 });
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0xd9b51c, roughness: 0.58 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.45 });
     const bloodMat = new THREE.MeshBasicMaterial({
       color: 0x7f1d1d,
       transparent: true,
@@ -1326,6 +1330,7 @@ export class LevelManager {
     // 屋外階層（Level 9/10/11/66/94/188/998）は天井を作らず空が見えるようにする！
     if (!isOutdoorOpen) {
       const ceiling = new THREE.Mesh(planeGeo, ceilingMat);
+      ceiling.name = 'level-ceiling';
       ceiling.rotation.x = Math.PI / 2;
       ceiling.position.set(totalSize / 2 - CELL_SIZE / 2, WALL_HEIGHT, totalSize / 2 - CELL_SIZE / 2);
       this.root.add(ceiling);
@@ -2705,10 +2710,6 @@ export class LevelManager {
           this.root.add(numMesh);
           this.disposables.push(numTex, numMat);
 
-          const clueLight = new THREE.PointLight(colorHex[col], 1.5, 7);
-          clueLight.position.set(cx, 1.4, cz);
-          this.root.add(clueLight);
-
           this.colorClues.push({
             order: i + 1,
             color: col,
@@ -3458,14 +3459,31 @@ export class LevelManager {
     crate2.position.set(2.4, 0.34, -2.2);
     const crate3 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.7), crateMat);
     crate3.position.set(-2.45, 1.05, -2.25);
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.72), trimMat);
-    shelf.position.set(0, 0.9, -2.45);
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.72), trimMat);
+    shelf.position.set(0, 0.92, -2.45);
+    const shelfTop = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.72), trimMat);
+    shelfTop.position.set(0, 1.72, -2.45);
+    const shelfBot = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 0.72), trimMat);
+    shelfBot.position.set(0, 0.22, -2.45);
+    const shelfPostGeo = new THREE.BoxGeometry(0.07, 1.9, 0.07);
+    this.disposables.push(shelfPostGeo);
+    for (const [px, pz] of [
+      [-1.16, -2.76],
+      [1.16, -2.76],
+      [-1.16, -2.14],
+      [1.16, -2.14],
+    ]) {
+      const post = new THREE.Mesh(shelfPostGeo, trimMat);
+      post.position.set(px, 0.95, pz);
+      group.add(post);
+    }
+    group.add(shelfTop, shelfBot);
 
-    // スチール扉本体（Stage 2鍵ステージは開閉切替、Stage 4安全地帯は開いた常設）
+    // スチール扉本体（Stage 2鍵ステージは現実的な速度でスライド開閉、Stage 4安全地帯は開いた常設）
     const doorMesh = new THREE.Mesh(new THREE.BoxGeometry(1.54, 2.56, 0.1), steelDoorMat);
     if (options.closableDoor) {
-      doorMesh.position.set(0, 1.28, frontZ);
-      doorMesh.visible = false;
+      doorMesh.position.set(1.56, 1.28, frontZ - 0.08);
+      doorMesh.visible = true;
     } else {
       doorMesh.position.set(1.02, 1.28, frontZ + 0.52);
       doorMesh.rotation.y = Math.PI * 0.38;
@@ -3567,6 +3585,9 @@ export class LevelManager {
         doorMesh,
         closed: false,
         calmTimer: 0,
+        openProgress: 1,
+        doorClosedX: 0,
+        doorOpenX: 1.56,
       };
       this.addLocalWallBox(cx, cy, cz, wallDir.rotY, 0, frontZ, doorHalf * 2, 0.24, 3.6, shelter);
     }
@@ -4039,17 +4060,42 @@ export class LevelManager {
         }
       }
     }
-    // エレベーター両開き扉（メイン＋全追加エレベーター）のスムーズ開閉アニメーション
+    // エレベーター両開き扉（メイン＋全追加エレベーター）の現実的な速度での開閉アニメーション（約1.9秒）
     const targetLeftX = this.elevatorDoorsTargetOpen ? -1.28 : -0.48;
     const targetRightX = this.elevatorDoorsTargetOpen ? 1.28 : 0.48;
-    const lerpT = Math.min(1, dt * 4.5);
+    const moveElevatorDoor = (cur: number, target: number): number => {
+      const diff = target - cur;
+      const absDiff = Math.abs(diff);
+      if (absDiff < 0.002) return target;
+      // 基本は一定速度 0.44m/s、閉まり際・開き際 0.12m 以内でスッと減速して現実的にピタッと止まる
+      const speed = absDiff < 0.12 ? 0.18 + (absDiff / 0.12) * 0.26 : 0.44;
+      const step = Math.min(absDiff, speed * dt);
+      return cur + Math.sign(diff) * step;
+    };
     if (this.elevatorDoorLeft && this.elevatorDoorRight) {
-      this.elevatorDoorLeft.position.x += (targetLeftX - this.elevatorDoorLeft.position.x) * lerpT;
-      this.elevatorDoorRight.position.x += (targetRightX - this.elevatorDoorRight.position.x) * lerpT;
+      this.elevatorDoorLeft.position.x = moveElevatorDoor(this.elevatorDoorLeft.position.x, targetLeftX);
+      this.elevatorDoorRight.position.x = moveElevatorDoor(this.elevatorDoorRight.position.x, targetRightX);
     }
     for (const pair of this.extraElevatorDoors) {
-      pair.left.position.x += (targetLeftX - pair.left.position.x) * lerpT;
-      pair.right.position.x += (targetRightX - pair.right.position.x) * lerpT;
+      pair.left.position.x = moveElevatorDoor(pair.left.position.x, targetLeftX);
+      pair.right.position.x = moveElevatorDoor(pair.right.position.x, targetRightX);
+    }
+
+    // 避難部屋（シェルター）金属スライド扉の現実的な速度での開閉アニメーション（約1.25秒）
+    for (const s of this.shelterRooms) {
+      if (s.doorClosedX === undefined || s.doorOpenX === undefined) continue;
+      const targetProg = s.closed ? 0 : 1;
+      const curProg = s.openProgress ?? (s.closed ? 0 : 1);
+      const diff = targetProg - curProg;
+      if (Math.abs(diff) > 0.001) {
+        const step = Math.min(Math.abs(diff), dt * 0.8);
+        const nextProg = curProg + Math.sign(diff) * step;
+        s.openProgress = nextProg;
+        // スムーズステップで端を滑らかに減速
+        const smooth = nextProg * nextProg * (3 - 2 * nextProg);
+        s.doorMesh.position.x = s.doorClosedX + (s.doorOpenX - s.doorClosedX) * smooth;
+        s.doorMesh.visible = true;
+      }
     }
   }
 
@@ -4858,15 +4904,20 @@ export class LevelManager {
 
       const mat = new THREE.SpriteMaterial({ map: keyTex, transparent: true });
       const sp = new THREE.Sprite(mat);
-      sp.scale.set(0.95, 0.95, 1);
-      sp.position.set(spec.x, 0.95, spec.z);
+      sp.scale.set(0.9, 0.9, 1);
+      // 各安全地帯の奥にある3段スチール棚の中段（ローカル z = -2.45, y = 1.22）に鍵を配置！
+      const shelfLocal = new THREE.Vector3(0, 1.22, -2.45);
+      shelfLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), spec.rotY);
+      const keyX = spec.x + shelfLocal.x;
+      const keyZ = spec.z + shelfLocal.z;
+      sp.position.set(keyX, 1.22, keyZ);
       this.root.add(sp);
       this.pickups.push({
         id: `level1_key_${k}`,
         kind: 'key',
-        position: new THREE.Vector3(spec.x, 0.95, spec.z),
+        position: new THREE.Vector3(keyX, 1.22, keyZ),
         sprite: sp,
-        baseY: 0.95,
+        baseY: 1.22,
         phase: k * 0.8,
         cooldown: 0,
       });
@@ -6235,6 +6286,14 @@ export class LevelManager {
       h = Math.imul(h, 16777619);
     }
     return h >>> 0;
+  }
+
+  setCeilingVisible(visible: boolean): void {
+    for (const child of this.root.children) {
+      if (child.name === 'level-ceiling') {
+        child.visible = visible;
+      }
+    }
   }
 
   clear(): void {

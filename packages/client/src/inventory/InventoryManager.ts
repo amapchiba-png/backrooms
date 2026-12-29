@@ -96,6 +96,56 @@ export interface DiscoveredLevelMap {
   mapSchemaVersion?: number;
 }
 
+export const RED_COIN_VALUE = 50;
+export const BLUE_COIN_RED_REWARD = 12; // 12 red coins = 600 normal coins
+
+export interface OwnedBreedEntity {
+  id: string;
+  archetype: string;
+  nickname: string;
+  level: number;
+  weaponId: string | null;
+}
+
+export interface CraftedEntityWeapon {
+  id: string;
+  name: string;
+  emoji: string;
+  attack: number;
+  luck: number;
+  sourceItem: ItemTypeId;
+  description: string;
+}
+
+export interface EntityAdventureState {
+  active: boolean;
+  startedAt: number;
+  endsAt: number;
+  boostLabel: string;
+  powerBonus: number;
+  luckBonus: number;
+}
+
+export interface EntityBreedingSave {
+  companions: OwnedBreedEntity[];
+  specialBoxes: number;
+  defeatedEnemies: Record<string, number>;
+  weapons: CraftedEntityWeapon[];
+  cookedDishes: Record<string, number>;
+  adventure: EntityAdventureState | null;
+}
+
+export function createEmptyBreedingSave(): EntityBreedingSave {
+  return {
+    companions: [],
+    specialBoxes: 0,
+    defeatedEnemies: {},
+    weapons: [],
+    cookedDishes: {},
+    adventure: null,
+  };
+}
+
 export interface SerializedInventoryState {
   version: number;
   items: Array<Omit<InventoryItem, 'bag'> & { bag: string }>;
@@ -120,6 +170,9 @@ export interface SerializedInventoryState {
   plushInsertedBatteries?: Record<string, number>;
   unlockedMaps?: Record<string, DiscoveredLevelMap>;
   craneCredits: number;
+  redCoins?: number;
+  blueCoins?: number;
+  entityBreeding?: EntityBreedingSave;
   bestClearedDifficulty: string | null;
   playerName: string;
   roomId: string;
@@ -168,6 +221,12 @@ export class InventoryManager {
   plushInsertedBatteries: Record<string, number> = {};
   unlockedMaps: Record<string, DiscoveredLevelMap> = {};
   craneCredits = 100;
+  /** 赤いコイン（1枚 = コイン50枚分） */
+  redCoins = 0;
+  /** 青いコイン（育成ゲームで入手。コインプッシャーで落とすと赤いコイン12枚＝600コイン分！） */
+  blueCoins = 0;
+  /** エンティティ育成・武器開発室・料理開発室のセーブデータ */
+  entityBreeding: EntityBreedingSave = createEmptyBreedingSave();
   bestClearedDifficulty: string | null = null;
   playerName = 'Wanderer';
   roomId = 'default';
@@ -1532,6 +1591,41 @@ export class InventoryManager {
     this.emit();
   }
 
+  addRedCoins(amount: number): void {
+    this.redCoins = Math.max(0, Math.floor(this.redCoins + amount));
+    this.emit();
+  }
+
+  addBlueCoins(amount: number): void {
+    this.blueCoins = Math.max(0, Math.floor(this.blueCoins + amount));
+    this.emit();
+  }
+
+  /** 通常コイン → 赤いコイン（50枚 = 1枚） */
+  exchangeCoinsToRed(redCount: number): boolean {
+    const n = Math.floor(redCount);
+    if (n <= 0 || this.craneCredits < n * RED_COIN_VALUE) return false;
+    this.craneCredits -= n * RED_COIN_VALUE;
+    this.redCoins += n;
+    this.emit();
+    return true;
+  }
+
+  /** 赤いコイン → 通常コイン（1枚 = 50枚） */
+  exchangeRedToCoins(redCount: number): boolean {
+    const n = Math.floor(redCount);
+    if (n <= 0 || this.redCoins < n) return false;
+    this.redCoins -= n;
+    this.craneCredits += n * RED_COIN_VALUE;
+    this.emit();
+    return true;
+  }
+
+  /** エンティティ育成・武器・料理データの更新を保存＆通知 */
+  commitBreedingState(): void {
+    this.emit();
+  }
+
   markDifficultyCleared(difficultyId: string): void {
     this.bestClearedDifficulty = difficultyId;
     this.emit();
@@ -1572,6 +1666,9 @@ export class InventoryManager {
         plushInsertedBatteries: this.plushInsertedBatteries,
         unlockedMaps: this.unlockedMaps,
         craneCredits: this.craneCredits,
+        redCoins: this.redCoins,
+        blueCoins: this.blueCoins,
+        entityBreeding: this.entityBreeding,
         bestClearedDifficulty: this.bestClearedDifficulty,
         playerName: this.playerName,
         roomId: this.roomId,
@@ -1807,6 +1904,35 @@ export class InventoryManager {
         }
         if (typeof data.craneCredits === 'number' && Number.isFinite(data.craneCredits)) {
           this.craneCredits = Math.max(0, Math.floor(data.craneCredits));
+        }
+        if (typeof data.redCoins === 'number' && Number.isFinite(data.redCoins)) {
+          this.redCoins = Math.max(0, Math.floor(data.redCoins));
+        }
+        if (typeof data.blueCoins === 'number' && Number.isFinite(data.blueCoins)) {
+          this.blueCoins = Math.max(0, Math.floor(data.blueCoins));
+        }
+        if (data.entityBreeding && typeof data.entityBreeding === 'object') {
+          this.entityBreeding = {
+            companions: Array.isArray(data.entityBreeding.companions)
+              ? data.entityBreeding.companions
+              : [],
+            specialBoxes:
+              typeof data.entityBreeding.specialBoxes === 'number'
+                ? Math.max(0, Math.floor(data.entityBreeding.specialBoxes))
+                : 0,
+            defeatedEnemies:
+              data.entityBreeding.defeatedEnemies && typeof data.entityBreeding.defeatedEnemies === 'object'
+                ? { ...data.entityBreeding.defeatedEnemies }
+                : {},
+            weapons: Array.isArray(data.entityBreeding.weapons) ? data.entityBreeding.weapons : [],
+            cookedDishes:
+              data.entityBreeding.cookedDishes && typeof data.entityBreeding.cookedDishes === 'object'
+                ? { ...data.entityBreeding.cookedDishes }
+                : {},
+            adventure: data.entityBreeding.adventure ?? null,
+          };
+        } else {
+          this.entityBreeding = createEmptyBreedingSave();
         }
         // この更新を適用した際に一度だけコインの数を 100 にする！
         if (!data.coinUpdate100Applied) {

@@ -15,6 +15,7 @@ import { EnemyManager } from '../entities/EnemyManager';
 import { InventoryManager, type InventoryItem } from '../inventory/InventoryManager';
 import { setPlushTextureMode } from '../inventory/ItemArt';
 import { NetworkClient } from '../network/NetworkClient';
+import { buildHazmatPlayerAvatar, type HazmatRig } from '../player/HazmatAvatar';
 import { PlayerController } from '../player/PlayerController';
 import { RemotePlayerManager } from '../player/RemotePlayerManager';
 import { BagModal } from '../ui/BagModal';
@@ -28,9 +29,11 @@ import {
   MiniContainerModal,
   PencilCaseModal,
 } from '../ui/BatteryAndAdminModals';
+import { CoinPusherModal } from '../ui/CoinPusherModal';
 import { CraneGameModal } from '../ui/CraneGameModal';
 import { CutsceneModal } from '../ui/CutsceneModal';
 import { EncyclopediaModal } from '../ui/EncyclopediaModal';
+import { EntityBreedingModal } from '../ui/EntityBreedingModal';
 import { GameHud } from '../ui/GameHud';
 import {
   BirdMessageModal,
@@ -43,6 +46,7 @@ import {
 import { HeadphoneModal } from '../ui/HeadphoneModal';
 import { MainMenu } from '../ui/MainMenu';
 import { MapViewerModal } from '../ui/MapViewerModal';
+import { CookingLabModal, ExchangeModal, WeaponLabModal } from '../ui/PlayRoomsModal';
 import { SettingsModal } from '../ui/SettingsModal';
 import { SewingModal } from '../ui/SewingModal';
 import { ShopModal } from '../ui/ShopModal';
@@ -137,6 +141,11 @@ export class GameApp {
   private readonly bagModal: BagModal;
   private readonly basketQuickModal: BasketQuickModal;
   private readonly craneModal: CraneGameModal;
+  private readonly entityBreedingModal: EntityBreedingModal;
+  private readonly coinPusherModal: CoinPusherModal;
+  private readonly exchangeModal: ExchangeModal;
+  private readonly weaponLabModal: WeaponLabModal;
+  private readonly cookingLabModal: CookingLabModal;
   private readonly shopModal: ShopModal;
   private readonly mapViewerModal: MapViewerModal;
   private readonly encyclopediaModal: EncyclopediaModal;
@@ -171,6 +180,18 @@ export class GameApp {
   private currentDpr = 1.5;
   private avgFrameMs = 16.7;
   private dprCheckAccum = 0;
+  private footstepAccum = 0;
+  private readonly lastFootPos = new THREE.Vector3();
+
+  // メインメニュー背景用：上から見下ろす防護服プレイヤー探索ムービー
+  private readonly menuExplorerGroup: THREE.Group;
+  private readonly menuExplorerRig: HazmatRig;
+  private readonly menuExplorerPos = new THREE.Vector3(4, 0, 4);
+  private readonly menuExplorerTarget = new THREE.Vector3(4, 0, 4);
+  private menuExplorerLastGrid = { gx: 1, gz: 1 };
+  private menuExplorerYaw = 0;
+  private menuExplorerWalkPhase = 0;
+  private menuExplorerInitialized = false;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -208,6 +229,11 @@ export class GameApp {
       onStartTestRoom: () => this.startTestRoom(),
       onOpenBag: () => this.openBag(),
       onOpenCrane: () => this.openCrane(),
+      onOpenEntityBreeding: () => this.entityBreedingModal.open(),
+      onOpenCoinPusher: () => this.coinPusherModal.open(),
+      onOpenExchange: () => this.exchangeModal.open(),
+      onOpenWeaponLab: () => this.weaponLabModal.open(),
+      onOpenCookingLab: () => this.cookingLabModal.open(),
       onOpenShop: () => this.openShop(),
       onOpenMaps: () => this.openMaps(),
       onOpenEncyclopedia: () => this.openEncyclopedia(),
@@ -319,6 +345,19 @@ export class GameApp {
         this.mainMenu.show();
       }
     });
+
+    const onPlayModalClose = () => {
+      if (this.mode === 'playing') {
+        this.player.setActive(true);
+      } else {
+        this.mainMenu.show();
+      }
+    };
+    this.entityBreedingModal = new EntityBreedingModal(this.inventory, onPlayModalClose);
+    this.coinPusherModal = new CoinPusherModal(this.inventory, onPlayModalClose);
+    this.exchangeModal = new ExchangeModal(this.inventory, onPlayModalClose);
+    this.weaponLabModal = new WeaponLabModal(this.inventory, onPlayModalClose);
+    this.cookingLabModal = new CookingLabModal(this.inventory, onPlayModalClose);
 
     this.shopModal = new ShopModal(this.inventory, () => {
       if (this.mode === 'playing') {
@@ -562,6 +601,11 @@ export class GameApp {
     this.container.appendChild(this.bagModal.root);
     this.container.appendChild(this.basketQuickModal.root);
     this.container.appendChild(this.craneModal.root);
+    this.container.appendChild(this.entityBreedingModal.root);
+    this.container.appendChild(this.coinPusherModal.root);
+    this.container.appendChild(this.exchangeModal.root);
+    this.container.appendChild(this.weaponLabModal.root);
+    this.container.appendChild(this.cookingLabModal.root);
     this.container.appendChild(this.shopModal.root);
     this.container.appendChild(this.mapViewerModal.root);
     this.container.appendChild(this.encyclopediaModal.root);
@@ -616,6 +660,15 @@ export class GameApp {
       this.hud.setHeadphonesWorn(this.playlist.headphonesWorn);
       this.applyAudioSettings();
     });
+
+    // メインメニュー背景ムービー用の防護服探索プレイヤーを構築
+    const explorer = buildHazmatPlayerAvatar({
+      seedName: this.inventory.playerName,
+      withFlashlight: true,
+    });
+    this.menuExplorerGroup = explorer.group;
+    this.menuExplorerRig = explorer.rig;
+    this.scene.add(this.menuExplorerGroup);
 
     this.levels.load('level-0', 1);
     this.remotePlayers.setContext(this.inventory.roomId, 'menu');
@@ -979,6 +1032,15 @@ export class GameApp {
       showRandomDoorBtn: false,
     });
     this.playlist.startLevelMusic(levelId);
+    this.lastFootPos.copy(this.player.position);
+    this.footstepAccum = 0;
+    // ステージ切替直後のシェーダー初回コンパイルによるカクつきを事前コンパイル＋フレーム時間リセットで防止
+    try {
+      this.renderer.compile(this.scene, this.camera);
+    } catch {
+      // Ignore WebGL compile fallback
+    }
+    this.time.reset(performance.now());
 
     if (levelId === 'level-0') {
       this.hud.showToast(
@@ -1005,7 +1067,7 @@ export class GameApp {
         );
       } else if (level1Stage === 2) {
         this.hud.showToast(
-          '🔑 Level 1 [2/4 鍵集め]: 4つの鍵を集めて扉の4鍵穴に差そう！避難部屋の扉を閉めると敵を締出せる！',
+          '🔑 Level 1 [2/4 鍵集め]: 各避難部屋の棚の中にある4つの鍵を集めて扉の4鍵穴に差そう！避難部屋の扉を閉めると敵を締出せる！',
           5000,
         );
       } else if (level1Stage === 3) {
@@ -1037,16 +1099,8 @@ export class GameApp {
     this.bagModal.close();
     this.enemies.clear();
     this.levels.load('level-0', 1);
+    this.menuExplorerInitialized = false;
     this.remotePlayers.setContext(this.inventory.roomId, 'menu');
-    this.tryResumeAfterInGameUpdate();
-
-    // プレイ中に最新版へ更新できるようになったら自動で通知する（30秒ごとにバックグラウンド確認）
-    this.updatePollTimer = window.setInterval(() => {
-      void this.pollForInGameUpdate();
-    }, 30000);
-    window.setTimeout(() => {
-      void this.pollForInGameUpdate();
-    }, 10000);
     this.pushNetworkStateNow();
     this.mainMenu.show();
   }
@@ -1390,8 +1444,9 @@ export class GameApp {
       () => {
         this.levels.unlockExit();
         this.broadcastWorldEvent('exit_unlocked');
-        this.audio.playLevelClear();
-        this.hud.showToast('🔓 色パスワード認証成功！エレベーターに乗ってボタンを押そう！', 3400);
+        this.audio.playElevatorChime();
+        this.audio.playElevatorDoor(false);
+        this.hud.showToast('🔓 色パスワード認証成功！エレベーターの扉が開いた！乗ってボタンを押そう！', 3400);
       },
     );
   }
@@ -1431,8 +1486,8 @@ export class GameApp {
 
     this.levelTransitionLock = true;
     this.levels.closeElevatorDoors();
-    this.audio.playUseItem();
-    this.hud.showToast('🛗 エレベーターの扉が閉まった…（3秒後に移動します）', 3000);
+    this.audio.playElevatorDoor(true);
+    this.hud.showToast('🛗 エレベーターの扉が閉まっている…（3秒後に移動します）', 3000);
 
     const isL1 = this.levels.levelId === 'level-1';
     if (isL1 && (this.levels.level1Stage === 1 || this.levels.level1Stage === 3)) {
@@ -1488,9 +1543,8 @@ export class GameApp {
     if (!shelter) return;
     const idx = this.levels.shelterRooms.indexOf(shelter);
     shelter.closed = !shelter.closed;
-    shelter.doorMesh.visible = shelter.closed;
     this.broadcastWorldEvent('shelter_door', String(idx), shelter.closed);
-    this.audio.playFlashlightClick();
+    this.audio.playShelterDoor(shelter.closed);
     this.hud.showToast(
       shelter.closed
         ? '🚪 避難部屋の扉を閉めた！敵は入ってこられない（しばらく待つと襲いが解除されます）'
@@ -1502,7 +1556,8 @@ export class GameApp {
   private handleInsertKeyhole(): void {
     if (this.levels.levelId !== 'level-1' || this.levels.level1Stage !== 2) return;
     if (this.levels.level1KeysHeld <= 0) {
-      this.hud.showToast('🔑 鍵を持っていません！部屋のどこかに落ちている4つの鍵を探そう！', 2400);
+      this.hud.showToast('🔑 鍵を持っていません！各避難部屋の棚の中にある4つの鍵を探そう！', 2600);
+      this.audio.playDoorLocked();
       return;
     }
     while (this.levels.level1KeysHeld > 0 && this.levels.level1KeyholesInserted < 4) {
@@ -1510,13 +1565,13 @@ export class GameApp {
       this.levels.level1KeyholesInserted += 1;
     }
     this.broadcastWorldEvent('keyhole_inserted', undefined, this.levels.level1KeyholesInserted);
-    this.audio.playPickup();
     if (this.levels.level1KeyholesInserted >= 4) {
       this.levels.unlockExit();
       this.broadcastWorldEvent('exit_unlocked');
-      this.audio.playLevelClear();
+      this.audio.playDoorUnlock();
       this.hud.showToast('🔓 4つの鍵穴すべてに差した！扉が開き、暗闇の立体駐車場へ進める！', 3400);
     } else {
+      this.audio.playKeyInsert();
       this.hud.showToast(
         `🔑 鍵穴に差した！（${this.levels.level1KeyholesInserted}/4）残り ${4 - this.levels.level1KeyholesInserted} 個の鍵を探そう`,
         2600,
@@ -1579,6 +1634,7 @@ export class GameApp {
     const box = this.levels.getNearestUnopenedCardboardBox(this.player.position, 2.8);
     if (!box) return;
     this.broadcastWorldEvent('cardboard_opened', box.id);
+    this.audio.playCardboardOpen();
     const res = this.levels.openCardboardBox(box);
     if (res.isRareWarp) {
       if (this.levelTransitionLock) return;
@@ -1707,7 +1763,7 @@ export class GameApp {
       const s = this.levels.shelterRooms[idx];
       if (s && typeof msg.value === 'boolean') {
         s.closed = msg.value;
-        s.doorMesh.visible = msg.value;
+        this.audio.playShelterDoor(msg.value);
       }
     } else if (msg.event === 'random_door_tried' && msg.targetId) {
       const door = this.levels.randomDoors.find((d) => d.id === msg.targetId);
@@ -2778,14 +2834,15 @@ export class GameApp {
 
     if (this.mode === 'menu') {
       this.audio.setStaticNoiseLevel(0);
-      const spawn = this.levels.getSpawnPosition();
-      this.camera.position.set(
-        spawn.x + Math.sin(this.elapsed * 0.25) * 0.6,
-        1.65,
-        spawn.z + Math.cos(this.elapsed * 0.2) * 0.6,
-      );
-      this.camera.rotation.set(0, this.elapsed * 0.12, 0);
+      this.levels.setCeilingVisible(false);
+      this.menuExplorerGroup.visible = true;
+      this.updateMenuExplorerMovie(dt);
       return;
+    }
+
+    if (this.menuExplorerGroup.visible) {
+      this.menuExplorerGroup.visible = false;
+      this.levels.setCeilingVisible(true);
     }
 
     if (this.isSpectating) {
@@ -2963,7 +3020,24 @@ export class GameApp {
 
     this.player.update(dt, this.levels, this.inventory, sanityDrain, isChasing);
 
+    // 歩行・ダッシュ時の自然な足音効果音
+    const stepDist = Math.hypot(
+      this.player.position.x - this.lastFootPos.x,
+      this.player.position.z - this.lastFootPos.z,
+    );
+    this.lastFootPos.copy(this.player.position);
+    if (stepDist > 0.005 && !this.player.isDowned && !this.levels.level7?.inBoat) {
+      this.footstepAccum += stepDist;
+      const isFast = dt > 0.001 && stepDist / dt > 5.0;
+      const strideLen = isFast ? 1.75 : 1.55;
+      if (this.footstepAccum >= strideLen) {
+        this.footstepAccum = 0;
+        this.audio.playFootstep(isFast);
+      }
+    }
+
     if (isChasing && !this.lastIsChased) {
+      this.audio.playDanger();
       this.hud.showToast('🔥 敵に発見された！逃走中はスタミナ無限！', 2400);
     }
     this.lastIsChased = isChasing;
@@ -3004,7 +3078,7 @@ export class GameApp {
         this.levels.removePickup(pickup.id);
         this.broadcastPickupSync('remove', pickup.id);
         this.inventory.addCraneCredits(1);
-        this.audio.playPickup();
+        this.audio.playCoin();
         this.hud.showToast(
           `🪙 クレーンコインを拾った！（所持コイン: ${this.inventory.craneCredits}枚）`,
           2200,
@@ -3014,7 +3088,7 @@ export class GameApp {
         this.broadcastPickupSync('remove', pickup.id);
         this.broadcastWorldEvent('key_picked', pickup.id);
         this.levels.level1KeysHeld += 1;
-        this.audio.playPickup();
+        this.audio.playKeyPickup();
         const total = this.levels.level1KeysHeld + this.levels.level1KeyholesInserted;
         this.hud.showToast(
           `🔑 鍵を拾った！（合計 ${total}/4個）出口の4つの鍵穴に差し込もう！`,
@@ -3569,6 +3643,97 @@ export class GameApp {
       }
     }
   };
+
+  /**
+   * メインメニュー背景用：上から防護服プレイヤーがBackroomsの迷宮を探索しているライブ3Dムービーを更新
+   */
+  private updateMenuExplorerMovie(dt: number): void {
+    const spawn = this.levels.getSpawnPosition();
+    if (!this.menuExplorerInitialized) {
+      this.menuExplorerPos.set(spawn.x, 0, spawn.z);
+      this.menuExplorerTarget.copy(this.menuExplorerPos);
+      this.menuExplorerLastGrid = this.levels.worldToGrid(spawn.x, spawn.z);
+      this.menuExplorerInitialized = true;
+      this.pickNextMenuExplorerTarget();
+    }
+
+    const toX = this.menuExplorerTarget.x - this.menuExplorerPos.x;
+    const toZ = this.menuExplorerTarget.z - this.menuExplorerPos.z;
+    const dist = Math.hypot(toX, toZ);
+    const walkSpeed = 2.65;
+
+    if (dist < 0.22) {
+      this.pickNextMenuExplorerTarget();
+    } else {
+      const step = Math.min(dist, walkSpeed * dt);
+      this.menuExplorerPos.x += (toX / dist) * step;
+      this.menuExplorerPos.z += (toZ / dist) * step;
+      // HazmatAvatar は前方が -Z なので atan2(-toX, -toZ) で進行方向を向く
+      const desiredYaw = Math.atan2(-toX, -toZ);
+      let diff = desiredYaw - this.menuExplorerYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.menuExplorerYaw += diff * Math.min(1, dt * 6.5);
+    }
+
+    this.menuExplorerGroup.position.copy(this.menuExplorerPos);
+    this.menuExplorerGroup.rotation.y = this.menuExplorerYaw;
+
+    // 防護服プレイヤーの歩行＆懐中電灯探索アニメーション
+    this.menuExplorerWalkPhase += dt * 6.8;
+    const swing = Math.sin(this.menuExplorerWalkPhase) * 0.48;
+    const bob = Math.abs(Math.cos(this.menuExplorerWalkPhase)) * 0.045;
+    const r = this.menuExplorerRig;
+    r.bodyPivot.position.y = 0.86 + bob;
+    r.leftLeg.rotation.x = -swing;
+    r.rightLeg.rotation.x = swing;
+    r.leftShin.rotation.x = Math.max(0, swing) * 0.65;
+    r.rightShin.rotation.x = Math.max(0, -swing) * 0.65;
+    r.leftArm.rotation.x = swing * 0.7;
+    r.leftForearm.rotation.x = -0.18 - Math.max(0, -swing) * 0.4;
+    // 右手は懐中電灯を前に掲げて周囲を照らす
+    r.rightArm.rotation.x = -0.92 + Math.sin(this.elapsed * 1.4) * 0.06;
+    r.rightArm.rotation.y = Math.sin(this.elapsed * 1.1) * 0.28;
+    r.rightForearm.rotation.x = -0.25;
+    r.headGroup.rotation.y = Math.sin(this.elapsed * 0.95) * 0.32;
+
+    // 上から見下ろす斜め俯瞰カメラ（監視カメラ／ドローン追従風）
+    const desiredCamX = this.menuExplorerPos.x + Math.sin(this.elapsed * 0.14) * 1.8;
+    const desiredCamY = 10.2;
+    const desiredCamZ = this.menuExplorerPos.z + 4.4;
+    this.camera.position.lerp(
+      new THREE.Vector3(desiredCamX, desiredCamY, desiredCamZ),
+      Math.min(1, dt * 3.2),
+    );
+    this.camera.lookAt(this.menuExplorerPos.x, 1.0, this.menuExplorerPos.z);
+  }
+
+  private pickNextMenuExplorerTarget(): void {
+    const cur = this.levels.worldToGrid(this.menuExplorerPos.x, this.menuExplorerPos.z);
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    const valid: Array<{ gx: number; gz: number }> = [];
+    for (const [dx, dz] of dirs) {
+      const nx = cur.gx + dx;
+      const nz = cur.gz + dz;
+      if (this.levels.isWalkableGrid(nx, nz)) {
+        valid.push({ gx: nx, gz: nz });
+      }
+    }
+    if (valid.length === 0) return;
+    const forward = valid.filter(
+      (c) => !(c.gx === this.menuExplorerLastGrid.gx && c.gz === this.menuExplorerLastGrid.gz),
+    );
+    const choices = forward.length > 0 ? forward : valid;
+    const chosen = choices[Math.floor(Math.random() * choices.length)];
+    this.menuExplorerLastGrid = cur;
+    const world = this.levels.gridToWorld(chosen.gx, chosen.gz, 0);
+    this.menuExplorerTarget.set(world.x, 0, world.z);
+  }
 
   private readonly handleResize = (): void => {
     const width = this.container.clientWidth || window.innerWidth;

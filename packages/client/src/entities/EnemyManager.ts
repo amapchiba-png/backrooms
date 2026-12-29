@@ -1,10 +1,19 @@
 import type { EnemyArchetype, SyncedEnemyState } from '@backrooms/shared';
 import * as THREE from 'three';
 import { CELL_SIZE, type LevelManager } from '../world/LevelManager';
+import {
+  createEnemyPBRMaterial,
+  getDeathmothWingTextures,
+  getEnemyPBRMaps,
+  getPartygoerFaceTexture,
+  type EnemyMaterialPreset,
+} from './EnemyTextures';
 
 export interface EnemyAnimParts {
   head?: THREE.Object3D;
+  jaw?: THREE.Object3D;
   torso?: THREE.Object3D;
+  pelvis?: THREE.Object3D;
   leftArm?: THREE.Object3D;
   rightArm?: THREE.Object3D;
   leftForearm?: THREE.Object3D;
@@ -14,7 +23,16 @@ export interface EnemyAnimParts {
   leftLowerLeg?: THREE.Object3D;
   rightLowerLeg?: THREE.Object3D;
   extraLimbs?: THREE.Object3D[];
+  extraLowerLimbs?: THREE.Object3D[];
+  wingPivots?: [THREE.Object3D, THREE.Object3D];
+  secondaryWingPivots?: [THREE.Object3D, THREE.Object3D];
+  antennae?: THREE.Object3D[];
   aura?: THREE.Object3D;
+  outerAura?: THREE.Object3D;
+  isQuadruped?: boolean;
+  isWindowArms?: boolean;
+  baseTorsoX?: number;
+  baseHeadY?: number;
 }
 
 export interface WanderingEnemy {
@@ -27,6 +45,10 @@ export interface WanderingEnemy {
   speed: number;
   state: 'wander' | 'chase' | 'flee';
   phase: number;
+  /** 移動速度に連動して滑らかに進むアニメーション用累積時間 */
+  animTime: number;
+  /** 現在の移動強度 (0 = 静止, 1 = 通常歩行, 1.5+ = 疾走) */
+  moveIntensity: number;
   slowTimer: number;
   /** ハウンド専用：光を当てた回数（3回で怯えて逃げる！） */
   lightHitCount: number;
@@ -37,6 +59,13 @@ export interface WanderingEnemy {
   animParts?: EnemyAnimParts;
   /** 友好的なエンティティ（襲わない・近くにいると正気度回復） */
   friendly?: boolean;
+}
+
+function lerpAngle(current: number, target: number, alpha: number): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * Math.min(1, alpha);
 }
 
 const ALL_ARCHETYPES: EnemyArchetype[] = [
@@ -133,6 +162,8 @@ export class EnemyManager {
         speed: baseSpeed * styleSpeedFactor * (0.94 + Math.random() * 0.14),
         state: 'wander',
         phase: idx * 1.7,
+        animTime: idx * 1.7,
+        moveIntensity: 1,
         slowTimer: 0,
         lightHitCount: 0,
         lightHitCooldown: 0,
@@ -174,6 +205,8 @@ export class EnemyManager {
           speed: item.speed ?? (item.style === 'jerry' ? 2.4 : 1.55),
           state: 'wander',
           phase: cursor * 1.9,
+          animTime: cursor * 1.9,
+          moveIntensity: 1,
           slowTimer: 0,
           lightHitCount: 0,
           lightHitCooldown: 0,
@@ -348,90 +381,50 @@ export class EnemyManager {
       const toTargetZ = enemy.targetWorld.z - enemy.position.z;
       const distToTarget = Math.hypot(toTargetX, toTargetZ);
 
+      let movedDist = 0;
       if (distToTarget < 0.28) {
         if (enemy.state === 'wander') {
           this.pickNextWanderTarget(enemy, levels);
         }
       } else {
+        const prevX = enemy.position.x;
+        const prevZ = enemy.position.z;
         const step = Math.min(distToTarget, moveSpeed * dt);
         enemy.position.x += (toTargetX / distToTarget) * step;
         enemy.position.z += (toTargetZ / distToTarget) * step;
         levels.resolveCollision(enemy.position, 0.42);
+        movedDist = Math.hypot(enemy.position.x - prevX, enemy.position.z - prevZ);
         if (levels.pushEnemyOutOfSafeZones(enemy.position)) {
           enemy.state = 'wander';
           enemy.eyeMaterial.color.setHex(enemy.archetype === 'smiler' ? 0xffffff : 0xffe066);
           this.pickNextWanderTarget(enemy, levels);
         }
-        enemy.mesh.rotation.y = Math.atan2(toTargetX, toTargetZ);
+        const desiredYaw = Math.atan2(toTargetX, toTargetZ);
+        enemy.mesh.rotation.y = lerpAngle(enemy.mesh.rotation.y, desiredYaw, dt * 8.5);
       }
 
-      // Archetype-specific motion + natural articulated limb/elbow/knee/head/breathing animations!
-      const baseY = enemy.position.y;
-      const isUrgent = enemy.state === 'chase' || enemy.state === 'flee';
-      const strideFreq = isUrgent ? 9.5 : 5.4;
-      const strideAmp = isUrgent ? 0.54 : 0.36;
-      const swing = Math.sin(elapsed * strideFreq + enemy.phase) * strideAmp;
-      const ap = enemy.animParts;
+      // 移動速度に連動した滑らかな位相進行（静止・徘徊・疾走の切り替わりで位相が飛ばない）
+      const actualSpeed = dt > 0.0001 ? movedDist / dt : 0;
+      const targetIntensity = Math.min(1.8, actualSpeed / Math.max(1.2, enemy.speed * 0.75));
+      enemy.moveIntensity += (targetIntensity - enemy.moveIntensity) * Math.min(1, dt * 8);
+      const strideRate =
+        enemy.state === 'chase' || enemy.state === 'flee'
+          ? 7.8 + enemy.moveIntensity * 2.4
+          : 3.6 + enemy.moveIntensity * 2.2;
+      enemy.animTime += dt * strideRate;
 
-      if (ap) {
-        if (ap.leftLeg) ap.leftLeg.rotation.x = -swing;
-        if (ap.rightLeg) ap.rightLeg.rotation.x = swing;
-        if (ap.leftLowerLeg) ap.leftLowerLeg.rotation.x = 0.08 + Math.max(0, swing) * 0.85;
-        if (ap.rightLowerLeg) ap.rightLowerLeg.rotation.x = 0.08 + Math.max(0, -swing) * 0.85;
-        if (ap.leftArm) ap.leftArm.rotation.x = swing * 0.65 - (isUrgent ? 0.25 : 0.05);
-        if (ap.rightArm) ap.rightArm.rotation.x = -swing * 0.65 - (isUrgent ? 0.25 : 0.05);
-        if (ap.leftForearm) ap.leftForearm.rotation.x = -0.22 - Math.max(0, -swing) * 0.45;
-        if (ap.rightForearm) ap.rightForearm.rotation.x = -0.22 - Math.max(0, swing) * 0.45;
-        if (ap.head) {
-          const twitch = Math.sin(elapsed * 19 + enemy.phase * 3) > 0.96 ? 0.16 : 0;
-          ap.head.rotation.z = Math.sin(elapsed * 2.2 + enemy.phase) * 0.09 + twitch;
-          ap.head.rotation.x = Math.sin(elapsed * 3.1 + enemy.phase) * 0.06;
-        }
-        if (ap.torso) {
-          const breath = 1 + Math.sin(elapsed * (isUrgent ? 7.5 : 3.2) + enemy.phase) * 0.035;
-          ap.torso.scale.set(breath, 1, breath);
-          ap.torso.rotation.z = Math.sin(elapsed * strideFreq + enemy.phase) * 0.035;
-        }
-        if (ap.extraLimbs) {
-          ap.extraLimbs.forEach((limb, idx) => {
-            limb.rotation.z = Math.sin(elapsed * 4.8 + enemy.phase + idx * 1.1) * 0.75;
-            limb.rotation.x = Math.cos(elapsed * 4.2 + enemy.phase + idx * 1.3) * 0.75;
-          });
-        }
-        if (ap.aura) {
-          const pulse = 1 + Math.sin(elapsed * 4.5 + enemy.phase) * 0.14;
-          ap.aura.scale.set(pulse, pulse, pulse);
-        }
-      }
-
-      if ((enemy.archetype === 'deathmoth' || enemy.archetype === 'jerry') && enemy.wings) {
-        enemy.mesh.position.set(
-          enemy.position.x,
-          baseY + (enemy.archetype === 'jerry' ? 1.15 : 0.65) + Math.sin(elapsed * 4.5 + enemy.phase) * 0.25,
-          enemy.position.z,
-        );
-        const flap = Math.sin(elapsed * 18 + enemy.phase) * 0.65;
-        enemy.wings[0].rotation.y = flap;
-        enemy.wings[1].rotation.y = -flap;
-      } else if (enemy.archetype === 'smiler') {
-        enemy.mesh.position.set(
-          enemy.position.x,
-          baseY + 0.35 + Math.sin(elapsed * 3.0 + enemy.phase) * 0.18,
-          enemy.position.z,
-        );
-      } else if (enemy.archetype === 'clump') {
-        enemy.mesh.position.set(
-          enemy.position.x,
-          baseY + Math.abs(Math.sin(elapsed * 7 + enemy.phase)) * 0.2,
-          enemy.position.z,
-        );
-      } else {
-        enemy.mesh.position.set(
-          enemy.position.x,
-          baseY + Math.abs(Math.sin(elapsed * strideFreq + enemy.phase)) * (isUrgent ? 0.18 : 0.1),
-          enemy.position.z,
-        );
-      }
+      const yOffset = applyEnemyPoseAnimation({
+        archetype: enemy.archetype,
+        animParts: enemy.animParts,
+        wings: enemy.wings,
+        animTime: enemy.animTime,
+        elapsed,
+        phase: enemy.phase,
+        state: enemy.state,
+        moveIntensity: enemy.moveIntensity,
+        friendly: Boolean(enemy.friendly),
+      });
+      enemy.mesh.position.set(enemy.position.x, enemy.position.y + yOffset, enemy.position.z);
 
       if (
         !enemy.friendly &&
@@ -462,7 +455,7 @@ export class EnemyManager {
    * Level 2：真っ暗ゾーン（Z=30〜48）を抜けた後、後ろからずっと前に迫ってくる敵を出現させる！
    */
   spawnLevel2Pursuer(spawnZ: number, speed = 4.4): void {
-    const { group, eyeMaterial, wings } = this.buildEnemyMesh('smiler');
+    const { group, eyeMaterial, wings, animParts } = this.buildEnemyMesh('smiler');
     const pos = new THREE.Vector3(0, 0, spawnZ);
     group.position.copy(pos);
     this.root.add(group);
@@ -478,12 +471,15 @@ export class EnemyManager {
       speed,
       state: 'chase',
       phase: 0,
+      animTime: 0,
+      moveIntensity: 1.4,
       slowTimer: 0,
       lightHitCount: 0,
       lightHitCooldown: 0,
       fleeTimer: 0,
       eyeMaterial,
       wings,
+      animParts,
     });
   }
 
@@ -666,51 +662,19 @@ export class EnemyManager {
   }
 
   /**
-   * リアルな肌・血管・汚れ・縫い目・炭化質感をプロシージャル生成するCanvasテクスチャ
+   * 共有キャッシュ済みPBRテクスチャを用いたリアルなマテリアルを生成し、マテリアルのみを破棄リストに登録する
    */
-  private createOrganicTexture(baseHex: string, veinHex: string, grimeHex: string): THREE.CanvasTexture {
-    const size = 128;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d')!;
-    ctx.fillStyle = baseHex;
-    ctx.fillRect(0, 0, size, size);
-
-    for (let i = 0; i < 90; i++) {
-      const rx = Math.random() * size;
-      const ry = Math.random() * size;
-      const rad = 4 + Math.random() * 14;
-      ctx.fillStyle = i % 2 === 0 ? grimeHex : veinHex;
-      ctx.globalAlpha = 0.08 + Math.random() * 0.12;
-      ctx.beginPath();
-      ctx.arc(rx, ry, rad, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.strokeStyle = veinHex;
-    ctx.lineWidth = 1.2;
-    ctx.globalAlpha = 0.28;
-    for (let v = 0; v < 18; v++) {
-      ctx.beginPath();
-      let vx = Math.random() * size;
-      let vy = Math.random() * size;
-      ctx.moveTo(vx, vy);
-      for (let s = 0; s < 4; s++) {
-        vx += (Math.random() - 0.5) * 24;
-        vy += (Math.random() - 0.5) * 24;
-        ctx.lineTo(vx, vy);
-      }
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    this.disposables.push(tex);
-    return tex;
+  private createPBRMat(
+    preset: EnemyMaterialPreset,
+    opts?: Parameters<typeof createEnemyPBRMaterial>[1],
+  ): THREE.MeshStandardMaterial {
+    const mat = createEnemyPBRMaterial(preset, opts);
+    this.disposables.push(mat);
+    return mat;
   }
 
   /**
-   * 肩・肘（または股関節・膝）の関節付きで自然に曲がる3D手足を生成するヘルパー
+   * 肩・肘（または股関節・膝）の関節＋指/爪や靴先付きで自然に曲がる3D手足を生成するヘルパー
    */
   private buildArticulatedLimb(opts: {
     x: number;
@@ -723,16 +687,18 @@ export class EnemyManager {
     endRadius: number;
     material: THREE.Material;
     handOrFootMat?: THREE.Material;
+    clawMat?: THREE.Material;
     isLeg: boolean;
     outwardTilt?: number;
+    claws?: boolean;
   }): { root: THREE.Group; lower: THREE.Group } {
     const root = new THREE.Group();
     root.position.set(opts.x, opts.y, opts.z ?? 0);
     if (opts.outwardTilt) root.rotation.z = opts.outwardTilt;
 
-    const jointGeo = new THREE.SphereGeometry(opts.topRadius * 1.04, 10, 10);
+    const jointGeo = new THREE.SphereGeometry(opts.topRadius * 1.08, 10, 10);
     const upperGeo = new THREE.CylinderGeometry(opts.topRadius, opts.midRadius, opts.upperLen, 10);
-    const midJointGeo = new THREE.SphereGeometry(opts.midRadius * 1.05, 10, 10);
+    const midJointGeo = new THREE.SphereGeometry(opts.midRadius * 1.06, 10, 10);
     const lowerGeo = new THREE.CylinderGeometry(opts.midRadius, opts.endRadius, opts.lowerLen, 10);
     this.disposables.push(jointGeo, upperGeo, midJointGeo, lowerGeo);
 
@@ -750,18 +716,37 @@ export class EnemyManager {
 
     const endMat = opts.handOrFootMat ?? opts.material;
     if (opts.isLeg) {
-      const footGeo = new THREE.BoxGeometry(opts.endRadius * 2.1, opts.endRadius * 1.1, opts.endRadius * 3.4);
-      this.disposables.push(footGeo);
+      const ankleGeo = new THREE.SphereGeometry(opts.endRadius * 1.02, 8, 8);
+      const footGeo = new THREE.BoxGeometry(opts.endRadius * 2.1, opts.endRadius * 1.05, opts.endRadius * 3.5);
+      this.disposables.push(ankleGeo, footGeo);
+      const ankle = new THREE.Mesh(ankleGeo, endMat);
+      ankle.position.set(0, -opts.lowerLen, 0);
       const foot = new THREE.Mesh(footGeo, endMat);
-      foot.position.set(0, -opts.lowerLen - opts.endRadius * 0.3, opts.endRadius * 0.85);
-      lower.add(foot);
+      foot.position.set(0, -opts.lowerLen - opts.endRadius * 0.35, opts.endRadius * 0.9);
+      lower.add(ankle, foot);
     } else {
-      const handGeo = new THREE.SphereGeometry(opts.endRadius * 1.25, 8, 8);
+      const handGeo = new THREE.SphereGeometry(opts.endRadius * 1.22, 8, 8);
       this.disposables.push(handGeo);
       const hand = new THREE.Mesh(handGeo, endMat);
-      hand.scale.set(0.9, 1.2, 0.75);
-      hand.position.set(0, -opts.lowerLen - opts.endRadius * 0.4, 0);
+      hand.scale.set(0.92, 1.28, 0.7);
+      hand.position.set(0, -opts.lowerLen - opts.endRadius * 0.45, 0);
       lower.add(hand);
+
+      if (opts.claws) {
+        const clawGeo = new THREE.ConeGeometry(opts.endRadius * 0.28, opts.endRadius * 2.8, 5);
+        this.disposables.push(clawGeo);
+        const cMat = opts.clawMat ?? endMat;
+        for (const ox of [-0.65, 0, 0.65]) {
+          const claw = new THREE.Mesh(clawGeo, cMat);
+          claw.position.set(
+            ox * opts.endRadius,
+            -opts.lowerLen - opts.endRadius * 1.75,
+            opts.endRadius * 0.32,
+          );
+          claw.rotation.x = Math.PI + 0.25;
+          lower.add(claw);
+        }
+      }
     }
 
     root.add(lower);
@@ -784,36 +769,32 @@ export class EnemyManager {
     this.disposables.push(eyeGeo);
 
     if (style === 'partypooper') {
-      // Entity 68: Partypooper（パーティープーパー）— 青いパーカーと悲しい「=(」仮面をつけた友好的な存在
-      const hoodieMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.72 });
-      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
-      const maskMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45 });
+      // Entity 68: Partypooper（パーティープーパー）— 布質感の青いパーカーと悲しい「=(」仮面をつけた友好的な存在
+      const hoodieMat = this.createPBRMat('hoodie_blue', { roughness: 0.82, bumpScale: 0.025 });
+      const pantsMat = this.createPBRMat('pants_dark', { roughness: 0.88, bumpScale: 0.02 });
+      const maskMat = this.createPBRMat('dark_mask', { roughness: 0.42, metalness: 0.12, bumpScale: 0.015 });
       const blueGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-      const torsoGeo = new THREE.BoxGeometry(0.56, 0.92, 0.32);
-      const hoodGeo = new THREE.SphereGeometry(0.28, 14, 14);
-      const limbGeo = new THREE.CylinderGeometry(0.085, 0.072, 0.78, 8);
-      const legGeo = new THREE.CylinderGeometry(0.1, 0.085, 0.86, 8);
-      const frownGeo = new THREE.TorusGeometry(0.1, 0.022, 6, 12, Math.PI);
-      this.disposables.push(
-        hoodieMat,
-        pantsMat,
-        maskMat,
-        blueGlowMat,
-        torsoGeo,
-        hoodGeo,
-        limbGeo,
-        legGeo,
-        frownGeo,
-      );
+      const torsoGeo = new THREE.CylinderGeometry(0.28, 0.25, 0.92, 14);
+      const shoulderGeo = new THREE.SphereGeometry(0.28, 12, 10);
+      const hoodGeo = new THREE.SphereGeometry(0.29, 14, 14);
+      const maskGeo = new THREE.SphereGeometry(0.23, 14, 14);
+      const frownGeo = new THREE.TorusGeometry(0.1, 0.022, 6, 14, Math.PI);
+      this.disposables.push(blueGlowMat, torsoGeo, shoulderGeo, hoodGeo, maskGeo, frownGeo);
 
-      const torso = new THREE.Mesh(torsoGeo, hoodieMat);
+      const torso = new THREE.Group();
       torso.position.y = 1.28;
+      const chest = new THREE.Mesh(torsoGeo, hoodieMat);
+      chest.scale.set(1.05, 1, 0.68);
+      const shoulders = new THREE.Mesh(shoulderGeo, hoodieMat);
+      shoulders.scale.set(1.28, 0.55, 0.72);
+      shoulders.position.y = 0.36;
+      torso.add(chest, shoulders);
       group.add(torso);
 
       const headGroup = new THREE.Group();
       headGroup.position.set(0, 1.94, 0);
       const hood = new THREE.Mesh(hoodGeo, hoodieMat);
-      const mask = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 12), maskMat);
+      const mask = new THREE.Mesh(maskGeo, maskMat);
       mask.position.set(0, -0.01, 0.08);
       const lEye = new THREE.Mesh(eyeGeo, blueGlowMat);
       lEye.scale.setScalar(0.8);
@@ -831,8 +812,8 @@ export class EnemyManager {
         y: 1.66,
         upperLen: 0.39,
         lowerLen: 0.37,
-        topRadius: 0.082,
-        midRadius: 0.072,
+        topRadius: 0.086,
+        midRadius: 0.074,
         endRadius: 0.062,
         material: hoodieMat,
         handOrFootMat: maskMat,
@@ -844,8 +825,8 @@ export class EnemyManager {
         y: 1.66,
         upperLen: 0.39,
         lowerLen: 0.37,
-        topRadius: 0.082,
-        midRadius: 0.072,
+        topRadius: 0.086,
+        midRadius: 0.074,
         endRadius: 0.062,
         material: hoodieMat,
         handOrFootMat: maskMat,
@@ -861,6 +842,7 @@ export class EnemyManager {
         midRadius: 0.088,
         endRadius: 0.074,
         material: pantsMat,
+        handOrFootMat: maskMat,
         isLeg: true,
       });
       const rLeg = this.buildArticulatedLimb({
@@ -872,6 +854,7 @@ export class EnemyManager {
         midRadius: 0.088,
         endRadius: 0.074,
         material: pantsMat,
+        handOrFootMat: maskMat,
         isLeg: true,
       });
 
@@ -895,20 +878,26 @@ export class EnemyManager {
     }
 
     if (style === 'duller') {
-      // Entity 14: Duller（ダルラー）— のっぺりした灰色の細長い人型（関節付き自然な手足）
-      const grayMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.65, metalness: 0.1 });
-      const torsoGeo = new THREE.CylinderGeometry(0.18, 0.14, 1.22, 12);
-      const headGeo = new THREE.SphereGeometry(0.24, 14, 14);
-      this.disposables.push(grayMat, torsoGeo, headGeo);
+      // Entity 14: Duller（ダルラー）— 死蝋のような灰色の細長い人型（首・肩・関節付き長い手足）
+      const grayMat = this.createPBRMat('duller_skin', { roughness: 0.58, metalness: 0.08, bumpScale: 0.025 });
+      const torsoGeo = new THREE.CylinderGeometry(0.19, 0.13, 1.18, 14);
+      const neckGeo = new THREE.CylinderGeometry(0.065, 0.08, 0.22, 10);
+      const headGeo = new THREE.SphereGeometry(0.24, 16, 16);
+      this.disposables.push(torsoGeo, neckGeo, headGeo);
 
-      const torso = new THREE.Mesh(torsoGeo, grayMat);
+      const torso = new THREE.Group();
       torso.position.y = 1.66;
+      const bodyMesh = new THREE.Mesh(torsoGeo, grayMat);
+      bodyMesh.scale.set(1.08, 1, 0.72);
+      const neck = new THREE.Mesh(neckGeo, grayMat);
+      neck.position.y = 0.66;
+      torso.add(bodyMesh, neck);
       group.add(torso);
 
       const headGroup = new THREE.Group();
-      headGroup.position.set(0, 2.46, 0);
+      headGroup.position.set(0, 2.5, 0.03);
       const head = new THREE.Mesh(headGeo, grayMat);
-      head.scale.set(0.88, 1.2, 0.9);
+      head.scale.set(0.86, 1.24, 0.9);
       headGroup.add(head);
       group.add(headGroup);
 
@@ -916,25 +905,27 @@ export class EnemyManager {
         x: -0.24,
         y: 2.18,
         upperLen: 0.62,
-        lowerLen: 0.62,
+        lowerLen: 0.64,
         topRadius: 0.058,
-        midRadius: 0.048,
-        endRadius: 0.04,
+        midRadius: 0.046,
+        endRadius: 0.038,
         material: grayMat,
         isLeg: false,
         outwardTilt: 0.07,
+        claws: true,
       });
       const rArm = this.buildArticulatedLimb({
         x: 0.24,
         y: 2.18,
         upperLen: 0.62,
-        lowerLen: 0.62,
+        lowerLen: 0.64,
         topRadius: 0.058,
-        midRadius: 0.048,
-        endRadius: 0.04,
+        midRadius: 0.046,
+        endRadius: 0.038,
         material: grayMat,
         isLeg: false,
         outwardTilt: -0.07,
+        claws: true,
       });
       const lLeg = this.buildArticulatedLimb({
         x: -0.12,
@@ -942,8 +933,8 @@ export class EnemyManager {
         upperLen: 0.56,
         lowerLen: 0.54,
         topRadius: 0.074,
-        midRadius: 0.062,
-        endRadius: 0.05,
+        midRadius: 0.06,
+        endRadius: 0.048,
         material: grayMat,
         isLeg: true,
       });
@@ -953,8 +944,8 @@ export class EnemyManager {
         upperLen: 0.56,
         lowerLen: 0.54,
         topRadius: 0.074,
-        midRadius: 0.062,
-        endRadius: 0.05,
+        midRadius: 0.06,
+        endRadius: 0.048,
         material: grayMat,
         isLeg: true,
       });
@@ -979,65 +970,91 @@ export class EnemyManager {
     }
 
     if (style === 'window_entity') {
-      // Entity 2: Window（ウィンドウ）— 怪しく光る窓枠の奥から黒い手が伸びるエンティティ
-      const frameMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.78 });
-      const glassMat = new THREE.MeshStandardMaterial({
-        color: 0x0f172a,
+      // Entity 2: Window（ウィンドウ）— 古びた木枠と曇りガラスの奥から関節付きの黒い腕が這い出す
+      const frameMat = this.createPBRMat('window_wood', { roughness: 0.82, bumpScale: 0.035 });
+      const glassMat = this.createPBRMat('window_glass', {
+        roughness: 0.22,
+        metalness: 0.2,
         emissive: 0x1e293b,
-        emissiveIntensity: 0.55,
-        roughness: 0.2,
+        emissiveIntensity: 0.45,
+        bumpScale: 0.015,
       });
-      const shadowMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.85 });
-      const frameOuterGeo = new THREE.BoxGeometry(1.18, 1.48, 0.14);
-      const glassGeo = new THREE.BoxGeometry(0.96, 1.24, 0.16);
-      const barHGeo = new THREE.BoxGeometry(1.06, 0.08, 0.19);
-      const barVGeo = new THREE.BoxGeometry(0.08, 1.32, 0.19);
-      const armGeo = new THREE.CylinderGeometry(0.065, 0.045, 0.85, 8);
-      this.disposables.push(frameMat, glassMat, shadowMat, frameOuterGeo, glassGeo, barHGeo, barVGeo, armGeo);
+      const shadowMat = this.createPBRMat('bacteria_wire', { roughness: 0.8, metalness: 0.12, bumpScale: 0.03 });
+      const frameOuterGeo = new THREE.BoxGeometry(1.22, 1.54, 0.16);
+      const sillGeo = new THREE.BoxGeometry(1.34, 0.1, 0.26);
+      const glassGeo = new THREE.BoxGeometry(0.98, 1.28, 0.17);
+      const barHGeo = new THREE.BoxGeometry(1.08, 0.075, 0.2);
+      const barVGeo = new THREE.BoxGeometry(0.075, 1.36, 0.2);
+      this.disposables.push(frameOuterGeo, sillGeo, glassGeo, barHGeo, barVGeo);
 
       const torso = new THREE.Group();
       torso.position.y = 1.45;
       const frame = new THREE.Mesh(frameOuterGeo, frameMat);
+      const sill = new THREE.Mesh(sillGeo, frameMat);
+      sill.position.set(0, -0.76, 0.04);
       const glass = new THREE.Mesh(glassGeo, glassMat);
       const barH = new THREE.Mesh(barHGeo, frameMat);
       const barV = new THREE.Mesh(barVGeo, frameMat);
       const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      lEye.position.set(-0.18, 0.24, 0.1);
+      lEye.position.set(-0.18, 0.26, 0.1);
       const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      rEye.position.set(0.18, 0.24, 0.1);
-      torso.add(frame, glass, barH, barV, lEye, rEye);
+      rEye.position.set(0.18, 0.26, 0.1);
+      torso.add(frame, sill, glass, barH, barV, lEye, rEye);
       group.add(torso);
 
-      const leftArm = new THREE.Group();
-      leftArm.position.set(-0.3, 1.35, 0.08);
-      const la = new THREE.Mesh(armGeo, shadowMat);
-      la.rotation.x = Math.PI / 2;
-      la.position.z = 0.4;
-      leftArm.add(la);
-      const rightArm = new THREE.Group();
-      rightArm.position.set(0.3, 1.35, 0.08);
-      const ra = new THREE.Mesh(armGeo, shadowMat);
-      ra.rotation.x = Math.PI / 2;
-      ra.position.z = 0.4;
-      rightArm.add(ra);
-      group.add(leftArm, rightArm);
+      const lArm = this.buildArticulatedLimb({
+        x: -0.3,
+        y: 1.36,
+        z: 0.08,
+        upperLen: 0.45,
+        lowerLen: 0.48,
+        topRadius: 0.062,
+        midRadius: 0.05,
+        endRadius: 0.04,
+        material: shadowMat,
+        isLeg: false,
+        claws: true,
+      });
+      lArm.root.rotation.x = -Math.PI / 2;
+      const rArm = this.buildArticulatedLimb({
+        x: 0.3,
+        y: 1.36,
+        z: 0.08,
+        upperLen: 0.45,
+        lowerLen: 0.48,
+        topRadius: 0.062,
+        midRadius: 0.05,
+        endRadius: 0.04,
+        material: shadowMat,
+        isLeg: false,
+        claws: true,
+      });
+      rArm.root.rotation.x = -Math.PI / 2;
+      group.add(lArm.root, rArm.root);
 
       return {
         group,
         eyeMaterial,
-        animParts: { torso, leftArm, rightArm },
+        animParts: {
+          torso,
+          leftArm: lArm.root,
+          rightArm: rArm.root,
+          leftForearm: lArm.lower,
+          rightForearm: rArm.lower,
+          isWindowArms: true,
+        },
       };
     }
 
     if (style === 'game_master') {
-      // Entity 99: The Game Master（ゲームマスター）— 紫のローブと黄金の仮面を纏う遊戯ホールの主
-      const cloakMat = new THREE.MeshStandardMaterial({ color: 0x6d28d9, roughness: 0.65 });
-      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness: 0.3 });
+      // Entity 99: The Game Master（ゲームマスター）— 布質感の紫ローブと経年変化のある黄金仮面
+      const cloakMat = this.createPBRMat('robe_purple', { roughness: 0.72, bumpScale: 0.025 });
+      const goldMat = this.createPBRMat('gold_mask', { metalness: 0.68, roughness: 0.32, bumpScale: 0.02 });
       const purpleEyeMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
-      const robeGeo = new THREE.ConeGeometry(0.56, 1.72, 16);
-      const hoodGeo = new THREE.SphereGeometry(0.26, 14, 14);
-      const armGeo = new THREE.CylinderGeometry(0.08, 0.06, 0.85, 8);
-      this.disposables.push(cloakMat, goldMat, purpleEyeMat, robeGeo, hoodGeo, armGeo);
+      const robeGeo = new THREE.ConeGeometry(0.56, 1.72, 18);
+      const hoodGeo = new THREE.SphereGeometry(0.27, 14, 14);
+      const maskGeo = new THREE.SphereGeometry(0.21, 14, 14);
+      this.disposables.push(purpleEyeMat, robeGeo, hoodGeo, maskGeo);
 
       const torso = new THREE.Mesh(robeGeo, cloakMat);
       torso.position.y = 0.9;
@@ -1046,7 +1063,7 @@ export class EnemyManager {
       const headGroup = new THREE.Group();
       headGroup.position.set(0, 1.94, 0);
       const hood = new THREE.Mesh(hoodGeo, cloakMat);
-      const mask = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 12), goldMat);
+      const mask = new THREE.Mesh(maskGeo, goldMat);
       mask.scale.set(0.95, 1.12, 0.55);
       mask.position.set(0, -0.02, 0.16);
       const lEye = new THREE.Mesh(eyeGeo, purpleEyeMat);
@@ -1058,42 +1075,71 @@ export class EnemyManager {
       headGroup.add(hood, mask, lEye, rEye);
       group.add(headGroup);
 
-      const leftArm = new THREE.Group();
-      leftArm.position.set(-0.34, 1.56, 0.04);
-      const la = new THREE.Mesh(armGeo, cloakMat);
-      la.position.y = -0.38;
-      leftArm.add(la);
-      const rightArm = new THREE.Group();
-      rightArm.position.set(0.34, 1.56, 0.04);
-      const ra = new THREE.Mesh(armGeo, cloakMat);
-      ra.position.y = -0.38;
-      rightArm.add(ra);
-      group.add(leftArm, rightArm);
+      const lArm = this.buildArticulatedLimb({
+        x: -0.34,
+        y: 1.56,
+        z: 0.04,
+        upperLen: 0.44,
+        lowerLen: 0.42,
+        topRadius: 0.082,
+        midRadius: 0.068,
+        endRadius: 0.052,
+        material: cloakMat,
+        handOrFootMat: goldMat,
+        isLeg: false,
+        outwardTilt: 0.1,
+      });
+      const rArm = this.buildArticulatedLimb({
+        x: 0.34,
+        y: 1.56,
+        z: 0.04,
+        upperLen: 0.44,
+        lowerLen: 0.42,
+        topRadius: 0.082,
+        midRadius: 0.068,
+        endRadius: 0.052,
+        material: cloakMat,
+        handOrFootMat: goldMat,
+        isLeg: false,
+        outwardTilt: -0.1,
+      });
+      group.add(lArm.root, rArm.root);
 
       return {
         group,
         eyeMaterial: purpleEyeMat,
-        animParts: { torso, head: headGroup, leftArm, rightArm },
+        animParts: {
+          torso,
+          head: headGroup,
+          leftArm: lArm.root,
+          rightArm: rArm.root,
+          leftForearm: lArm.lower,
+          rightForearm: rArm.lower,
+        },
       };
     }
 
     if (style === 'kitty') {
-      // Entity 974: Kitty（キティ）— 身長3mの細長い漆黒の人型（可愛い物好き・無害で優しい存在）
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0b0b10, roughness: 0.72, metalness: 0.08 });
-      const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.45 });
-      const torsoGeo = new THREE.CylinderGeometry(0.16, 0.13, 1.35, 12);
-      const headGeo = new THREE.SphereGeometry(0.24, 14, 14);
-      const limbGeo = new THREE.CylinderGeometry(0.055, 0.042, 1.45, 10);
-      const legGeo = new THREE.CylinderGeometry(0.068, 0.05, 1.55, 10);
+      // Entity 974: Kitty（キティ）— ベルベット質感の細長い漆黒の人型（身長3m・優しい存在）
+      const bodyMat = this.createPBRMat('kitty_velvet', { roughness: 0.78, metalness: 0.06, bumpScale: 0.018 });
+      const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.42 });
+      const torsoGeo = new THREE.CylinderGeometry(0.16, 0.12, 1.35, 14);
+      const neckGeo = new THREE.CylinderGeometry(0.06, 0.075, 0.24, 10);
+      const headGeo = new THREE.SphereGeometry(0.24, 16, 16);
       const bowGeo = new THREE.ConeGeometry(0.11, 0.18, 6);
-      this.disposables.push(bodyMat, ribbonMat, torsoGeo, headGeo, limbGeo, legGeo, bowGeo);
+      this.disposables.push(ribbonMat, torsoGeo, neckGeo, headGeo, bowGeo);
 
-      const torso = new THREE.Mesh(torsoGeo, bodyMat);
+      const torso = new THREE.Group();
       torso.position.y = 2.05;
+      const chest = new THREE.Mesh(torsoGeo, bodyMat);
+      chest.scale.set(1.05, 1, 0.75);
+      const neck = new THREE.Mesh(neckGeo, bodyMat);
+      neck.position.y = 0.74;
+      torso.add(chest, neck);
       group.add(torso);
 
       const headGroup = new THREE.Group();
-      headGroup.position.set(0, 2.92, 0);
+      headGroup.position.set(0, 2.94, 0);
       const head = new THREE.Mesh(headGeo, bodyMat);
       head.scale.set(0.9, 1.15, 0.92);
       headGroup.add(head);
@@ -1173,22 +1219,21 @@ export class EnemyManager {
     }
 
     if (style === 'blanche') {
-      // Entity 140: Lady Blanche（ブランチ）— 純白のドレスと長い黒髪を持つ穏やかな書庫の主
-      const dressMat = new THREE.MeshStandardMaterial({
-        color: 0xf8fafc,
+      // Entity 140: Lady Blanche（ブランチ）— 織り目のある純白ドレスと長い黒髪
+      const dressMat = this.createPBRMat('dress_white', {
         emissive: 0xe0f2fe,
-        emissiveIntensity: 0.18,
-        roughness: 0.55,
+        emissiveIntensity: 0.14,
+        roughness: 0.62,
+        bumpScale: 0.02,
       });
-      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf5e6d8, roughness: 0.65 });
-      const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e1b24, roughness: 0.7 });
-      const bookMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.6 });
-      const dressGeo = new THREE.ConeGeometry(0.55, 1.65, 16);
+      const skinMat = this.createPBRMat('faceling_skin', { roughness: 0.64, bumpScale: 0.012 });
+      const hairMat = this.createPBRMat('hound_hair', { roughness: 0.68, bumpScale: 0.025 });
+      const bookMat = this.createPBRMat('window_wood', { roughness: 0.6, bumpScale: 0.02 });
+      const dressGeo = new THREE.ConeGeometry(0.55, 1.65, 18);
       const headGeo = new THREE.SphereGeometry(0.2, 14, 14);
-      const hairGeo = new THREE.SphereGeometry(0.22, 12, 12);
-      const armGeo = new THREE.CylinderGeometry(0.055, 0.045, 0.68, 8);
+      const hairGeo = new THREE.SphereGeometry(0.22, 14, 14);
       const bookGeo = new THREE.BoxGeometry(0.26, 0.06, 0.34);
-      this.disposables.push(dressMat, skinMat, hairMat, bookMat, dressGeo, headGeo, hairGeo, armGeo, bookGeo);
+      this.disposables.push(dressGeo, headGeo, hairGeo, bookGeo);
 
       const torso = new THREE.Mesh(dressGeo, dressMat);
       torso.position.y = 0.85;
@@ -1199,54 +1244,86 @@ export class EnemyManager {
       const head = new THREE.Mesh(headGeo, skinMat);
       const hair = new THREE.Mesh(hairGeo, hairMat);
       hair.position.set(0, 0.04, -0.05);
-      hair.scale.set(1.05, 1.25, 1.05);
+      hair.scale.set(1.06, 1.32, 1.06);
       headGroup.add(head, hair);
       group.add(headGroup);
 
-      const leftArm = new THREE.Group();
-      leftArm.position.set(-0.26, 1.56, 0.05);
-      const la = new THREE.Mesh(armGeo, dressMat);
-      la.position.y = -0.3;
-      leftArm.add(la);
-      const rightArm = new THREE.Group();
-      rightArm.position.set(0.26, 1.56, 0.05);
-      const ra = new THREE.Mesh(armGeo, dressMat);
-      ra.position.y = -0.3;
+      const lArm = this.buildArticulatedLimb({
+        x: -0.26,
+        y: 1.56,
+        z: 0.05,
+        upperLen: 0.34,
+        lowerLen: 0.34,
+        topRadius: 0.055,
+        midRadius: 0.048,
+        endRadius: 0.04,
+        material: dressMat,
+        handOrFootMat: skinMat,
+        isLeg: false,
+        outwardTilt: 0.08,
+      });
+      const rArm = this.buildArticulatedLimb({
+        x: 0.26,
+        y: 1.56,
+        z: 0.05,
+        upperLen: 0.34,
+        lowerLen: 0.34,
+        topRadius: 0.055,
+        midRadius: 0.048,
+        endRadius: 0.04,
+        material: dressMat,
+        handOrFootMat: skinMat,
+        isLeg: false,
+        outwardTilt: -0.08,
+      });
       const book = new THREE.Mesh(bookGeo, bookMat);
-      book.position.set(-0.1, -0.58, 0.18);
-      rightArm.add(ra, book);
-      group.add(leftArm, rightArm);
+      book.position.set(-0.08, -0.36, 0.16);
+      rArm.lower.add(book);
+      group.add(lArm.root, rArm.root);
 
       return {
         group,
         eyeMaterial,
-        animParts: { torso, head: headGroup, leftArm, rightArm },
+        animParts: {
+          torso,
+          head: headGroup,
+          leftArm: lArm.root,
+          rightArm: rArm.root,
+          leftForearm: lArm.lower,
+          rightForearm: rArm.lower,
+        },
       };
     }
 
     if (style === 'jerry') {
-      // Entity 7: Jerry（ジェリー）— 鮮やかな青い羽を持つ友好的なオウム（青い鳥）
-      const blueMat = new THREE.MeshStandardMaterial({
-        color: 0x0284c7,
+      // Entity 7: Jerry（ジェリー）— 羽毛テクスチャ＆付け根ピボットで自然に羽ばたく青いオウム
+      const blueMat = this.createPBRMat('parrot_blue', {
         emissive: 0x0369a1,
-        emissiveIntensity: 0.25,
-        roughness: 0.45,
+        emissiveIntensity: 0.22,
+        roughness: 0.52,
+        bumpScale: 0.025,
       });
-      const bellyMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.5 });
-      const beakMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 });
-      const bodyGeo = new THREE.SphereGeometry(0.32, 14, 12);
-      const headGeo = new THREE.SphereGeometry(0.21, 12, 12);
+      const bellyMat = this.createPBRMat('parrot_belly', { roughness: 0.55, bumpScale: 0.018 });
+      const beakMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38 });
+      const bodyGeo = new THREE.SphereGeometry(0.32, 16, 14);
+      const bellyGeo = new THREE.SphereGeometry(0.24, 12, 12);
+      const headGeo = new THREE.SphereGeometry(0.21, 14, 14);
       const beakGeo = new THREE.ConeGeometry(0.08, 0.2, 6);
-      const wingGeo = new THREE.BoxGeometry(0.75, 0.04, 0.34);
+      const wingGeo = new THREE.BoxGeometry(0.72, 0.035, 0.34);
       const tailGeo = new THREE.ConeGeometry(0.11, 0.65, 6);
-      this.disposables.push(blueMat, bellyMat, beakMat, bodyGeo, headGeo, beakGeo, wingGeo, tailGeo);
+      this.disposables.push(beakMat, bodyGeo, bellyGeo, headGeo, beakGeo, wingGeo, tailGeo);
 
-      const torso = new THREE.Mesh(bodyGeo, blueMat);
-      torso.scale.set(0.85, 0.9, 1.3);
+      const torso = new THREE.Group();
       torso.position.y = 1.0;
-      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), bellyMat);
-      belly.position.set(0, 0.9, 0.08);
-      group.add(torso, belly);
+      const body = new THREE.Mesh(bodyGeo, blueMat);
+      body.scale.set(0.85, 0.9, 1.3);
+      const belly = new THREE.Mesh(bellyGeo, bellyMat);
+      belly.position.set(0, -0.1, 0.08);
+      const tail = new THREE.Mesh(tailGeo, blueMat);
+      tail.rotation.x = -Math.PI / 2.2;
+      tail.position.set(0, -0.12, -0.58);
+      torso.add(body, belly, tail);
+      group.add(torso);
 
       const headGroup = new THREE.Group();
       headGroup.position.set(0, 1.24, 0.28);
@@ -1263,22 +1340,29 @@ export class EnemyManager {
       headGroup.add(head, beak, lEye, rEye);
       group.add(headGroup);
 
-      const tail = new THREE.Mesh(tailGeo, blueMat);
-      tail.rotation.x = -Math.PI / 2.2;
-      tail.position.set(0, 0.88, -0.58);
-      group.add(tail);
-
+      // Wing pivots anchored at shoulder roots so wings flap naturally without clipping the torso
+      const leftWingPivot = new THREE.Group();
+      leftWingPivot.position.set(-0.22, 1.08, 0);
       const leftWing = new THREE.Mesh(wingGeo, blueMat);
-      leftWing.position.set(-0.46, 1.06, 0);
+      leftWing.position.set(-0.36, 0, 0);
+      leftWingPivot.add(leftWing);
+
+      const rightWingPivot = new THREE.Group();
+      rightWingPivot.position.set(0.22, 1.08, 0);
       const rightWing = new THREE.Mesh(wingGeo, blueMat);
-      rightWing.position.set(0.46, 1.06, 0);
-      group.add(leftWing, rightWing);
+      rightWing.position.set(0.36, 0, 0);
+      rightWingPivot.add(rightWing);
+      group.add(leftWingPivot, rightWingPivot);
 
       return {
         group,
         eyeMaterial,
         wings: [leftWing, rightWing],
-        animParts: { torso, head: headGroup },
+        animParts: {
+          torso,
+          head: headGroup,
+          wingPivots: [leftWingPivot, rightWingPivot],
+        },
       };
     }
 
@@ -1302,75 +1386,227 @@ export class EnemyManager {
         return { group, eyeMaterial };
       }
 
-      // Escape the Backrooms 風スマイラー：漆黒の霧シルエット＋鋭く光る両目＋ギザギザの白い歯が並ぶ三日月スマイル
+      // Escape the Backrooms 風スマイラー：多層の揺らめく闇オーラ＋鋭く光る両目＋開閉するギザギザの三日月スマイル
       const voidMat = new THREE.MeshBasicMaterial({ color: 0x020204 });
       const auraMat = new THREE.MeshBasicMaterial({
-        color: 0x05050a,
+        color: 0x04040a,
         transparent: true,
         opacity: 0.72,
       });
-      const headGeo = new THREE.SphereGeometry(0.48, 14, 14);
-      const auraGeo = new THREE.SphereGeometry(0.76, 12, 12);
-      const smileGeo = new THREE.TorusGeometry(0.28, 0.032, 8, 22, Math.PI);
-      const toothGeo = new THREE.ConeGeometry(0.038, 0.11, 5);
-      this.disposables.push(voidMat, auraMat, headGeo, auraGeo, smileGeo, toothGeo);
+      const outerAuraMat = new THREE.MeshBasicMaterial({
+        color: 0x080814,
+        transparent: true,
+        opacity: 0.34,
+      });
+      const headGeo = new THREE.SphereGeometry(0.48, 16, 16);
+      const auraGeo = new THREE.SphereGeometry(0.76, 14, 14);
+      const outerAuraGeo = new THREE.SphereGeometry(1.04, 12, 12);
+      const smileGeo = new THREE.TorusGeometry(0.28, 0.03, 8, 24, Math.PI);
+      const toothGeo = new THREE.ConeGeometry(0.034, 0.11, 5);
+      const smilerEyeGeo = new THREE.SphereGeometry(0.082, 12, 12);
+      const tendrilGeo = new THREE.CylinderGeometry(0.035, 0.01, 0.95, 6);
+      this.disposables.push(
+        voidMat,
+        auraMat,
+        outerAuraMat,
+        headGeo,
+        auraGeo,
+        outerAuraGeo,
+        smileGeo,
+        toothGeo,
+        smilerEyeGeo,
+        tendrilGeo,
+      );
 
+      const outerAura = new THREE.Mesh(outerAuraGeo, outerAuraMat);
+      outerAura.position.y = 1.62;
+      outerAura.scale.set(1.05, 1.25, 0.9);
       const aura = new THREE.Mesh(auraGeo, auraMat);
       aura.position.y = 1.65;
+      group.add(outerAura, aura);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.65, 0);
       const head = new THREE.Mesh(headGeo, voidMat);
-      head.position.y = 1.65;
-      group.add(aura, head);
+      headGroup.add(head);
 
-      const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), eyeMaterial);
-      lEye.position.set(-0.18, 1.82, 0.44);
-      const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 10), eyeMaterial);
-      rEye.position.set(0.18, 1.82, 0.44);
-      const smile = new THREE.Mesh(smileGeo, eyeMaterial);
-      smile.position.set(0, 1.62, 0.46);
-      smile.rotation.z = Math.PI;
-      group.add(lEye, rEye, smile);
+      const lEye = new THREE.Mesh(smilerEyeGeo, eyeMaterial);
+      lEye.scale.set(1.15, 0.85, 0.8);
+      lEye.position.set(-0.18, 0.17, 0.44);
+      const rEye = new THREE.Mesh(smilerEyeGeo, eyeMaterial);
+      rEye.scale.set(1.15, 0.85, 0.8);
+      rEye.position.set(0.18, 0.17, 0.44);
+      const upperSmile = new THREE.Mesh(smileGeo, eyeMaterial);
+      upperSmile.position.set(0, -0.02, 0.46);
+      upperSmile.rotation.z = Math.PI;
+      headGroup.add(lEye, rEye, upperSmile);
 
-      // ギザギザに光る鋭い歯
+      // Upper teeth
       for (let t = -3; t <= 3; t++) {
         const ang = (t / 3.4) * (Math.PI * 0.42);
         const tooth = new THREE.Mesh(toothGeo, eyeMaterial);
-        tooth.position.set(Math.sin(ang) * 0.26, 1.56 - Math.cos(ang) * 0.18, 0.47);
+        tooth.position.set(Math.sin(ang) * 0.26, -0.08 - Math.cos(ang) * 0.18, 0.47);
         tooth.rotation.z = Math.PI;
-        group.add(tooth);
+        headGroup.add(tooth);
       }
 
-      return { group, eyeMaterial, animParts: { aura, head } };
+      // Animated lower jaw with lower teeth
+      const jaw = new THREE.Group();
+      jaw.position.set(0, -0.14, 0.36);
+      for (let t = -2; t <= 2; t++) {
+        const ang = (t / 2.8) * (Math.PI * 0.36);
+        const tooth = new THREE.Mesh(toothGeo, eyeMaterial);
+        tooth.scale.set(0.85, 0.8, 0.85);
+        tooth.position.set(Math.sin(ang) * 0.21, -0.08, 0.1);
+        jaw.add(tooth);
+      }
+      headGroup.add(jaw);
+      group.add(headGroup);
+
+      // Faint dark shadow tendrils drifting beneath
+      const extraLimbs: THREE.Object3D[] = [];
+      for (let i = 0; i < 4; i++) {
+        const pivot = new THREE.Group();
+        const a = (i / 4) * Math.PI * 2 + 0.4;
+        pivot.position.set(Math.cos(a) * 0.36, 1.25, Math.sin(a) * 0.25);
+        const tendril = new THREE.Mesh(tendrilGeo, auraMat);
+        tendril.position.y = -0.45;
+        pivot.add(tendril);
+        group.add(pivot);
+        extraLimbs.push(pivot);
+      }
+
+      return {
+        group,
+        eyeMaterial,
+        animParts: { aura, outerAura, head: headGroup, jaw, extraLimbs },
+      };
     }
 
     if (style === 'deathmoth') {
-      // Hovering giant moth with flapping wings
-      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.8 });
+      // リアルなデスモス：毛深い胸部・節のある腹部・透過翅脈＆目玉模様の4枚羽（付け根ピボット）・触角・6本脚
+      const bodyMat = this.createPBRMat('moth_body', { roughness: 0.88, bumpScale: 0.04 });
+      const wingTex = getDeathmothWingTextures();
       const wingMat = new THREE.MeshStandardMaterial({
-        color: 0x9c7a4c,
+        map: wingTex.map,
+        bumpMap: wingTex.bumpMap,
+        bumpScale: 0.03,
+        alphaTest: 0.12,
+        transparent: true,
         side: THREE.DoubleSide,
-        roughness: 0.7,
+        roughness: 0.78,
       });
-      const bodyGeo = new THREE.CapsuleGeometry(0.2, 0.75, 6, 10);
-      const wingGeo = new THREE.PlaneGeometry(0.95, 0.75);
-      this.disposables.push(bodyMat, wingMat, bodyGeo, wingGeo);
+      const thoraxGeo = new THREE.SphereGeometry(0.24, 14, 12);
+      const abdomenGeo = new THREE.CapsuleGeometry(0.17, 0.56, 8, 12);
+      const headGeo = new THREE.SphereGeometry(0.15, 12, 12);
+      const wingGeo = new THREE.PlaneGeometry(1.12, 0.86);
+      const hindWingGeo = new THREE.PlaneGeometry(0.76, 0.62);
+      const antennaGeo = new THREE.CylinderGeometry(0.012, 0.022, 0.36, 6);
+      const legGeo = new THREE.CylinderGeometry(0.016, 0.01, 0.38, 6);
+      this.disposables.push(
+        wingMat,
+        thoraxGeo,
+        abdomenGeo,
+        headGeo,
+        wingGeo,
+        hindWingGeo,
+        antennaGeo,
+        legGeo,
+      );
 
-      const body = new THREE.Mesh(bodyGeo, bodyMat);
-      body.position.y = 1.4;
-      group.add(body);
+      const torso = new THREE.Group();
+      torso.position.y = 1.45;
+      const thorax = new THREE.Mesh(thoraxGeo, bodyMat);
+      thorax.scale.set(0.95, 1.12, 1.08);
+      thorax.position.set(0, 0.16, 0.04);
+      const abdomen = new THREE.Mesh(abdomenGeo, bodyMat);
+      abdomen.position.set(0, -0.26, -0.06);
+      abdomen.rotation.x = 0.25;
+      torso.add(thorax, abdomen);
 
-      const leftWing = new THREE.Mesh(wingGeo, wingMat);
-      leftWing.position.set(-0.55, 1.5, -0.05);
-      const rightWing = new THREE.Mesh(wingGeo, wingMat);
-      rightWing.position.set(0.55, 1.5, -0.05);
-      group.add(leftWing, rightWing);
+      // 6 thin insect legs tucked beneath thorax
+      for (let i = 0; i < 3; i++) {
+        for (const side of [-1, 1]) {
+          const leg = new THREE.Mesh(legGeo, bodyMat);
+          leg.position.set(side * 0.18, -0.02 - i * 0.12, 0.14);
+          leg.rotation.z = side * 0.55;
+          leg.rotation.x = 0.5;
+          torso.add(leg);
+        }
+      }
 
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 0.42, 0.12);
+      const head = new THREE.Mesh(headGeo, bodyMat);
       const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      lEye.position.set(-0.09, 1.82, 0.18);
+      lEye.scale.setScalar(0.9);
+      lEye.position.set(-0.1, 0.02, 0.12);
       const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      rEye.position.set(0.09, 1.82, 0.18);
-      group.add(lEye, rEye);
+      rEye.scale.setScalar(0.9);
+      rEye.position.set(0.1, 0.02, 0.12);
 
-      return { group, eyeMaterial, wings: [leftWing, rightWing] };
+      const lAnt = new THREE.Group();
+      lAnt.position.set(-0.07, 0.12, 0.06);
+      const lAntMesh = new THREE.Mesh(antennaGeo, bodyMat);
+      lAntMesh.position.y = 0.16;
+      lAntMesh.rotation.z = 0.42;
+      lAntMesh.rotation.x = 0.35;
+      lAnt.add(lAntMesh);
+
+      const rAnt = new THREE.Group();
+      rAnt.position.set(0.07, 0.12, 0.06);
+      const rAntMesh = new THREE.Mesh(antennaGeo, bodyMat);
+      rAntMesh.position.y = 0.16;
+      rAntMesh.rotation.z = -0.42;
+      rAntMesh.rotation.x = 0.35;
+      rAnt.add(rAntMesh);
+
+      headGroup.add(head, lEye, rEye, lAnt, rAnt);
+      torso.add(headGroup);
+
+      // Forewings anchored at thorax root (right wing uses standard UV; left wing mirrored via scale.x = -1)
+      const leftWingPivot = new THREE.Group();
+      leftWingPivot.position.set(-0.14, 0.22, -0.02);
+      const leftWing = new THREE.Mesh(wingGeo, wingMat);
+      leftWing.scale.x = -1;
+      leftWing.position.set(-0.56, 0.08, 0);
+      leftWingPivot.add(leftWing);
+
+      const rightWingPivot = new THREE.Group();
+      rightWingPivot.position.set(0.14, 0.22, -0.02);
+      const rightWing = new THREE.Mesh(wingGeo, wingMat);
+      rightWing.position.set(0.56, 0.08, 0);
+      rightWingPivot.add(rightWing);
+
+      // Hindwings slightly lower & behind
+      const leftHindPivot = new THREE.Group();
+      leftHindPivot.position.set(-0.12, 0.02, -0.06);
+      const leftHind = new THREE.Mesh(hindWingGeo, wingMat);
+      leftHind.scale.x = -1;
+      leftHind.position.set(-0.36, -0.08, 0);
+      leftHindPivot.add(leftHind);
+
+      const rightHindPivot = new THREE.Group();
+      rightHindPivot.position.set(0.12, 0.02, -0.06);
+      const rightHind = new THREE.Mesh(hindWingGeo, wingMat);
+      rightHind.position.set(0.36, -0.08, 0);
+      rightHindPivot.add(rightHind);
+
+      torso.add(leftWingPivot, rightWingPivot, leftHindPivot, rightHindPivot);
+      group.add(torso);
+
+      return {
+        group,
+        eyeMaterial,
+        wings: [leftWing, rightWing],
+        animParts: {
+          torso,
+          head: headGroup,
+          wingPivots: [leftWingPivot, rightWingPivot],
+          secondaryWingPivots: [leftHindPivot, rightHindPivot],
+          antennae: [lAnt, rAnt],
+        },
+      };
     }
 
     if (style === 'hound') {
@@ -1403,161 +1639,406 @@ export class EnemyManager {
         return { group, eyeMaterial };
       }
 
-      // Escape the Backrooms 風リアル・ハウンド：青白い血管の浮いた無毛の四足獣＋顔を覆う黒髪＋四肢の疾走アニメーション
-      const houndTex = this.createOrganicTexture('#9ca3af', '#475569', '#1f2937');
-      const skinMat = new THREE.MeshStandardMaterial({ map: houndTex, roughness: 0.72, metalness: 0.08 });
-      const hairMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.95 });
-      const bodyGeo = new THREE.CapsuleGeometry(0.28, 0.78, 8, 12);
-      const headGeo = new THREE.SphereGeometry(0.26, 12, 12);
-      const hairGeo = new THREE.ConeGeometry(0.32, 0.58, 10);
-      const legGeo = new THREE.CylinderGeometry(0.065, 0.048, 0.74, 8);
-      this.disposables.push(skinMat, hairMat, bodyGeo, headGeo, hairGeo, legGeo);
+      // Escape the Backrooms 風リアル・ハウンド：静脈と傷の浮いた湿った無毛皮膚＋垂れ下がる濡れた黒髪＋開閉する牙の顎＋関節付き四足疾走！
+      const skinMat = this.createPBRMat('hound_skin', { roughness: 0.76, metalness: 0.06, bumpScale: 0.038 });
+      const hairMat = this.createPBRMat('hound_hair', { roughness: 0.88, bumpScale: 0.03 });
+      const mouthMat = new THREE.MeshStandardMaterial({ color: 0x3b0a0a, roughness: 0.4 });
+      const toothMat = new THREE.MeshStandardMaterial({ color: 0xe5dec9, roughness: 0.35 });
+      const clawMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.5 });
 
-      const body = new THREE.Mesh(bodyGeo, skinMat);
-      body.rotation.x = Math.PI / 2;
-      body.position.y = 0.74;
+      const chestGeo = new THREE.CapsuleGeometry(0.26, 0.52, 8, 14);
+      const hipGeo = new THREE.CapsuleGeometry(0.22, 0.42, 8, 12);
+      const spineGeo = new THREE.CylinderGeometry(0.11, 0.1, 0.92, 8);
+      const headGeo = new THREE.SphereGeometry(0.25, 14, 14);
+      const jawGeo = new THREE.BoxGeometry(0.24, 0.1, 0.24);
+      const toothGeo = new THREE.ConeGeometry(0.022, 0.085, 5);
+      const hairStrandGeo = new THREE.ConeGeometry(0.075, 0.56, 6);
+      this.disposables.push(
+        mouthMat,
+        toothMat,
+        clawMat,
+        chestGeo,
+        hipGeo,
+        spineGeo,
+        headGeo,
+        jawGeo,
+        toothGeo,
+        hairStrandGeo,
+      );
+
+      const torso = new THREE.Group();
+      torso.position.y = 0.78;
+      const chest = new THREE.Mesh(chestGeo, skinMat);
+      chest.rotation.x = Math.PI / 2;
+      chest.position.set(0, 0.04, 0.22);
+      const hip = new THREE.Mesh(hipGeo, skinMat);
+      hip.rotation.x = Math.PI / 2;
+      hip.position.set(0, -0.02, -0.26);
+      const spine = new THREE.Mesh(spineGeo, skinMat);
+      spine.rotation.x = Math.PI / 2;
+      spine.position.set(0, 0.17, -0.02);
+      torso.add(chest, hip, spine);
+      group.add(torso);
+
       const headGroup = new THREE.Group();
-      headGroup.position.set(0, 0.92, 0.65);
+      headGroup.position.set(0, 0.94, 0.66);
       const head = new THREE.Mesh(headGeo, skinMat);
-      const mane = new THREE.Mesh(hairGeo, hairMat);
-      mane.position.set(0, 0.1, -0.05);
-      mane.rotation.x = 0.5;
-      const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      lEye.position.set(-0.09, 0.02, 0.23);
-      const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      rEye.position.set(0.09, 0.02, 0.23);
-      headGroup.add(head, mane, lEye, rEye);
-      group.add(body, headGroup);
+      head.scale.set(0.96, 0.92, 1.12);
+      headGroup.add(head);
 
-      const legs: THREE.Mesh[] = [];
-      for (const [lx, lz] of [
-        [-0.22, 0.44],
-        [0.22, 0.44],
-        [-0.22, -0.44],
-        [0.22, -0.44],
-      ]) {
-        const leg = new THREE.Mesh(legGeo, skinMat);
-        leg.position.set(lx, 0.36, lz);
-        group.add(leg);
-        legs.push(leg);
+      // Strands of wet black hair hanging over face & shoulders
+      for (let h = 0; h < 9; h++) {
+        const ang = (h / 9) * Math.PI * 2;
+        const strand = new THREE.Mesh(hairStrandGeo, hairMat);
+        strand.position.set(Math.sin(ang) * 0.16, 0.04, Math.cos(ang) * 0.12 - 0.06);
+        strand.rotation.z = -Math.sin(ang) * 0.45;
+        strand.rotation.x = Math.cos(ang) * 0.3 + 0.18;
+        headGroup.add(strand);
       }
+
+      const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+      lEye.scale.setScalar(0.85);
+      lEye.position.set(-0.09, 0.04, 0.24);
+      const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+      rEye.scale.setScalar(0.85);
+      rEye.position.set(0.09, 0.04, 0.24);
+      headGroup.add(lEye, rEye);
+
+      // Articulated jaw with fangs
+      const jaw = new THREE.Group();
+      jaw.position.set(0, -0.1, 0.12);
+      const jawMesh = new THREE.Mesh(jawGeo, skinMat);
+      jawMesh.position.set(0, -0.04, 0.08);
+      const innerMouth = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.18), mouthMat);
+      innerMouth.position.set(0, 0.0, 0.08);
+      jaw.add(jawMesh, innerMouth);
+      for (const tx of [-0.075, -0.025, 0.025, 0.075]) {
+        const fang = new THREE.Mesh(toothGeo, toothMat);
+        fang.position.set(tx, 0.03, 0.16);
+        jaw.add(fang);
+      }
+      headGroup.add(jaw);
+      group.add(headGroup);
+
+      // Articulated quadruped limbs with claws
+      const fl = this.buildArticulatedLimb({
+        x: -0.24,
+        y: 0.78,
+        z: 0.42,
+        upperLen: 0.4,
+        lowerLen: 0.38,
+        topRadius: 0.074,
+        midRadius: 0.056,
+        endRadius: 0.042,
+        material: skinMat,
+        clawMat,
+        isLeg: false,
+        claws: true,
+      });
+      const fr = this.buildArticulatedLimb({
+        x: 0.24,
+        y: 0.78,
+        z: 0.42,
+        upperLen: 0.4,
+        lowerLen: 0.38,
+        topRadius: 0.074,
+        midRadius: 0.056,
+        endRadius: 0.042,
+        material: skinMat,
+        clawMat,
+        isLeg: false,
+        claws: true,
+      });
+      const bl = this.buildArticulatedLimb({
+        x: -0.22,
+        y: 0.74,
+        z: -0.44,
+        upperLen: 0.42,
+        lowerLen: 0.38,
+        topRadius: 0.082,
+        midRadius: 0.058,
+        endRadius: 0.044,
+        material: skinMat,
+        clawMat,
+        isLeg: true,
+      });
+      const br = this.buildArticulatedLimb({
+        x: 0.22,
+        y: 0.74,
+        z: -0.44,
+        upperLen: 0.42,
+        lowerLen: 0.38,
+        topRadius: 0.082,
+        midRadius: 0.058,
+        endRadius: 0.044,
+        material: skinMat,
+        clawMat,
+        isLeg: true,
+      });
+      group.add(fl.root, fr.root, bl.root, br.root);
 
       return {
         group,
         eyeMaterial,
         animParts: {
-          torso: body,
+          torso,
           head: headGroup,
-          leftArm: legs[0],
-          rightArm: legs[1],
-          leftLeg: legs[2],
-          rightLeg: legs[3],
+          jaw,
+          leftArm: fl.root,
+          rightArm: fr.root,
+          leftForearm: fl.lower,
+          rightForearm: fr.lower,
+          leftLeg: bl.root,
+          rightLeg: br.root,
+          leftLowerLeg: bl.lower,
+          rightLowerLeg: br.lower,
+          isQuadruped: true,
         },
       };
     }
 
     if (style === 'clump') {
-      // Grotesque cluster of fleshy spheres & writhing limbs
-      const fleshTex = this.createOrganicTexture('#7f3f3f', '#450a0a', '#2b1212');
-      const fleshMat = new THREE.MeshStandardMaterial({ map: fleshTex, roughness: 0.62, metalness: 0.1 });
-      const coreGeo = new THREE.SphereGeometry(0.45, 12, 12);
-      const limbGeo = new THREE.CylinderGeometry(0.06, 0.045, 0.98, 8);
-      this.disposables.push(fleshMat, coreGeo, limbGeo);
+      // 濡れた肉塊の核＋関節付きでうねる6本の手足（指/爪付き）
+      const fleshMat = this.createPBRMat('clump_flesh', {
+        roughness: 0.85,
+        metalness: 0.08,
+        bumpScale: 0.048,
+      });
+      const clawMat = new THREE.MeshStandardMaterial({ color: 0x2b1212, roughness: 0.5 });
+      const coreGeo = new THREE.SphereGeometry(0.42, 14, 14);
+      const lumpGeo = new THREE.SphereGeometry(0.24, 10, 10);
+      this.disposables.push(clawMat, coreGeo, lumpGeo);
 
-      const core = new THREE.Mesh(coreGeo, fleshMat);
+      const core = new THREE.Group();
       core.position.y = 0.95;
+      const mainCore = new THREE.Mesh(coreGeo, fleshMat);
+      core.add(mainCore);
+      for (const [lx, ly, lz, sc] of [
+        [-0.26, 0.14, 0.16, 0.9],
+        [0.24, -0.1, 0.2, 0.85],
+        [0.05, 0.26, -0.18, 0.95],
+        [-0.18, -0.18, -0.22, 0.8],
+      ]) {
+        const lump = new THREE.Mesh(lumpGeo, fleshMat);
+        lump.position.set(lx, ly, lz);
+        lump.scale.setScalar(sc);
+        core.add(lump);
+      }
+      const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+      lEye.position.set(-0.14, 0.1, 0.4);
+      const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
+      rEye.position.set(0.14, 0.1, 0.4);
+      core.add(lEye, rEye);
       group.add(core);
 
-      const extraLimbs: THREE.Mesh[] = [];
+      const extraLimbs: THREE.Object3D[] = [];
+      const extraLowerLimbs: THREE.Object3D[] = [];
       for (let i = 0; i < 6; i++) {
-        const limb = new THREE.Mesh(limbGeo, fleshMat);
         const a = (i / 6) * Math.PI * 2;
-        limb.position.set(Math.cos(a) * 0.42, 0.85, Math.sin(a) * 0.42);
-        limb.rotation.z = Math.cos(a) * 0.9;
-        limb.rotation.x = Math.sin(a) * 0.9;
-        group.add(limb);
-        extraLimbs.push(limb);
+        const limb = this.buildArticulatedLimb({
+          x: Math.cos(a) * 0.36,
+          y: 0.94,
+          z: Math.sin(a) * 0.36,
+          upperLen: 0.56,
+          lowerLen: 0.58,
+          topRadius: 0.068,
+          midRadius: 0.054,
+          endRadius: 0.04,
+          material: fleshMat,
+          clawMat,
+          isLeg: false,
+          claws: true,
+        });
+        limb.root.rotation.y = -a + Math.PI / 2;
+        limb.root.rotation.z = 0.85;
+        group.add(limb.root);
+        extraLimbs.push(limb.root);
+        extraLowerLimbs.push(limb.lower);
       }
 
-      const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      lEye.position.set(-0.14, 1.05, 0.42);
-      const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      rEye.position.set(0.14, 1.05, 0.42);
-      group.add(lEye, rEye);
-
-      return { group, eyeMaterial, animParts: { torso: core, extraLimbs } };
+      return { group, eyeMaterial, animParts: { torso: core, extraLimbs, extraLowerLimbs } };
     }
 
     if (style === 'bacteria' && this.appearanceMode === 'escape') {
-      // Escape the Backrooms 風バクテリア：長身2.7mの黒い絡み合った針金・触手シルエット＋不気味な歩行アニメーション！
-      const wireTex = this.createOrganicTexture('#111114', '#27272a', '#050507');
-      const wireMat = new THREE.MeshStandardMaterial({
-        map: wireTex,
-        roughness: 0.78,
-        metalness: 0.35,
+      // Escape the Backrooms 風バクテリア：長身2.7mの絡み合った黒い生体ケーブル＋関節付きの極長四肢＋うねる触手＋不気味な首の痙攣
+      const wireMat = this.createPBRMat('bacteria_wire', {
+        roughness: 0.72,
+        metalness: 0.34,
+        bumpScale: 0.045,
       });
-      const rodGeo = new THREE.CylinderGeometry(0.04, 0.032, 1.35, 6);
-      const limbGeo = new THREE.CylinderGeometry(0.035, 0.025, 1.6, 6);
-      const headWireGeo = new THREE.TorusKnotGeometry(0.22, 0.045, 24, 6);
-      this.disposables.push(wireMat, rodGeo, limbGeo, headWireGeo);
+      const spineGeo = new THREE.CylinderGeometry(0.052, 0.038, 1.32, 8);
+      const ribGeo = new THREE.TorusGeometry(0.18, 0.024, 6, 12, Math.PI * 1.45);
+      const tendrilGeo = new THREE.CylinderGeometry(0.022, 0.01, 0.78, 6);
+      const headWireGeo = new THREE.TorusKnotGeometry(0.22, 0.048, 32, 8);
+      this.disposables.push(spineGeo, ribGeo, tendrilGeo, headWireGeo);
 
       const torsoGroup = new THREE.Group();
+      torsoGroup.position.set(0, 1.56, 0);
       for (const [ox, oz, rz] of [
-        [0, 0, 0.05],
-        [-0.1, 0.06, -0.12],
-        [0.1, -0.05, 0.14],
+        [0, 0, 0.04],
+        [-0.08, 0.05, -0.1],
+        [0.08, -0.04, 0.11],
       ]) {
-        const spine = new THREE.Mesh(rodGeo, wireMat);
-        spine.position.set(ox, 1.55, oz);
+        const spine = new THREE.Mesh(spineGeo, wireMat);
+        spine.position.set(ox, 0, oz);
         spine.rotation.z = rz;
         torsoGroup.add(spine);
       }
-      const legL = new THREE.Mesh(rodGeo, wireMat);
-      legL.position.set(-0.2, 0.65, 0);
-      legL.rotation.z = 0.08;
-      const legR = new THREE.Mesh(rodGeo, wireMat);
-      legR.position.set(0.2, 0.65, 0);
-      legR.rotation.z = -0.08;
-      const armL = new THREE.Mesh(limbGeo, wireMat);
-      armL.position.set(-0.46, 1.55, 0.22);
-      armL.rotation.z = 0.28;
-      armL.rotation.x = -0.45;
-      const armR = new THREE.Mesh(limbGeo, wireMat);
-      armR.position.set(0.46, 1.55, 0.22);
-      armR.rotation.z = -0.28;
-      armR.rotation.x = -0.45;
+      // Tangled rib-like wire hoops
+      for (let r = 0; r < 4; r++) {
+        const rib = new THREE.Mesh(ribGeo, wireMat);
+        rib.position.set(0, 0.38 - r * 0.2, 0.02);
+        rib.rotation.x = Math.PI / 2 + 0.15;
+        rib.rotation.z = r % 2 === 0 ? 0.3 : -0.3;
+        torsoGroup.add(rib);
+      }
+
+      // Writhing back tendrils
+      const extraLimbs: THREE.Object3D[] = [];
+      for (let t = 0; t < 4; t++) {
+        const tPivot = new THREE.Group();
+        tPivot.position.set((t % 2 === 0 ? -1 : 1) * (0.14 + (t > 1 ? 0.08 : 0)), 0.35 - t * 0.12, -0.08);
+        const tMesh = new THREE.Mesh(tendrilGeo, wireMat);
+        tMesh.position.y = 0.34;
+        tMesh.rotation.z = (t % 2 === 0 ? 1 : -1) * 0.55;
+        tMesh.rotation.x = -0.35;
+        tPivot.add(tMesh);
+        torsoGroup.add(tPivot);
+        extraLimbs.push(tPivot);
+      }
+      group.add(torsoGroup);
+
+      const lLeg = this.buildArticulatedLimb({
+        x: -0.18,
+        y: 1.06,
+        upperLen: 0.56,
+        lowerLen: 0.54,
+        topRadius: 0.046,
+        midRadius: 0.036,
+        endRadius: 0.028,
+        material: wireMat,
+        isLeg: true,
+      });
+      const rLeg = this.buildArticulatedLimb({
+        x: 0.18,
+        y: 1.06,
+        upperLen: 0.56,
+        lowerLen: 0.54,
+        topRadius: 0.046,
+        midRadius: 0.036,
+        endRadius: 0.028,
+        material: wireMat,
+        isLeg: true,
+      });
+      const lArm = this.buildArticulatedLimb({
+        x: -0.34,
+        y: 2.1,
+        z: 0.04,
+        upperLen: 0.72,
+        lowerLen: 0.74,
+        topRadius: 0.044,
+        midRadius: 0.034,
+        endRadius: 0.024,
+        material: wireMat,
+        isLeg: false,
+        outwardTilt: 0.14,
+        claws: true,
+      });
+      const rArm = this.buildArticulatedLimb({
+        x: 0.34,
+        y: 2.1,
+        z: 0.04,
+        upperLen: 0.72,
+        lowerLen: 0.74,
+        topRadius: 0.044,
+        midRadius: 0.034,
+        endRadius: 0.024,
+        material: wireMat,
+        isLeg: false,
+        outwardTilt: -0.14,
+        claws: true,
+      });
+
       const headGroup = new THREE.Group();
-      headGroup.position.set(0, 2.38, 0.06);
+      headGroup.position.set(0, 2.4, 0.06);
       const head = new THREE.Mesh(headWireGeo, wireMat);
       const lEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      lEye.position.set(-0.08, 0.04, 0.16);
+      lEye.scale.setScalar(0.85);
+      lEye.position.set(-0.08, 0.04, 0.18);
       const rEye = new THREE.Mesh(eyeGeo, eyeMaterial);
-      rEye.position.set(0.08, 0.04, 0.16);
+      rEye.scale.setScalar(0.85);
+      rEye.position.set(0.08, 0.04, 0.18);
       headGroup.add(head, lEye, rEye);
-      group.add(torsoGroup, legL, legR, armL, armR, headGroup);
+      group.add(lLeg.root, rLeg.root, lArm.root, rArm.root, headGroup);
 
       return {
         group,
         eyeMaterial,
-        animParts: { torso: torsoGroup, head: headGroup, leftArm: armL, rightArm: armR, leftLeg: legL, rightLeg: legR },
+        animParts: {
+          torso: torsoGroup,
+          head: headGroup,
+          leftArm: lArm.root,
+          rightArm: rArm.root,
+          leftForearm: lArm.lower,
+          rightForearm: rArm.lower,
+          leftLeg: lLeg.root,
+          rightLeg: rLeg.root,
+          leftLowerLeg: lLeg.lower,
+          rightLowerLeg: rLeg.lower,
+          extraLimbs,
+          baseTorsoX: 0.08,
+        },
       };
     }
 
     if (style === 'skin_stealer' && this.appearanceMode === 'escape') {
-      // Escape the Backrooms 風リアル・スキンスティーラー：青白くまだらな肌テクスチャ・窪んだ眼窩・裂けた口・歩行アニメーション！
-      const skinTex = this.createOrganicTexture('#d6c7b2', '#7f5539', '#6b7280');
-      const paleMat = new THREE.MeshStandardMaterial({ map: skinTex, roughness: 0.68, metalness: 0.06 });
+      // Escape the Backrooms 風リアル・スキンスティーラー：縫合跡＆血管PBR皮膚・窪んだ眼窩・開閉する裂けた顎・鉤爪
+      const paleMat = this.createPBRMat('skin_stealer', {
+        roughness: 0.88,
+        metalness: 0.04,
+        bumpScale: 0.042,
+      });
       const darkPitMat = new THREE.MeshBasicMaterial({ color: 0x090505 });
-      const mouthMat = new THREE.MeshBasicMaterial({ color: 0x450a0a });
-      const torsoGeo = new THREE.CylinderGeometry(0.26, 0.2, 1.32, 12);
-      const legGeo = new THREE.CylinderGeometry(0.085, 0.065, 1.05, 8);
-      const armGeo = new THREE.CylinderGeometry(0.06, 0.045, 1.38, 8);
-      const headGeo = new THREE.SphereGeometry(0.26, 14, 14);
-      this.disposables.push(paleMat, darkPitMat, mouthMat, torsoGeo, legGeo, armGeo, headGeo);
+      const mouthMat = new THREE.MeshStandardMaterial({ color: 0x450a0a, roughness: 0.35 });
+      const toothMat = new THREE.MeshStandardMaterial({ color: 0xd6cbb8, roughness: 0.4 });
+      const clawMat = new THREE.MeshStandardMaterial({ color: 0x3b2620, roughness: 0.55 });
 
-      const torso = new THREE.Mesh(torsoGeo, paleMat);
-      torso.position.set(0, 1.54, 0.05);
-      torso.rotation.x = 0.1;
+      const torsoGeo = new THREE.CylinderGeometry(0.25, 0.18, 1.18, 14);
+      const shoulderGeo = new THREE.SphereGeometry(0.24, 12, 10);
+      const neckGeo = new THREE.CylinderGeometry(0.078, 0.095, 0.24, 10);
+      const headGeo = new THREE.SphereGeometry(0.25, 16, 16);
+      const socketGeo = new THREE.SphereGeometry(0.068, 10, 10);
+      const smallEyeGeo = new THREE.SphereGeometry(0.028, 8, 8);
+      const jawGeo = new THREE.BoxGeometry(0.22, 0.11, 0.16);
+      const toothGeo = new THREE.ConeGeometry(0.018, 0.06, 5);
+      this.disposables.push(
+        darkPitMat,
+        mouthMat,
+        toothMat,
+        clawMat,
+        torsoGeo,
+        shoulderGeo,
+        neckGeo,
+        headGeo,
+        socketGeo,
+        smallEyeGeo,
+        jawGeo,
+        toothGeo,
+      );
+
+      const torso = new THREE.Group();
+      torso.position.set(0, 1.54, 0.04);
+      torso.rotation.x = 0.12;
+      const chest = new THREE.Mesh(torsoGeo, paleMat);
+      chest.scale.set(1.06, 1, 0.72);
+      const shoulders = new THREE.Mesh(shoulderGeo, paleMat);
+      shoulders.scale.set(1.38, 0.52, 0.72);
+      shoulders.position.y = 0.48;
+      const neck = new THREE.Mesh(neckGeo, paleMat);
+      neck.position.set(0, 0.66, 0.04);
+      neck.rotation.x = 0.18;
+      torso.add(chest, shoulders, neck);
+
       const lLeg = this.buildArticulatedLimb({
         x: -0.15,
         y: 0.96,
@@ -1581,48 +2062,63 @@ export class EnemyManager {
         isLeg: true,
       });
       const lArm = this.buildArticulatedLimb({
-        x: -0.32,
-        y: 2.06,
-        z: 0.06,
+        x: -0.33,
+        y: 2.04,
+        z: 0.08,
         upperLen: 0.54,
-        lowerLen: 0.52,
+        lowerLen: 0.54,
         topRadius: 0.064,
         midRadius: 0.052,
-        endRadius: 0.044,
+        endRadius: 0.042,
         material: paleMat,
+        clawMat,
         isLeg: false,
-        outwardTilt: 0.08,
+        outwardTilt: 0.09,
+        claws: true,
       });
       const rArm = this.buildArticulatedLimb({
-        x: 0.32,
-        y: 2.06,
-        z: 0.06,
+        x: 0.33,
+        y: 2.04,
+        z: 0.08,
         upperLen: 0.54,
-        lowerLen: 0.52,
+        lowerLen: 0.54,
         topRadius: 0.064,
         midRadius: 0.052,
-        endRadius: 0.044,
+        endRadius: 0.042,
         material: paleMat,
+        clawMat,
         isLeg: false,
-        outwardTilt: -0.08,
+        outwardTilt: -0.09,
+        claws: true,
       });
 
       const headGroup = new THREE.Group();
-      headGroup.position.set(0, 2.34, 0.12);
+      headGroup.position.set(0, 2.34, 0.14);
       const head = new THREE.Mesh(headGeo, paleMat);
-      head.scale.set(0.92, 1.15, 0.95);
-      const socketGeo = new THREE.SphereGeometry(0.065, 8, 8);
+      head.scale.set(0.92, 1.16, 0.96);
       const sockL = new THREE.Mesh(socketGeo, darkPitMat);
       sockL.position.set(-0.09, 0.06, 0.21);
       const sockR = new THREE.Mesh(socketGeo, darkPitMat);
       sockR.position.set(0.09, 0.06, 0.21);
-      const lEye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), eyeMaterial);
+      const lEye = new THREE.Mesh(smallEyeGeo, eyeMaterial);
       lEye.position.set(-0.09, 0.06, 0.26);
-      const rEye = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), eyeMaterial);
+      const rEye = new THREE.Mesh(smallEyeGeo, eyeMaterial);
       rEye.position.set(0.09, 0.06, 0.26);
-      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.08), mouthMat);
-      mouth.position.set(0, -0.14, 0.22);
-      headGroup.add(head, sockL, sockR, lEye, rEye, mouth);
+
+      // Articulated split jaw
+      const jaw = new THREE.Group();
+      jaw.position.set(0, -0.12, 0.12);
+      const jawOuter = new THREE.Mesh(jawGeo, paleMat);
+      jawOuter.position.set(0, -0.05, 0.06);
+      const mouthBack = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.09, 0.1), mouthMat);
+      mouthBack.position.set(0, 0.0, 0.08);
+      jaw.add(jawOuter, mouthBack);
+      for (const tx of [-0.06, -0.02, 0.02, 0.06]) {
+        const tooth = new THREE.Mesh(toothGeo, toothMat);
+        tooth.position.set(tx, 0.02, 0.12);
+        jaw.add(tooth);
+      }
+      headGroup.add(head, sockL, sockR, lEye, rEye, jaw);
 
       group.add(torso, lLeg.root, rLeg.root, lArm.root, rArm.root, headGroup);
       return {
@@ -1631,6 +2127,7 @@ export class EnemyManager {
         animParts: {
           torso,
           head: headGroup,
+          jaw,
           leftArm: lArm.root,
           rightArm: rArm.root,
           leftForearm: lArm.lower,
@@ -1639,33 +2136,43 @@ export class EnemyManager {
           rightLeg: rLeg.root,
           leftLowerLeg: lLeg.lower,
           rightLowerLeg: rLeg.lower,
+          baseTorsoX: 0.12,
         },
       };
     }
 
-    // Humanoid Backrooms entities: partygoer, shadow, faceling, wretch (with realistic organic textures & articulated shoulder/elbow/hip/knee limbs!)
-    const hexMap: Record<string, [string, string, string]> = {
-      bacteria: ['#161614', '#27272a', '#09090b'],
-      partygoer: ['#d9b83c', '#92400e', '#78350f'],
-      shadow: ['#10131f', '#312e81', '#020617'],
-      skin_stealer: ['#c2b29b', '#7f5539', '#57534e'],
-      faceling: ['#d8c8b8', '#a8927c', '#78716c'],
-      wretch: ['#7a1c1c', '#450a0a', '#1c0a0a'],
+    // Humanoid Backrooms entities: partygoer, shadow, faceling, wretch, classic bacteria/skin_stealer
+    const presetMap: Record<string, EnemyMaterialPreset> = {
+      bacteria: 'bacteria_wire',
+      partygoer: 'partygoer_suit',
+      shadow: 'shadow_mist',
+      skin_stealer: 'skin_stealer',
+      faceling: 'faceling_skin',
+      wretch: 'wretch_flesh',
     };
-    const [bHex, vHex, gHex] = hexMap[style] ?? ['#161614', '#27272a', '#09090b'];
-    const bodyTex = this.createOrganicTexture(bHex, vHex, gHex);
-    const bodyMat = new THREE.MeshStandardMaterial({
-      map: bodyTex,
-      roughness: 0.72,
+    const preset = presetMap[style] ?? 'bacteria_wire';
+    const bodyMat = this.createPBRMat(preset, {
+      roughness: style === 'wretch' ? 0.85 : 0.78,
+      metalness: style === 'bacteria' ? 0.25 : 0.06,
+      bumpScale: style === 'wretch' ? 0.045 : 0.032,
       transparent: style === 'shadow',
-      opacity: style === 'shadow' ? 0.75 : 1,
+      opacity: style === 'shadow' ? 0.76 : 1,
     });
-    this.disposables.push(bodyMat);
 
-    const tallFactor = style === 'wretch' ? 0.9 : 1.0;
-    const torsoGeo = new THREE.CylinderGeometry(0.24, 0.22, 0.96 * tallFactor, 12);
-    const torso = new THREE.Mesh(torsoGeo, bodyMat);
+    const tallFactor = style === 'wretch' ? 0.92 : 1.0;
+    const torsoGeo = new THREE.CylinderGeometry(0.24, 0.19, 0.96 * tallFactor, 14);
+    const shoulderGeo = new THREE.SphereGeometry(0.24, 12, 10);
+    const neckGeo = new THREE.CylinderGeometry(0.075, 0.09, 0.2, 10);
+    const torso = new THREE.Group();
     torso.position.y = 1.4 * tallFactor;
+    const chest = new THREE.Mesh(torsoGeo, bodyMat);
+    chest.scale.set(1.06, 1, 0.72);
+    const shoulders = new THREE.Mesh(shoulderGeo, bodyMat);
+    shoulders.scale.set(1.32, 0.5, 0.72);
+    shoulders.position.y = 0.42 * tallFactor;
+    const neck = new THREE.Mesh(neckGeo, bodyMat);
+    neck.position.y = 0.56 * tallFactor;
+    torso.add(chest, shoulders, neck);
     group.add(torso);
 
     const lLeg = this.buildArticulatedLimb({
@@ -1693,53 +2200,94 @@ export class EnemyManager {
 
     const headGroup = new THREE.Group();
     headGroup.position.y = 2.08 * tallFactor;
-    const headGeo = new THREE.SphereGeometry(0.26, 14, 14);
-    const head = new THREE.Mesh(headGeo, bodyMat);
+    const headGeo = new THREE.SphereGeometry(0.26, 16, 16);
+
+    let headMat: THREE.Material = bodyMat;
+    if (style === 'partygoer') {
+      const pgMaps = getEnemyPBRMaps('partygoer_suit');
+      const faceMat = new THREE.MeshStandardMaterial({
+        map: getPartygoerFaceTexture(),
+        bumpMap: pgMaps.bumpMap,
+        bumpScale: 0.028,
+        roughness: 0.74,
+      });
+      this.disposables.push(faceMat);
+      headMat = faceMat;
+    }
+
+    const head = new THREE.Mesh(headGeo, headMat);
+    if (style === 'partygoer') {
+      // Align sphere UV center (u=0.5) to +Z front
+      head.rotation.y = -Math.PI / 2;
+    }
     headGroup.add(head);
 
+    let jaw: THREE.Group | undefined;
+    if (style === 'wretch') {
+      const mouthMat = new THREE.MeshStandardMaterial({ color: 0x3b0707, roughness: 0.3 });
+      const jawGeo = new THREE.BoxGeometry(0.22, 0.1, 0.16);
+      this.disposables.push(mouthMat, jawGeo);
+      jaw = new THREE.Group();
+      jaw.position.set(0, -0.12, 0.12);
+      const jawMesh = new THREE.Mesh(jawGeo, bodyMat);
+      jawMesh.position.set(0, -0.04, 0.06);
+      const mInner = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.1), mouthMat);
+      mInner.position.set(0, 0.01, 0.08);
+      jaw.add(jawMesh, mInner);
+      headGroup.add(jaw);
+    }
+
+    const hasClaws = style === 'wretch' || style === 'partygoer' || style === 'skin_stealer';
     const lArm = this.buildArticulatedLimb({
-      x: -0.3,
+      x: -0.31,
       y: 1.82 * tallFactor,
-      upperLen: 0.46 * tallFactor,
-      lowerLen: 0.44 * tallFactor,
-      topRadius: 0.065,
+      upperLen: (style === 'partygoer' ? 0.52 : 0.46) * tallFactor,
+      lowerLen: (style === 'partygoer' ? 0.5 : 0.44) * tallFactor,
+      topRadius: 0.066,
       midRadius: 0.055,
       endRadius: 0.046,
       material: bodyMat,
       isLeg: false,
       outwardTilt: 0.09,
+      claws: hasClaws,
     });
     const rArm = this.buildArticulatedLimb({
-      x: 0.3,
+      x: 0.31,
       y: 1.82 * tallFactor,
-      upperLen: 0.46 * tallFactor,
-      lowerLen: 0.44 * tallFactor,
-      topRadius: 0.065,
+      upperLen: (style === 'partygoer' ? 0.52 : 0.46) * tallFactor,
+      lowerLen: (style === 'partygoer' ? 0.5 : 0.44) * tallFactor,
+      topRadius: 0.066,
       midRadius: 0.055,
       endRadius: 0.046,
       material: bodyMat,
       isLeg: false,
       outwardTilt: -0.09,
+      claws: hasClaws,
     });
     group.add(lLeg.root, rLeg.root, lArm.root, rArm.root, headGroup);
-    this.disposables.push(torsoGeo, headGeo);
+    this.disposables.push(torsoGeo, shoulderGeo, neckGeo, headGeo);
 
-    if (style !== 'faceling') {
+    let shadowAura: THREE.Mesh | undefined;
+    if (style === 'shadow') {
+      const sAuraMat = new THREE.MeshBasicMaterial({
+        color: 0x050814,
+        transparent: true,
+        opacity: 0.28,
+      });
+      const sAuraGeo = new THREE.SphereGeometry(0.85, 12, 12);
+      this.disposables.push(sAuraMat, sAuraGeo);
+      shadowAura = new THREE.Mesh(sAuraGeo, sAuraMat);
+      shadowAura.position.y = 1.45;
+      shadowAura.scale.set(0.8, 1.45, 0.8);
+      group.add(shadowAura);
+    }
+
+    if (style !== 'faceling' && style !== 'partygoer') {
       const leftEye = new THREE.Mesh(eyeGeo, eyeMaterial);
       leftEye.position.set(-0.1, 0.04, 0.24);
       const rightEye = new THREE.Mesh(eyeGeo, eyeMaterial);
       rightEye.position.set(0.1, 0.04, 0.24);
       headGroup.add(leftEye, rightEye);
-    }
-
-    if (style === 'partygoer') {
-      const smileMat = new THREE.MeshBasicMaterial({ color: 0xdc2626 });
-      const smileGeo = new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI);
-      const smile = new THREE.Mesh(smileGeo, smileMat);
-      smile.position.set(0, -0.06, 0.26);
-      smile.rotation.z = Math.PI;
-      headGroup.add(smile);
-      this.disposables.push(smileMat, smileGeo);
     }
 
     return {
@@ -1748,6 +2296,8 @@ export class EnemyManager {
       animParts: {
         torso,
         head: headGroup,
+        jaw,
+        aura: shadowAura,
         leftArm: lArm.root,
         rightArm: rArm.root,
         leftForearm: lArm.lower,
@@ -1756,6 +2306,7 @@ export class EnemyManager {
         rightLeg: rLeg.root,
         leftLowerLeg: lLeg.lower,
         rightLowerLeg: rLeg.lower,
+        baseTorsoX: style === 'wretch' ? 0.16 : 0,
       },
     };
   }
@@ -1775,15 +2326,15 @@ export class EnemyManager {
   static createPreviewModel(entityId: string): EnemyPreviewModel {
     if (entityId === 'level7_fish') {
       const group = new THREE.Group();
-      const bodyMat = new THREE.MeshStandardMaterial({
-        color: 0x0f172a,
-        roughness: 0.45,
-        metalness: 0.2,
+      const bodyMat = createEnemyPBRMaterial('deep_fish_skin', {
+        roughness: 0.42,
+        metalness: 0.18,
+        bumpScale: 0.036,
       });
-      const bellyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55 });
       const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
       const toothMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-      const bodyGeo = new THREE.SphereGeometry(0.95, 16, 14);
+      const bodyGeo = new THREE.SphereGeometry(0.95, 18, 16);
       const body = new THREE.Mesh(bodyGeo, bodyMat);
       body.scale.set(0.85, 0.72, 1.55);
       body.position.y = 1.1;
@@ -1811,12 +2362,23 @@ export class EnemyManager {
         group.add(t);
       }
 
-      // Dorsal fin & swishing tail
+      // Dorsal fin & pectoral fins
       const finGeo = new THREE.ConeGeometry(0.28, 0.65, 4);
       const dorsal = new THREE.Mesh(finGeo, bodyMat);
       dorsal.position.set(0, 1.85, -0.1);
       dorsal.rotation.x = -0.35;
       group.add(dorsal);
+
+      const pecFinGeo = new THREE.ConeGeometry(0.22, 0.56, 4);
+      const leftFin = new THREE.Mesh(pecFinGeo, bodyMat);
+      leftFin.position.set(-0.76, 0.9, 0.25);
+      leftFin.rotation.z = 1.25;
+      leftFin.rotation.x = -0.25;
+      const rightFin = new THREE.Mesh(pecFinGeo, bodyMat);
+      rightFin.position.set(0.76, 0.9, 0.25);
+      rightFin.rotation.z = -1.25;
+      rightFin.rotation.x = -0.25;
+      group.add(leftFin, rightFin);
 
       const tailPivot = new THREE.Group();
       tailPivot.position.set(0, 1.1, -1.25);
@@ -1848,58 +2410,290 @@ export interface EnemyPreviewModel {
   fishTail?: THREE.Object3D;
 }
 
+/**
+ * ゲーム本編・図鑑プレビュー共通のリアルなアーキタイプ別＆状態別アニメーション関数
+ * 戻り値は mesh.position.y に加算する上下動オフセット
+ */
+function applyEnemyPoseAnimation(params: {
+  archetype: EnemyArchetype | string;
+  animParts?: EnemyAnimParts;
+  wings?: [THREE.Mesh, THREE.Mesh];
+  animTime: number;
+  elapsed: number;
+  phase: number;
+  state: 'wander' | 'chase' | 'flee';
+  moveIntensity: number;
+  friendly: boolean;
+}): number {
+  const { archetype, animParts: ap, wings, animTime, elapsed, phase, state, moveIntensity, friendly } = params;
+  const isChase = state === 'chase';
+  const isFlee = state === 'flee';
+  const isUrgent = isChase || isFlee;
+  const moveAmp = Math.max(0.12, Math.min(1.4, moveIntensity));
+
+  if (ap) {
+    // 1. 四足獣（ハウンド）のリアルなギャロップ＆噛みつき顎アニメーション
+    if (ap.isQuadruped) {
+      const gallopAmp = (isUrgent ? 0.72 : 0.44) * moveAmp;
+      const fL = Math.sin(animTime);
+      const fR = Math.sin(animTime + 0.55);
+      const bL = Math.sin(animTime + Math.PI);
+      const bR = Math.sin(animTime + Math.PI + 0.55);
+
+      if (ap.leftArm) ap.leftArm.rotation.x = fL * gallopAmp;
+      if (ap.rightArm) ap.rightArm.rotation.x = fR * gallopAmp;
+      if (ap.leftForearm) ap.leftForearm.rotation.x = -0.18 - Math.max(0, -fL) * 0.75 * moveAmp;
+      if (ap.rightForearm) ap.rightForearm.rotation.x = -0.18 - Math.max(0, -fR) * 0.75 * moveAmp;
+      if (ap.leftLeg) ap.leftLeg.rotation.x = bL * gallopAmp;
+      if (ap.rightLeg) ap.rightLeg.rotation.x = bR * gallopAmp;
+      if (ap.leftLowerLeg) ap.leftLowerLeg.rotation.x = 0.22 + Math.max(0, bL) * 0.72 * moveAmp;
+      if (ap.rightLowerLeg) ap.rightLowerLeg.rotation.x = 0.22 + Math.max(0, bR) * 0.72 * moveAmp;
+
+      if (ap.torso) {
+        const breath = 1 + Math.sin(elapsed * (isUrgent ? 9 : 4) + phase) * 0.04;
+        ap.torso.scale.set(breath, 1, breath);
+        ap.torso.rotation.x = Math.sin(animTime + 0.4) * (isUrgent ? 0.14 : 0.06) * moveAmp;
+        ap.torso.rotation.z = Math.cos(animTime) * 0.04 * moveAmp;
+      }
+      if (ap.head) {
+        ap.head.rotation.x = (isFlee ? 0.28 : isChase ? -0.12 : 0.05) + Math.sin(animTime) * 0.09;
+        ap.head.rotation.z = Math.sin(elapsed * 3.4 + phase) * 0.11;
+      }
+      if (ap.jaw) {
+        const snap = isChase ? 0.26 + Math.abs(Math.sin(elapsed * 8.5 + phase)) * 0.34 : 0.08 + Math.sin(elapsed * 2.5 + phase) * 0.06;
+        ap.jaw.rotation.x = snap;
+      }
+      return Math.abs(Math.sin(animTime)) * (isUrgent ? 0.16 : 0.07) * moveAmp;
+    }
+
+    // 2. ウィンドウ：窓の奥から関節付きの黒い両腕が交互に伸びて掴みかかるモーション
+    if (ap.isWindowArms) {
+      const reachL = Math.sin(elapsed * (isUrgent ? 5.2 : 2.6) + phase);
+      const reachR = Math.sin(elapsed * (isUrgent ? 5.2 : 2.6) + phase + Math.PI * 0.85);
+      if (ap.leftArm) {
+        ap.leftArm.rotation.x = -Math.PI / 2 + reachL * 0.26;
+        ap.leftArm.rotation.y = 0.15 + Math.cos(elapsed * 2.1 + phase) * 0.18;
+      }
+      if (ap.rightArm) {
+        ap.rightArm.rotation.x = -Math.PI / 2 + reachR * 0.26;
+        ap.rightArm.rotation.y = -0.15 - Math.cos(elapsed * 2.1 + phase) * 0.18;
+      }
+      if (ap.leftForearm) ap.leftForearm.rotation.x = -0.35 - Math.max(0, reachL) * 0.45;
+      if (ap.rightForearm) ap.rightForearm.rotation.x = -0.35 - Math.max(0, reachR) * 0.45;
+      if (ap.torso) {
+        ap.torso.rotation.z = Math.sin(elapsed * 1.8 + phase) * 0.04;
+      }
+      return Math.sin(elapsed * 2.4 + phase) * 0.08;
+    }
+
+    // 3. 飛翔型（デスモス・ジェリー）：付け根ピボットからの自然な羽ばたき＋ホバリング姿勢
+    if (ap.wingPivots) {
+      const flapFreq = archetype === 'jerry' ? 14.5 : isUrgent ? 22 : 16;
+      const flapAmp = archetype === 'jerry' ? 0.62 : 0.72;
+      const flap = Math.sin(elapsed * flapFreq + phase) * flapAmp;
+      ap.wingPivots[0].rotation.z = -flap;
+      ap.wingPivots[0].rotation.y = flap * 0.35;
+      ap.wingPivots[1].rotation.z = flap;
+      ap.wingPivots[1].rotation.y = -flap * 0.35;
+
+      if (ap.secondaryWingPivots) {
+        const hindFlap = Math.sin(elapsed * flapFreq + phase - 0.45) * (flapAmp * 0.75);
+        ap.secondaryWingPivots[0].rotation.z = -hindFlap;
+        ap.secondaryWingPivots[1].rotation.z = hindFlap;
+      }
+      if (ap.antennae) {
+        ap.antennae[0].rotation.x = Math.sin(elapsed * 9 + phase) * 0.15;
+        ap.antennae[1].rotation.x = Math.cos(elapsed * 9.5 + phase) * 0.15;
+      }
+      if (ap.torso) {
+        ap.torso.rotation.x = (isUrgent ? 0.24 : 0.1) + Math.sin(elapsed * flapFreq * 0.5 + phase) * 0.05;
+        ap.torso.rotation.z = Math.sin(elapsed * 2.6 + phase) * 0.07;
+      }
+      if (ap.head) {
+        ap.head.rotation.z = Math.sin(elapsed * 3.1 + phase) * 0.08;
+      }
+      return (archetype === 'jerry' ? 1.05 : 0.55) + Math.sin(elapsed * 4.2 + phase) * 0.22;
+    }
+
+    // 4. クランプ：脈打つ肉塊と6本の関節付き手足のうねり
+    if (archetype === 'clump') {
+      if (ap.torso) {
+        const pulse = 1 + Math.sin(elapsed * (isUrgent ? 7.5 : 4.2) + phase) * 0.07;
+        ap.torso.scale.set(pulse, 1 / Math.sqrt(pulse), pulse);
+        ap.torso.rotation.y = Math.sin(elapsed * 1.9 + phase) * 0.18;
+      }
+      if (ap.extraLimbs) {
+        ap.extraLimbs.forEach((limb, idx) => {
+          const t = animTime * 0.9 + idx * 1.05;
+          limb.rotation.z = 0.85 + Math.sin(t) * 0.42 * moveAmp;
+          limb.rotation.x = Math.cos(t * 0.85) * 0.38 * moveAmp;
+        });
+      }
+      if (ap.extraLowerLimbs) {
+        ap.extraLowerLimbs.forEach((lower, idx) => {
+          const t = animTime * 0.9 + idx * 1.05;
+          lower.rotation.x = -0.35 - Math.max(0, Math.sin(t + 0.6)) * 0.65;
+        });
+      }
+      return Math.abs(Math.sin(animTime * 0.85)) * 0.14 * moveAmp;
+    }
+
+    // 5. スマイラー：多層闇オーラの脈動・影触手・開閉するギザギザの笑顔
+    if (archetype === 'smiler') {
+      if (ap.aura) {
+        const p1 = 1 + Math.sin(elapsed * 4.2 + phase) * 0.12;
+        ap.aura.scale.set(p1, p1 * 1.06, p1);
+        ap.aura.rotation.y = elapsed * 0.8;
+      }
+      if (ap.outerAura) {
+        const p2 = 1 + Math.cos(elapsed * 3.1 + phase) * 0.16;
+        ap.outerAura.scale.set(p2 * 1.05, p2 * 1.25, p2 * 0.9);
+        ap.outerAura.rotation.y = -elapsed * 0.5;
+      }
+      if (ap.head) {
+        const jitter = isUrgent ? Math.sin(elapsed * 28 + phase) * 0.04 : 0;
+        ap.head.rotation.z = Math.sin(elapsed * 2.1 + phase) * 0.08 + jitter;
+        ap.head.rotation.x = Math.sin(elapsed * 2.8 + phase) * 0.05;
+      }
+      if (ap.jaw) {
+        ap.jaw.rotation.x = isUrgent
+          ? 0.16 + Math.abs(Math.sin(elapsed * 7.5 + phase)) * 0.24
+          : 0.06 + Math.sin(elapsed * 2.2 + phase) * 0.06;
+      }
+      if (ap.extraLimbs) {
+        ap.extraLimbs.forEach((tendril, idx) => {
+          tendril.rotation.z = Math.sin(elapsed * 3.4 + phase + idx * 1.6) * 0.28;
+          tendril.rotation.x = Math.cos(elapsed * 2.9 + phase + idx * 1.3) * 0.22;
+        });
+      }
+      return 0.32 + Math.sin(elapsed * 2.9 + phase) * 0.16;
+    }
+
+    // 6. 二足人型エンティティ全般（自然な歩行・疾走前傾・腕の掴みかかり・首の痙攣・顎開閉）
+    const strideAmp = (isUrgent ? 0.62 : 0.38) * moveAmp;
+    const swing = Math.sin(animTime) * strideAmp;
+    const doubleStep = Math.abs(Math.sin(animTime));
+
+    if (ap.leftLeg) ap.leftLeg.rotation.x = -swing;
+    if (ap.rightLeg) ap.rightLeg.rotation.x = swing;
+    if (ap.leftLowerLeg) ap.leftLowerLeg.rotation.x = 0.06 + Math.max(0, swing) * 0.92;
+    if (ap.rightLowerLeg) ap.rightLowerLeg.rotation.x = 0.06 + Math.max(0, -swing) * 0.92;
+
+    const reachingHunter =
+      isChase &&
+      !friendly &&
+      (archetype === 'skin_stealer' ||
+        archetype === 'wretch' ||
+        archetype === 'bacteria' ||
+        archetype === 'partygoer');
+
+    if (reachingHunter) {
+      // 獲物を掴みにかかる不気味な前伸ばしモーション
+      if (ap.leftArm) ap.leftArm.rotation.x = -0.95 + swing * 0.45;
+      if (ap.rightArm) ap.rightArm.rotation.x = -0.95 - swing * 0.45;
+      if (ap.leftForearm) ap.leftForearm.rotation.x = -0.32 - Math.abs(Math.sin(animTime)) * 0.22;
+      if (ap.rightForearm) ap.rightForearm.rotation.x = -0.32 - Math.abs(Math.cos(animTime)) * 0.22;
+    } else {
+      const armBase = isUrgent ? -0.28 : -0.06;
+      if (ap.leftArm) ap.leftArm.rotation.x = swing * 0.68 + armBase;
+      if (ap.rightArm) ap.rightArm.rotation.x = -swing * 0.68 + armBase;
+      if (ap.leftForearm) ap.leftForearm.rotation.x = -0.2 - Math.max(0, -swing) * 0.55;
+      if (ap.rightForearm) ap.rightForearm.rotation.x = -0.2 - Math.max(0, swing) * 0.55;
+    }
+
+    if (ap.torso) {
+      const breath = 1 + Math.sin(elapsed * (isUrgent ? 7.2 : 2.8) + phase) * 0.032;
+      ap.torso.scale.set(breath, 1, breath);
+      const baseLean = ap.baseTorsoX ?? 0;
+      const chaseLean = isChase && !friendly ? 0.16 : 0;
+      ap.torso.rotation.x = baseLean + chaseLean + Math.sin(animTime * 2) * 0.025 * moveAmp;
+      ap.torso.rotation.y = -Math.sin(animTime) * 0.09 * moveAmp;
+      ap.torso.rotation.z = Math.sin(animTime) * 0.045 * moveAmp;
+    }
+
+    if (ap.head) {
+      const isHorrorTwitcher =
+        !friendly &&
+        (archetype === 'bacteria' ||
+          archetype === 'skin_stealer' ||
+          archetype === 'wretch' ||
+          archetype === 'duller');
+      const twitchTrigger = Math.sin(elapsed * 17.3 + phase * 3.1) * Math.sin(elapsed * 5.7 + phase);
+      const twitch = isHorrorTwitcher && twitchTrigger > 0.86 ? (twitchTrigger - 0.86) * 2.2 : 0;
+      ap.head.rotation.z = Math.sin(elapsed * 2.1 + phase) * 0.08 + twitch;
+      ap.head.rotation.x = (isChase && !friendly ? -0.1 : 0) + Math.sin(elapsed * 3.0 + phase) * 0.055;
+      ap.head.rotation.y = Math.sin(elapsed * 1.4 + phase) * 0.07;
+    }
+
+    if (ap.jaw) {
+      ap.jaw.rotation.x = isChase
+        ? 0.22 + Math.abs(Math.sin(elapsed * 6.8 + phase)) * 0.28
+        : 0.05 + Math.sin(elapsed * 2.0 + phase) * 0.05;
+    }
+
+    if (ap.extraLimbs) {
+      ap.extraLimbs.forEach((limb, idx) => {
+        limb.rotation.z = Math.sin(elapsed * 4.5 + phase + idx * 1.2) * 0.32;
+        limb.rotation.x = Math.cos(elapsed * 3.8 + phase + idx * 1.4) * 0.26;
+      });
+    }
+
+    if (ap.aura) {
+      const pulse = 1 + Math.sin(elapsed * 3.6 + phase) * 0.12;
+      ap.aura.scale.set(pulse * 0.8, pulse * 1.45, pulse * 0.8);
+    }
+
+    return doubleStep * (isUrgent ? 0.14 : 0.075) * moveAmp;
+  }
+
+  // Fallback for classic models without animParts
+  if ((archetype === 'deathmoth' || archetype === 'jerry') && wings) {
+    const flap = Math.sin(elapsed * 18 + phase) * 0.65;
+    wings[0].rotation.y = flap;
+    wings[1].rotation.y = -flap;
+    return (archetype === 'jerry' ? 1.15 : 0.65) + Math.sin(elapsed * 4.5 + phase) * 0.25;
+  }
+  if (archetype === 'smiler') {
+    return 0.35 + Math.sin(elapsed * 3.0 + phase) * 0.18;
+  }
+  return Math.abs(Math.sin(animTime)) * (isUrgent ? 0.15 : 0.08) * moveAmp;
+}
+
 /** 図鑑用：ゲーム内の歩行アニメーションをそのまま再生 */
 export function animateEnemyWalkPreview(
   model: EnemyPreviewModel,
   entityId: string,
   elapsed: number,
 ): void {
-  const strideFreq = 5.4;
-  const strideAmp = 0.4;
-  const swing = Math.sin(elapsed * strideFreq) * strideAmp;
-
-  const ap = model.animParts;
-  if (ap) {
-    if (ap.leftLeg) ap.leftLeg.rotation.x = -swing;
-    if (ap.rightLeg) ap.rightLeg.rotation.x = swing;
-    if (ap.leftLowerLeg) ap.leftLowerLeg.rotation.x = 0.08 + Math.max(0, swing) * 0.85;
-    if (ap.rightLowerLeg) ap.rightLowerLeg.rotation.x = 0.08 + Math.max(0, -swing) * 0.85;
-    if (ap.leftArm) ap.leftArm.rotation.x = swing * 0.65 - 0.05;
-    if (ap.rightArm) ap.rightArm.rotation.x = -swing * 0.65 - 0.05;
-    if (ap.leftForearm) ap.leftForearm.rotation.x = -0.22 - Math.max(0, -swing) * 0.45;
-    if (ap.rightForearm) ap.rightForearm.rotation.x = -0.22 - Math.max(0, swing) * 0.45;
-    if (ap.head) {
-      ap.head.rotation.z = Math.sin(elapsed * 2.2) * 0.09;
-      ap.head.rotation.x = Math.sin(elapsed * 3.1) * 0.06;
-    }
-    if (ap.torso) {
-      const breath = 1 + Math.sin(elapsed * 3.2) * 0.035;
-      ap.torso.scale.set(breath, 1, breath);
-      ap.torso.rotation.z = Math.sin(elapsed * strideFreq) * 0.035;
-    }
-    if (ap.extraLimbs) {
-      ap.extraLimbs.forEach((limb, idx) => {
-        limb.rotation.z = Math.sin(elapsed * 4.8 + idx * 1.1) * 0.65;
-        limb.rotation.x = Math.cos(elapsed * 4.2 + idx * 1.3) * 0.65;
-      });
-    }
-    if (ap.aura) {
-      const pulse = 1 + Math.sin(elapsed * 4.5) * 0.12;
-      ap.aura.scale.setScalar(pulse);
-    }
+  if (entityId === 'level7_fish' && model.fishTail) {
+    model.fishTail.rotation.y = Math.sin(elapsed * 6.5) * 0.45;
+    model.group.position.y = Math.sin(elapsed * 2.8) * 0.08;
+    return;
   }
 
-  if ((entityId === 'deathmoth' || entityId === 'jerry') && model.wings) {
-    const flap = Math.sin(elapsed * 16) * 0.62;
-    model.wings[0].rotation.y = flap;
-    model.wings[1].rotation.y = -flap;
+  const yOffset = applyEnemyPoseAnimation({
+    archetype: entityId,
+    animParts: model.animParts,
+    wings: model.wings,
+    animTime: elapsed * 5.6,
+    elapsed,
+    phase: 0,
+    state: 'wander',
+    moveIntensity: 1.0,
+    friendly:
+      entityId === 'faceling' ||
+      entityId === 'kitty' ||
+      entityId === 'blanche' ||
+      entityId === 'jerry' ||
+      entityId === 'partypooper' ||
+      entityId === 'game_master',
+  });
+  // 図鑑プレビューでは枠の中央に収まるよう高浮遊オフセットを抑える
+  if (entityId === 'deathmoth' || entityId === 'jerry') {
     model.group.position.y = Math.sin(elapsed * 4.2) * 0.14;
   } else if (entityId === 'smiler' || entityId === 'shadow') {
     model.group.position.y = Math.sin(elapsed * 3.0) * 0.12;
-  } else if (entityId === 'level7_fish' && model.fishTail) {
-    model.fishTail.rotation.y = Math.sin(elapsed * 6.5) * 0.45;
-    model.group.position.y = Math.sin(elapsed * 2.8) * 0.08;
   } else {
-    model.group.position.y = Math.abs(Math.sin(elapsed * strideFreq)) * 0.09;
+    model.group.position.y = yOffset;
   }
 }

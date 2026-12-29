@@ -1,5 +1,6 @@
 import type { PlayerState } from '@backrooms/shared';
 import * as THREE from 'three';
+import { buildHazmatPlayerAvatar } from './HazmatAvatar';
 
 interface AvatarRig {
   bodyPivot: THREE.Group;
@@ -44,9 +45,6 @@ interface LocalBroadcastPacket {
   yaw: number;
   isDowned?: boolean;
 }
-
-const JACKET_COLORS = [0x2563eb, 0x0f766e, 0xd97706, 0x7c3aed, 0xbe123c, 0x334155, 0x15803d];
-const HAIR_COLORS = [0x1c1917, 0x451a03, 0x713f12, 0x292524, 0x3f2e21];
 
 export class RemotePlayerManager {
   readonly root = new THREE.Group();
@@ -324,126 +322,7 @@ export class RemotePlayerManager {
   }
 
   private buildRealisticHumanAvatar(name: string): { group: THREE.Group; rig: AvatarRig } {
-    const group = new THREE.Group();
-    let hash = 0;
-    for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.68 });
-    const hairMat = new THREE.MeshStandardMaterial({
-      color: HAIR_COLORS[hash % HAIR_COLORS.length],
-      roughness: 0.85,
-    });
-    const jacketMat = new THREE.MeshStandardMaterial({
-      color: JACKET_COLORS[hash % JACKET_COLORS.length],
-      roughness: 0.72,
-    });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.65 });
-    const packMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.78 });
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-
-    const bodyPivot = new THREE.Group();
-    bodyPivot.position.y = 0.86; // 腰の高さ
-    group.add(bodyPivot);
-
-    // 胴体（ジャケット＋シャツ襟＋腰ベルト＋背中のバックパック）
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.24), jacketMat);
-    torso.position.y = 0.28;
-    bodyPivot.add(torso);
-
-    const chestStripe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.52, 0.25), shirtMat);
-    chestStripe.position.set(0, 0.28, -0.005);
-    bodyPivot.add(chestStripe);
-
-    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.22), pantsMat);
-    pelvis.position.y = -0.04;
-    bodyPivot.add(pelvis);
-
-    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.16), packMat);
-    backpack.position.set(0, 0.3, 0.19);
-    bodyPivot.add(backpack);
-
-    // 首＋リアルな頭部（髪・耳・目・眉）
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.12, 10), skinMat);
-    neck.position.y = 0.61;
-    bodyPivot.add(neck);
-
-    const headGroup = new THREE.Group();
-    headGroup.position.y = 0.66;
-    bodyPivot.add(headGroup);
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), skinMat);
-    head.position.y = 0.12;
-    head.scale.set(0.95, 1.06, 0.98);
-    headGroup.add(head);
-
-    const hairCap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.155, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
-      hairMat,
-    );
-    hairCap.position.set(0, 0.135, 0.015);
-    headGroup.add(hairCap);
-
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), skinMat);
-      ear.position.set(side * 0.138, 0.11, 0);
-      headGroup.add(ear);
-
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.017, 8, 8), eyeMat);
-      eye.position.set(side * 0.052, 0.125, -0.128);
-      headGroup.add(eye);
-    }
-
-    // 関節付きの腕（肩→上腕→肘→前腕→手）
-    const makeArm = (side: -1 | 1) => {
-      const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.27, 0.52, 0);
-      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.05, 0.29, 10), jacketMat);
-      upper.position.y = -0.14;
-      shoulder.add(upper);
-
-      const elbow = new THREE.Group();
-      elbow.position.y = -0.28;
-      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.04, 0.26, 10), jacketMat);
-      fore.position.y = -0.13;
-      elbow.add(fore);
-
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 8), skinMat);
-      hand.position.y = -0.27;
-      elbow.add(hand);
-
-      shoulder.add(elbow);
-      bodyPivot.add(shoulder);
-      return { shoulder, elbow };
-    };
-    const lArm = makeArm(-1);
-    const rArm = makeArm(1);
-
-    // 関節付きの脚（股関節→太もも→膝→すね→靴）
-    const makeLeg = (side: -1 | 1) => {
-      const hip = new THREE.Group();
-      hip.position.set(side * 0.11, -0.06, 0);
-      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.064, 0.4, 10), pantsMat);
-      thigh.position.y = -0.2;
-      hip.add(thigh);
-
-      const knee = new THREE.Group();
-      knee.position.y = -0.4;
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.048, 0.38, 10), pantsMat);
-      shin.position.y = -0.19;
-      knee.add(shin);
-
-      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.22), shoeMat);
-      shoe.position.set(0, -0.39, -0.04);
-      knee.add(shoe);
-
-      hip.add(knee);
-      bodyPivot.add(hip);
-      return { hip, knee };
-    };
-    const lLeg = makeLeg(-1);
-    const rLeg = makeLeg(1);
+    const { group, rig } = buildHazmatPlayerAvatar({ seedName: name });
 
     // ネームプレート（うずくまり時は赤黄バッジに自動更新）
     const labelCanvas = document.createElement('canvas');
@@ -463,16 +342,7 @@ export class RemotePlayerManager {
     return {
       group,
       rig: {
-        bodyPivot,
-        headGroup,
-        leftArm: lArm.shoulder,
-        rightArm: rArm.shoulder,
-        leftForearm: lArm.elbow,
-        rightForearm: rArm.elbow,
-        leftLeg: lLeg.hip,
-        rightLeg: rLeg.hip,
-        leftShin: lLeg.knee,
-        rightShin: rLeg.knee,
+        ...rig,
         labelSprite,
         labelCanvas,
         labelTex,

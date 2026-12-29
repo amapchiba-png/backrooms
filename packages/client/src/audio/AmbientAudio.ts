@@ -4,9 +4,24 @@ export class AmbientAudio {
   private volumeScale = 0.75;
   private staticGain: GainNode | null = null;
   private staticStarted = false;
+  private noiseBuffer: AudioBuffer | null = null;
 
   setVolume(vol: number): void {
     this.volumeScale = Math.max(0, Math.min(1, vol));
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
+      return this.noiseBuffer;
+    }
+    const len = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    this.noiseBuffer = buf;
+    return buf;
   }
 
   /**
@@ -25,14 +40,8 @@ export class AmbientAudio {
 
     if (!this.staticStarted) {
       this.staticStarted = true;
-      const sampleRate = this.ctx.sampleRate;
-      const buf = this.ctx.createBuffer(1, sampleRate * 2, sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < data.length; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
       const src = this.ctx.createBufferSource();
-      src.buffer = buf;
+      src.buffer = this.getNoiseBuffer(this.ctx);
       src.loop = true;
 
       const filter = this.ctx.createBiquadFilter();
@@ -58,7 +67,9 @@ export class AmbientAudio {
   private ensureContext(): AudioContext | null {
     if (this.muted) return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
@@ -66,6 +77,37 @@ export class AmbientAudio {
       void this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  private playFilteredNoise(
+    duration: number,
+    filterType: BiquadFilterType,
+    freqStart: number,
+    freqEnd: number,
+    gainPeak: number,
+    q = 1.0,
+  ): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(freqStart, now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+
+    const g = ctx.createGain();
+    const peak = Math.max(0.0001, gainPeak * this.volumeScale);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(peak, now + Math.min(0.04, duration * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(ctx.destination);
+    src.start(now, Math.random() * 0.5, duration + 0.02);
   }
 
   playTone(freq: number, duration = 0.12, type: OscillatorType = 'sine', gain = 0.08): void {
@@ -94,7 +136,104 @@ export class AmbientAudio {
   }
 
   playFlashlightClick(): void {
-    this.playTone(950, 0.04, 'square', 0.05);
+    this.playFilteredNoise(0.045, 'highpass', 2400, 1200, 0.14, 1.5);
+    this.playTone(1050, 0.035, 'square', 0.045);
+  }
+
+  /** エレベーターの重厚な電動スライド扉音（約1.9秒） */
+  playElevatorDoor(closing: boolean): void {
+    // 機械モーターの低いうなり＋金属レールのスライド摩擦音
+    this.playFilteredNoise(1.85, 'bandpass', closing ? 420 : 320, closing ? 210 : 520, 0.13, 1.8);
+    this.playTone(closing ? 135 : 115, 1.75, 'sawtooth', 0.028);
+    // 閉まりきり / 開ききりのガチャン音
+    setTimeout(() => {
+      this.playFilteredNoise(0.14, 'lowpass', 520, 110, 0.22, 0.8);
+      this.playTone(closing ? 88 : 112, 0.15, 'triangle', 0.11);
+    }, 1780);
+  }
+
+  /** エレベーターの到着・解錠チャイム「ピンポーン♪」 */
+  playElevatorChime(): void {
+    this.playTone(880, 0.32, 'sine', 0.11);
+    setTimeout(() => this.playTone(659.25, 0.48, 'sine', 0.11), 220);
+  }
+
+  /** 避難部屋（シェルター）の重い金属扉の開閉音 */
+  playShelterDoor(closing: boolean): void {
+    this.playFilteredNoise(1.2, 'bandpass', closing ? 580 : 420, closing ? 260 : 620, 0.15, 1.4);
+    this.playTone(closing ? 160 : 140, 0.9, 'triangle', 0.04);
+    setTimeout(() => {
+      // 重いラッチが掛かるガシャン音
+      this.playFilteredNoise(0.16, 'lowpass', 720, 140, 0.24, 0.9);
+      this.playTone(closing ? 95 : 130, 0.14, 'square', 0.06);
+    }, 1150);
+  }
+
+  /** 鍵を拾った時の金属ジャラッ＆キラッ音 */
+  playKeyPickup(): void {
+    this.playTone(1760, 0.08, 'sine', 0.08);
+    setTimeout(() => this.playTone(2349, 0.1, 'sine', 0.08), 55);
+    setTimeout(() => this.playTone(3136, 0.14, 'triangle', 0.07), 110);
+    this.playFilteredNoise(0.12, 'highpass', 3600, 2200, 0.09, 2.0);
+  }
+
+  /** 鍵穴に鍵を差し込んで回すガチャッ音 */
+  playKeyInsert(): void {
+    this.playFilteredNoise(0.09, 'bandpass', 2200, 1400, 0.15, 2.2);
+    this.playTone(920, 0.06, 'square', 0.05);
+    setTimeout(() => {
+      this.playFilteredNoise(0.11, 'bandpass', 1500, 900, 0.17, 1.6);
+      this.playTone(540, 0.09, 'triangle', 0.08);
+    }, 130);
+  }
+
+  /** 重い扉の解錠音 */
+  playDoorUnlock(): void {
+    this.playKeyInsert();
+    setTimeout(() => {
+      this.playFilteredNoise(0.35, 'lowpass', 620, 140, 0.22, 1.0);
+      this.playTone(130, 0.28, 'triangle', 0.1);
+      this.playElevatorChime();
+    }, 240);
+  }
+
+  /** 施錠・ハズレ扉のガタガタッ音 */
+  playDoorLocked(): void {
+    this.playFilteredNoise(0.08, 'bandpass', 600, 240, 0.18, 1.4);
+    this.playTone(125, 0.07, 'square', 0.06);
+    setTimeout(() => {
+      this.playFilteredNoise(0.09, 'bandpass', 540, 200, 0.18, 1.4);
+      this.playTone(108, 0.08, 'square', 0.06);
+    }, 110);
+  }
+
+  /** 段ボール箱を開けるバリバリ音 */
+  playCardboardOpen(): void {
+    this.playFilteredNoise(0.24, 'bandpass', 1400, 680, 0.18, 1.1);
+    setTimeout(() => {
+      this.playFilteredNoise(0.18, 'bandpass', 1800, 950, 0.14, 1.2);
+    }, 120);
+  }
+
+  /** 歩行・ダッシュ時の自然な足音 */
+  playFootstep(sprinting: boolean): void {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+    const pitch = (sprinting ? 210 : 175) + (Math.random() - 0.5) * 35;
+    this.playFilteredNoise(
+      sprinting ? 0.07 : 0.085,
+      'lowpass',
+      sprinting ? 620 : 420,
+      110,
+      sprinting ? 0.12 : 0.075,
+      0.8,
+    );
+    this.playTone(pitch, 0.045, 'sine', sprinting ? 0.035 : 0.022);
+  }
+
+  /** コイン獲得・投入時のチャリン音 */
+  playCoin(): void {
+    this.playTone(1568, 0.08, 'sine', 0.08);
+    setTimeout(() => this.playTone(2093, 0.16, 'sine', 0.08), 65);
   }
 
   playAxolotlRescue(): void {
