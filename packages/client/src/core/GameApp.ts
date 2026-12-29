@@ -2997,6 +2997,7 @@ export class GameApp {
     if (this.menuSquadRoot.visible) {
       this.menuSquadRoot.visible = false;
       this.levels.setCeilingVisible(true);
+      this.audio.stopRadioVoice();
     }
 
     if (this.isSpectating) {
@@ -3907,13 +3908,25 @@ export class GameApp {
     this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${spec.label} — チーム3人で探索中`;
     this.menuStatusHoldTimer = 2.6;
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
-    this.mainMenu.pushMovieDialogue(
+    this.sayMenuSquadLine(
       'Hazmat-1',
       `次のエリア「${spec.label}」に入ったぞ！みんな固まって進もう`,
       'normal',
     );
     this.menuChatTimer = 3.8;
     this.menuExplorerInitialized = true;
+  }
+
+  private sayMenuSquadLine(
+    speaker: string,
+    text: string,
+    tone: 'normal' | 'alert' | 'item' = 'normal',
+  ): void {
+    this.mainMenu.pushMovieDialogue(speaker, text, tone);
+    // メインメニューが表示中で全画面モーダルが開いていない時だけ音声再生
+    if (this.mode === 'menu' && !this.isFullscreenModalCovering3D()) {
+      this.audio.speakRadioLine(speaker, text, tone);
+    }
   }
 
   private updateMenuExplorerMovie(dt: number): void {
@@ -3947,7 +3960,7 @@ export class GameApp {
     const exitPos = this.levels.getExitPosition();
     const distToExit = Math.hypot(leader.pos.x - exitPos.x, leader.pos.z - exitPos.z);
     if (this.menuStageTimer >= 24 || distToExit < 2.2) {
-      this.mainMenu.pushMovieDialogue('Hazmat-2', '出口を見つけた！次のステージへ急ごう！', 'item');
+      this.sayMenuSquadLine('Hazmat-2', '出口を見つけた！次のステージへ急ごう！', 'item');
       this.initMenuMovieStage(this.menuStageIndex + 1);
       return;
     }
@@ -3976,7 +3989,7 @@ export class GameApp {
           ['Hazmat-3', 'スタミナ温存して！こっちの通路に逃げ込もう！'],
         ];
         const [spk, txt] = panicLines[Math.floor(Math.random() * panicLines.length)];
-        this.mainMenu.pushMovieDialogue(spk, txt, 'alert');
+        this.sayMenuSquadLine(spk, txt, 'alert');
       }
     }
 
@@ -3987,7 +4000,7 @@ export class GameApp {
       this.enemies.repelEnemy(enemyRes.caughtBy, this.levels);
       this.menuStatusBanner = `🩹 ${victim.name} が敵に襲われてうずくまった！仲間が駆けつけて救助中…`;
       this.menuStatusHoldTimer = 3.2;
-      this.mainMenu.pushMovieDialogue(victim.name, 'くっ…やられた、動けない…！誰か助けて！', 'alert');
+      this.sayMenuSquadLine(victim.name, 'くっ…やられた、動けない…！誰か助けて！', 'alert');
       const rescuer = this.menuExplorers.find((m) => m !== victim)?.name ?? 'Hazmat-3';
       this.mainMenu.pushMovieDialogue(rescuer, '今行く！医療キットで直ぐに治すから待ってて！', 'normal');
     }
@@ -4014,7 +4027,7 @@ export class GameApp {
         if (m.downedTimer <= 0) {
           this.menuStatusBanner = `💖 ${m.name} が仲間の治療で復活！探索を再開！`;
           this.menuStatusHoldTimer = 2.0;
-          this.mainMenu.pushMovieDialogue(m.name, 'ありがとう、助かったよ！先へ進もう！', 'item');
+          this.sayMenuSquadLine(m.name, 'ありがとう、助かったよ！先へ進もう！', 'item');
         }
         return;
       }
@@ -4068,7 +4081,7 @@ export class GameApp {
                 : 'アイテム';
         this.menuStatusBanner = `🎒 ${m.name} が「${label}」をゲット！`;
         this.menuStatusHoldTimer = 2.2;
-        this.mainMenu.pushMovieDialogue(m.name, `おっ、「${label}」を見つけたよ！回収しておくね`, 'item');
+        this.sayMenuSquadLine(m.name, `おっ、「${label}」を見つけたよ！回収しておくね`, 'item');
       }
 
       m.group.position.copy(m.pos);
@@ -4109,7 +4122,7 @@ export class GameApp {
         ['Hazmat-3', '正気度が減ったらアーモンドウォーター飲もうな'],
       ];
       const [spk, txt] = ambientLines[Math.floor(Math.random() * ambientLines.length)];
-      this.mainMenu.pushMovieDialogue(spk, txt, 'normal');
+      this.sayMenuSquadLine(spk, txt, 'normal');
     }
 
     if (this.menuStatusHoldTimer <= 0) {

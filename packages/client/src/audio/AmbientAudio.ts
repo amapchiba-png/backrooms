@@ -246,6 +246,59 @@ export class AmbientAudio {
     this.playTone(110, 0.25, 'sawtooth', 0.1);
   }
 
+  /** 無線機（トランシーバー）の軽い発信音＋日本語音声合成で探索員の声を再生 */
+  speakRadioLine(speaker: string, text: string, tone: 'normal' | 'alert' | 'item' = 'normal'): void {
+    if (this.muted || this.volumeScale <= 0.02) return;
+    // 無線機の「ピッ・ザッ」発信音（AudioContextが既に起動済みなら鳴る）
+    if (this.ctx && this.ctx.state === 'running') {
+      this.playTone(tone === 'alert' ? 1280 : 980, 0.045, 'square', 0.028);
+      this.playFilteredNoise(0.06, 'bandpass', 2400, 1600, 0.045, 2.0);
+    }
+
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      const synth = window.speechSynthesis;
+      if (synth.speaking) {
+        // すでに前のセリフを喋っている途中なら緊急セリフのみ割り込む
+        if (tone !== 'alert') return;
+        synth.cancel();
+      }
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'ja-JP';
+      utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.85));
+      // 3人の隊員ごとに声の高さ・速さを変えて掛け合い感を演出
+      if (speaker === 'Hazmat-1') {
+        utter.pitch = tone === 'alert' ? 1.02 : 0.9;
+        utter.rate = tone === 'alert' ? 1.18 : 1.04;
+      } else if (speaker === 'Hazmat-2') {
+        utter.pitch = tone === 'alert' ? 1.26 : 1.16;
+        utter.rate = tone === 'alert' ? 1.22 : 1.08;
+      } else {
+        utter.pitch = tone === 'alert' ? 1.12 : 1.02;
+        utter.rate = tone === 'alert' ? 1.16 : 1.02;
+      }
+      const voices = synth.getVoices();
+      const jaVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
+      if (jaVoices.length > 0) {
+        const idx = speaker === 'Hazmat-1' ? 0 : speaker === 'Hazmat-2' ? 1 : 2;
+        utter.voice = jaVoices[idx % jaVoices.length];
+      }
+      synth.speak(utter);
+    } catch {
+      // Ignore speech synthesis errors on unsupported environments
+    }
+  }
+
+  stopRadioVoice(): void {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
   playLevelClear(): void {
     this.playTone(440, 0.12, 'sine', 0.09);
     setTimeout(() => this.playTone(554, 0.12, 'sine', 0.09), 100);
