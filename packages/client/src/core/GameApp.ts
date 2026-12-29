@@ -249,6 +249,8 @@ export class GameApp {
   private menuPovLookPitchTarget = 0;
   private menuChatTimer = 1.6;
   private menuPanicSpokenCooldown = 0;
+  private menuCaughtCooldown = 0;
+  private menuSpeechHardTimeout = 0;
   private menuPersonalityShiftTimer = 18;
   private menuItemUseCooldown = 4;
   private menuSafeRestTimer = 0;
@@ -4134,6 +4136,7 @@ export class GameApp {
     this.menuSpokenNearExit = false;
     this.menuSafeRestTimer = 0;
     this.menuSafeRestCooldown = 12;
+    this.menuCaughtCooldown = 4.0;
     this.menuLockedGoalPos = null;
     this.menuGoalSwitchCooldown = 0;
     this.menuStuckCheckTimer = 1.6;
@@ -4289,6 +4292,7 @@ export class GameApp {
     const speedFactor = 1 / (1 + rateBoost);
     const estSec = Math.max(1.1, Math.min(7.0, (next.text.length * 0.13 + 0.85) * speedFactor));
     this.menuNextTurnTimer = estSec;
+    this.menuSpeechHardTimeout = 12.0;
 
     const member = this.menuExplorers.find((m) => m.name === next.speaker);
     const resolvedEmotion =
@@ -5062,6 +5066,9 @@ export class GameApp {
     if (this.menuPanicSpokenCooldown > 0) {
       this.menuPanicSpokenCooldown = Math.max(0, this.menuPanicSpokenCooldown - dt);
     }
+    if (this.menuCaughtCooldown > 0) {
+      this.menuCaughtCooldown = Math.max(0, this.menuCaughtCooldown - dt);
+    }
     if (this.menuItemUseCooldown > 0) {
       this.menuItemUseCooldown = Math.max(0, this.menuItemUseCooldown - dt);
     }
@@ -5103,10 +5110,12 @@ export class GameApp {
       }
     }
 
-    // 会話（掛け合い）の進行：1セリフ言い切ったら次へ！また話し合い中ならたまに別の話題へ乗り移る！
+    // 会話（掛け合い）の進行：実際の音声が喋り終わるまで絶対に次のテキストへ進まず、声と画面を100%同期させる！
     if (this.menuConversationActive) {
       this.menuNextTurnTimer -= dt;
-      if (this.menuNextTurnTimer <= 0) {
+      this.menuSpeechHardTimeout = Math.max(0, this.menuSpeechHardTimeout - dt);
+      const stillSpeaking = this.audio.isRadioSpeaking() && this.menuSpeechHardTimeout > 0;
+      if (this.menuNextTurnTimer <= 0 && !stillSpeaking) {
         if (this.menuConversationIsChatter && this.menuConversationQueue.length >= 2 && Math.random() < 0.22) {
           const nextTopic = this.pickRandomChatterConversation();
           const pivotSpeaker = nextTopic[0]?.speaker ?? 'Hazmat-2';
@@ -5621,32 +5630,46 @@ export class GameApp {
       }
     }
 
-    // 誰かが敵に捕まったらうずくまり演出（4.5秒後に仲間が救助して復帰）
+    // 誰かが敵に捕まったらうずくまり演出（連続捕まり＆全員ロックを完全防止！10秒クールダウン＆敵を遠方へ確実に追い払う）
+    const anyoneDowned = this.menuExplorers.some((m) => m.downedTimer > 0);
     if (enemyRes.caughtBy) {
-      const victim = this.menuExplorers.find((m) => m.downedTimer <= 0) ?? leader;
-      victim.downedTimer = 4.5;
       this.enemies.repelEnemy(enemyRes.caughtBy, this.levels);
-      this.menuStatusBanner = `🩹 ${victim.name} が敵に襲われてうずくまった！仲間が駆けつけて救助中…`;
-      this.menuStatusHoldTimer = 3.2;
-      const downedLines = [
-        'くっ…やられた、動けない…！誰か助けて！',
-        'ううっ、うずくまっちゃった！メディキット持ってない！？',
-        'ごめん、捕まった…！誰かすぐ助けに来てくれ！',
-      ];
-      const rescueLines = [
-        '今行く！メディキットで即治すから待ってて！',
-        'しっかりしろ！すぐそっちに駆けつけるぞ！',
-        '敵は追い払った！今すぐ治療するからな！',
-      ];
-      const rescuer = this.menuExplorers.find((m) => m !== victim)?.name ?? 'Hazmat-3';
-      this.startMenuConversation(
-        [
-          { speaker: victim.name, text: downedLines[Math.floor(Math.random() * downedLines.length)], tone: 'alert', emotion: 'scared' },
-          { speaker: rescuer, text: rescueLines[Math.floor(Math.random() * rescueLines.length)], tone: 'normal', emotion: 'alert' },
-        ],
-        false,
-        true,
-      );
+      // 敵を確実にチームから18m以上離れた場所へ押し戻して連続キャッチを防ぐ
+      const awayX = enemyRes.caughtBy.position.x - leader.pos.x;
+      const awayZ = enemyRes.caughtBy.position.z - leader.pos.z;
+      const awayLen = Math.hypot(awayX, awayZ) || 1;
+      if (awayLen < 16) {
+        enemyRes.caughtBy.position.x = leader.pos.x + (awayX / awayLen) * 20;
+        enemyRes.caughtBy.position.z = leader.pos.z + (awayZ / awayLen) * 20;
+        this.levels.resolveCollision(enemyRes.caughtBy.position, 0.5);
+      }
+
+      if (this.menuCaughtCooldown <= 0 && !anyoneDowned) {
+        this.menuCaughtCooldown = 11.0;
+        const victim = this.menuExplorers.find((m) => m.downedTimer <= 0) ?? leader;
+        victim.downedTimer = 5.2;
+        this.menuStatusBanner = `🩹 ${victim.name} が敵に襲われてうずくまった！仲間が駆けつけて救助中…`;
+        this.menuStatusHoldTimer = 3.2;
+        const downedLines = [
+          'くっ…やられた、動けない…！誰か助けて！',
+          'ううっ、うずくまっちゃった！メディキット持ってない！？',
+          'ごめん、捕まった…！誰かすぐ助けに来てくれ！',
+        ];
+        const rescueLines = [
+          '今行く！メディキットで即治すから待ってて！',
+          'しっかりしろ！すぐそっちに駆けつけるぞ！',
+          '敵は追い払った！今すぐ治療するからな！',
+        ];
+        const rescuer = this.menuExplorers.find((m) => m !== victim)?.name ?? 'Hazmat-3';
+        this.startMenuConversation(
+          [
+            { speaker: victim.name, text: downedLines[Math.floor(Math.random() * downedLines.length)], tone: 'alert', emotion: 'scared' },
+            { speaker: rescuer, text: rescueLines[Math.floor(Math.random() * rescueLines.length)], tone: 'normal', emotion: 'alert' },
+          ],
+          false,
+          true,
+        );
+      }
     }
 
     // 4. 各プレイヤーの移動・アイテム獲得＆実使用・うずくまり/歩行アニメーション
@@ -5703,20 +5726,30 @@ export class GameApp {
         m.group.position.copy(m.pos);
         m.group.rotation.y = m.yaw;
         const r = m.rig;
-        r.bodyPivot.position.y = 0.42;
-        r.bodyPivot.rotation.x = 0.72;
-        r.leftLeg.rotation.x = -1.35;
-        r.rightLeg.rotation.x = -1.35;
-        r.leftShin.rotation.x = 2.15;
-        r.rightShin.rotation.x = 2.15;
-        r.leftArm.rotation.x = -1.2;
-        r.rightArm.rotation.x = -1.2;
+        // 正しい前かがみの「うずくまり」姿勢（後ろ反りにならない！）
+        r.bodyPivot.position.y = 0.45;
+        r.bodyPivot.rotation.set(-0.68, 0, 0);
+        r.leftLeg.rotation.x = 1.25;
+        r.rightLeg.rotation.x = 1.25;
+        r.leftShin.rotation.x = -2.1;
+        r.rightShin.rotation.x = -2.1;
+        r.leftArm.rotation.x = 1.1;
+        r.rightArm.rotation.x = 1.1;
+        r.leftForearm.rotation.x = 0.8;
+        r.rightForearm.rotation.x = 0.8;
+        r.headGroup.rotation.set(0.42, 0, 0);
         if (r.drinkBottle) r.drinkBottle.visible = false;
         if (r.medkitBox) r.medkitBox.visible = false;
+        if (r.playPad) r.playPad.visible = false;
+        const isBeingHealed = Boolean(
+          healer && Math.hypot(healer.pos.x - m.pos.x, healer.pos.z - m.pos.z) < 2.2,
+        );
         if (r.reviveHalo) {
-          r.reviveHalo.visible = true;
-          const s = 0.92 + Math.sin(this.elapsed * 8) * 0.14;
-          r.reviveHalo.scale.set(s, s, 1);
+          r.reviveHalo.visible = isBeingHealed;
+          if (isBeingHealed) {
+            const s = 0.92 + Math.sin(this.elapsed * 8) * 0.14;
+            r.reviveHalo.scale.set(s, s, 1);
+          }
         }
         if (m.downedTimer <= 0) {
           if (r.reviveHalo) r.reviveHalo.visible = false;
@@ -6016,7 +6049,7 @@ export class GameApp {
           r.headGroup.rotation.y = Math.sin(this.elapsed * 3) * 0.1;
           r.headGroup.rotation.z = 0;
         } else if (m.itemUseAnimKind === 'heal') {
-          // 蘇生・医療キット手当て：しゃがみ込んで左手に3D医療キットを持ち、緑の回復リングで蘇生！
+          // 蘇生・医療キット手当て：前かがみにしゃがみ込んで左手に3D医療キットを持ち、緑の回復リングで蘇生！
           if (r.medkitBox) r.medkitBox.visible = true;
           if (r.reviveHalo) {
             r.reviveHalo.visible = true;
@@ -6024,11 +6057,11 @@ export class GameApp {
             r.reviveHalo.scale.set(s, s, 1);
           }
           r.bodyPivot.position.y = 0.62;
-          r.bodyPivot.rotation.x = 0.42;
-          r.leftLeg.rotation.x = -0.85;
-          r.rightLeg.rotation.x = -0.85;
-          r.leftShin.rotation.x = 1.45;
-          r.rightShin.rotation.x = 1.45;
+          r.bodyPivot.rotation.set(-0.38, 0, 0);
+          r.leftLeg.rotation.x = 0.85;
+          r.rightLeg.rotation.x = 0.85;
+          r.leftShin.rotation.x = -1.45;
+          r.rightShin.rotation.x = -1.45;
           r.leftArm.rotation.x = 1.05 + Math.sin(this.elapsed * 10) * 0.18;
           r.leftArm.rotation.z = -0.15;
           r.leftForearm.rotation.x = 0.68;

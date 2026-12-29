@@ -431,6 +431,16 @@ export class AmbientAudio {
     }
   }
 
+  isRadioSpeaking(): boolean {
+    if (this.muted || this.volumeScale <= 0.02) return false;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    try {
+      return window.speechSynthesis.speaking || window.speechSynthesis.pending;
+    } catch {
+      return false;
+    }
+  }
+
   stopRadioVoice(): void {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
