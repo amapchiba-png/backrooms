@@ -254,6 +254,10 @@ export class GameApp {
   private menuSafeRestTimer = 0;
   private menuSafeRestCooldown = 14;
   private menuCloserTargetCheckTimer = 0;
+  private menuLockedGoalPos: THREE.Vector3 | null = null;
+  private menuGoalSwitchCooldown = 0;
+  private menuStuckCheckTimer = 0;
+  private readonly menuStuckLastPos = new THREE.Vector3();
   private menuConversationQueue: Array<{
     speaker: string;
     text: string;
@@ -4130,6 +4134,10 @@ export class GameApp {
     this.menuSpokenNearExit = false;
     this.menuSafeRestTimer = 0;
     this.menuSafeRestCooldown = 12;
+    this.menuLockedGoalPos = null;
+    this.menuGoalSwitchCooldown = 0;
+    this.menuStuckCheckTimer = 1.6;
+    this.menuStuckLastPos.set(spawn.x, spawnFloorY, spawn.z);
     this.menuLastAnnouncedFloor = Math.round(spawnFloorY / 4.2);
     const offsets: Array<[number, number]> = [
       [0, 0],
@@ -4757,7 +4765,7 @@ export class GameApp {
     ];
     let found = false;
     let expanded = 0;
-    while (queue.length > 0 && expanded < 900) {
+    while (queue.length > 0 && expanded < 2500) {
       const cur = queue.shift()!;
       expanded++;
       if (cur.gx === goal.gx && cur.gz === goal.gz) {
@@ -4880,26 +4888,31 @@ export class GameApp {
       const curFloor = Math.round(member.pos.y / 4.2);
       const targetFloor = Math.round(Math.max(0, targetPos.y - 0.5) / 4.2);
       if (curFloor < targetFloor) {
-        // 上の階へ行くためスロープを経由（0→1Fは東スロープ X=21, Z=-10→+14 ／ 1→2Fは西スロープ X=-21, Z=+14→-10）
+        // 上の階へ行くため、まずスロープ入口の正面に立ってから真っ直ぐ登る（横の壁・ガードレールに突っ込まない！）
         if (curFloor === 0) {
-          const onEastRamp = member.pos.x >= 16.5 && member.pos.x <= 25.5 && member.pos.z >= -12 && member.pos.z <= 15;
-          goalPos = onEastRamp ? new THREE.Vector3(21, 4.2, 16) : new THREE.Vector3(21, 0, -11.5);
+          const insideEastRamp = member.pos.x >= 17.5 && member.pos.x <= 24.5 && member.pos.z >= -13.5 && member.pos.z <= 15.5;
+          const atEastEntrance = Math.hypot(member.pos.x - 21, member.pos.z - -13) < 2.2;
+          goalPos = insideEastRamp || atEastEntrance ? new THREE.Vector3(21, 4.2, 16.5) : new THREE.Vector3(21, 0, -13);
         } else {
-          const onWestRamp = member.pos.x >= -25.5 && member.pos.x <= -16.5 && member.pos.z >= -12 && member.pos.z <= 15;
-          goalPos = onWestRamp ? new THREE.Vector3(-21, 8.4, -12) : new THREE.Vector3(-21, 4.2, 15.5);
+          const insideWestRamp = member.pos.x >= -24.5 && member.pos.x <= -17.5 && member.pos.z >= -13.5 && member.pos.z <= 15.5;
+          const atWestEntrance = Math.hypot(member.pos.x - -21, member.pos.z - 16.5) < 2.2;
+          goalPos = insideWestRamp || atWestEntrance ? new THREE.Vector3(-21, 8.4, -13) : new THREE.Vector3(-21, 4.2, 16.5);
         }
       } else if (curFloor > targetFloor) {
-        // 下の階へ降りるスロープを経由
+        // 下の階へ降りる時も、スロープ入口の正面から真っ直ぐ降りる
         if (curFloor === 2) {
-          const onWestRamp = member.pos.x >= -25.5 && member.pos.x <= -16.5 && member.pos.z >= -12 && member.pos.z <= 15;
-          goalPos = onWestRamp ? new THREE.Vector3(-21, 4.2, 16) : new THREE.Vector3(-21, 8.4, -11.5);
+          const insideWestRamp = member.pos.x >= -24.5 && member.pos.x <= -17.5 && member.pos.z >= -13.5 && member.pos.z <= 15.5;
+          const atWestTop = Math.hypot(member.pos.x - -21, member.pos.z - -13) < 2.2;
+          goalPos = insideWestRamp || atWestTop ? new THREE.Vector3(-21, 4.2, 16.5) : new THREE.Vector3(-21, 8.4, -13);
         } else {
-          const onEastRamp = member.pos.x >= 16.5 && member.pos.x <= 25.5 && member.pos.z >= -12 && member.pos.z <= 15;
-          goalPos = onEastRamp ? new THREE.Vector3(21, 0, -12) : new THREE.Vector3(21, 4.2, 15.5);
+          const insideEastRamp = member.pos.x >= 17.5 && member.pos.x <= 24.5 && member.pos.z >= -13.5 && member.pos.z <= 15.5;
+          const atEastTop = Math.hypot(member.pos.x - 21, member.pos.z - 16.5) < 2.2;
+          goalPos = insideEastRamp || atEastTop ? new THREE.Vector3(21, 0, -13) : new THREE.Vector3(21, 4.2, 16.5);
         }
       } else {
         goalPos = targetPos;
       }
+      this.menuLockedGoalPos = targetPos.clone();
       member.target.set(goalPos.x, goalPos.y, goalPos.z);
       return;
     } else if (this.levels.breakerPanels.some((b) => !b.fixed)) {
@@ -4919,6 +4932,8 @@ export class GameApp {
       // 3. 出口（解錠済みまたはキーパッド位置）
       goalPos = this.levels.getExitPosition();
     }
+
+    this.menuLockedGoalPos = goalPos.clone();
 
     // Level 2（一直線配管）・Level 7（海）・Level 1 Stage 2（オープン駐車場）は迷路グリッドではないため直接目標へ進む
     if (
@@ -4971,6 +4986,9 @@ export class GameApp {
     }
     if (this.menuCloserTargetCheckTimer > 0) {
       this.menuCloserTargetCheckTimer = Math.max(0, this.menuCloserTargetCheckTimer - dt);
+    }
+    if (this.menuGoalSwitchCooldown > 0) {
+      this.menuGoalSwitchCooldown = Math.max(0, this.menuGoalSwitchCooldown - dt);
     }
 
     // 時々3人の誰かの性格が自然に変化する！
@@ -5051,21 +5069,22 @@ export class GameApp {
     if (!leader) return;
 
     // 1. 実際のプレイと同じ攻略ギミックの達成チェック！
-    // (a) Level 1 Stage 1 の色紙発見
+    // (a) Level 1 Stage 1 の色紙発見（赤色・青色・黄色・緑色を違和感なく先に言う！）
     for (const clue of this.levels.colorClues) {
       if (clue.discovered) continue;
       const d = Math.hypot(leader.pos.x - clue.position.x, leader.pos.z - clue.position.z);
       if (d < 2.2) {
         clue.discovered = true;
         const foundCount = this.levels.colorClues.filter((c) => c.discovered).length;
-        const colJp: Record<string, string> = { red: '赤', blue: '青', yellow: '黄', green: '緑' };
-        this.menuStatusBanner = `📝 ${clue.order}番の色紙（${colJp[clue.color] ?? clue.color}）を発見！（${foundCount}/4）`;
+        const colJp: Record<string, string> = { red: '赤色', blue: '青色', yellow: '黄色', green: '緑色' };
+        const colWord = colJp[clue.color] ?? clue.color;
+        this.menuStatusBanner = `📝 ${colWord}の色紙（${clue.order}番）を発見！（${foundCount}/4）`;
         this.menuStatusHoldTimer = 2.6;
         this.startMenuConversation(
           [
             {
               speaker: leader.name,
-              text: `おっ、${clue.order}番の色紙みっけ！色は「${colJp[clue.color] ?? clue.color}」だぞ！（${foundCount}/4）`,
+              text: `おっ、${colWord}の色紙みっけ！番号は${clue.order}番だよ！`,
               tone: 'item',
               emotion: 'excited',
             },
@@ -5074,7 +5093,7 @@ export class GameApp {
               text:
                 foundCount >= 4
                   ? 'やったー！4枚全部揃ったね！エレベ横のパスポ入力しに行こっ！'
-                  : `りょ！あと${4 - foundCount}枚、どんどん探そうぜ！`,
+                  : `りょ！${colWord}が${clue.order}番ね！あと${4 - foundCount}枚、どんどん探そうぜ！`,
               tone: 'normal',
               emotion: 'excited',
             },
@@ -5082,6 +5101,7 @@ export class GameApp {
           false,
           this.menuConversationIsChatter,
         );
+        this.menuLockedGoalPos = null;
         this.pickMenuObjectiveTarget(leader, null);
         break;
       }
@@ -5286,10 +5306,19 @@ export class GameApp {
       }
     }
 
-    // 3.2 最初に決めた目的地へ向かっている途中で「目的地と似たもの（別の色紙・鍵・ブレーカー・扉・出口・アイテム）」がもっと近くに見つかったらそっちへ切り替える！
-    if (!underThreat && this.menuSafeRestTimer <= 0 && this.menuCloserTargetCheckTimer <= 0) {
-      this.menuCloserTargetCheckTimer = 0.55;
-      const curTargetDist = Math.hypot(leader.target.x - leader.pos.x, leader.target.z - leader.pos.z);
+    // 3.2 最初に決めた最終目的地（menuLockedGoalPos）へ向かっている途中で、同じ種類の「明らかに近い目標」が見つかった時だけ切り替え（5秒クールダウンで無限ループ防止！）
+    if (
+      !underThreat &&
+      this.menuSafeRestTimer <= 0 &&
+      this.menuCloserTargetCheckTimer <= 0 &&
+      this.menuGoalSwitchCooldown <= 0 &&
+      this.menuLockedGoalPos
+    ) {
+      this.menuCloserTargetCheckTimer = 0.8;
+      const curFinalDist = Math.hypot(
+        this.menuLockedGoalPos.x - leader.pos.x,
+        this.menuLockedGoalPos.z - leader.pos.z,
+      );
       let switchedLabel: string | null = null;
       let betterPos: THREE.Vector3 | null = null;
 
@@ -5297,9 +5326,9 @@ export class GameApp {
         for (const c of this.levels.colorClues) {
           if (c.discovered) continue;
           const d = Math.hypot(c.position.x - leader.pos.x, c.position.z - leader.pos.z);
-          if (d < 9.5 && d + 1.5 < curTargetDist) {
+          if (d < 8.5 && d + 3.5 < curFinalDist) {
             betterPos = c.position;
-            switchedLabel = '別の色紙';
+            switchedLabel = 'もっと近い色紙';
             break;
           }
         }
@@ -5307,7 +5336,7 @@ export class GameApp {
         for (const k of this.levels.pickups) {
           if (k.kind !== 'key') continue;
           const d = Math.hypot(k.position.x - leader.pos.x, k.position.z - leader.pos.z);
-          if (d < 12 && d + 1.5 < curTargetDist) {
+          if (d < 10.5 && d + 3.5 < curFinalDist) {
             betterPos = k.position;
             switchedLabel = 'もっと近い鍵';
             break;
@@ -5317,7 +5346,7 @@ export class GameApp {
         for (const b of this.levels.breakerPanels) {
           if (b.fixed) continue;
           const d = Math.hypot(b.position.x - leader.pos.x, b.position.z - leader.pos.z);
-          if (d < 10.5 && d + 1.5 < curTargetDist) {
+          if (d < 9.5 && d + 3.5 < curFinalDist) {
             betterPos = b.position;
             switchedLabel = '近くのブレーカー';
             break;
@@ -5328,7 +5357,7 @@ export class GameApp {
           if (dDoor.tried) continue;
           if (Math.abs(leader.pos.y - Math.max(0, dDoor.position.y - 1.3)) > 2.4) continue;
           const d = Math.hypot(dDoor.position.x - leader.pos.x, dDoor.position.z - leader.pos.z);
-          if (d < 11 && d + 1.5 < curTargetDist) {
+          if (d < 9.5 && d + 3.5 < curFinalDist) {
             betterPos = dDoor.position;
             switchedLabel = '手前の扉';
             break;
@@ -5337,7 +5366,7 @@ export class GameApp {
       } else if (!this.levels.exitLocked && this.levels.extraExitPositions.length > 0) {
         for (const ex of this.levels.extraExitPositions) {
           const d = Math.hypot(ex.x - leader.pos.x, ex.z - leader.pos.z);
-          if (d < 10 && d + 1.5 < distToExit) {
+          if (d < 9.5 && d + 3.5 < curFinalDist) {
             betterPos = ex;
             switchedLabel = '別の出口';
             break;
@@ -5346,9 +5375,12 @@ export class GameApp {
       }
 
       if (betterPos && switchedLabel) {
-        const step = this.levels.isLevel1Stage2Parking || this.levels.isLevel1MultiStoryParking
-          ? null
-          : this.findNextGridStepBFS(leader.pos, betterPos);
+        this.menuLockedGoalPos = betterPos.clone();
+        this.menuGoalSwitchCooldown = 5.0;
+        const step =
+          this.levels.isLevel1Stage2Parking || this.levels.isLevel1MultiStoryParking
+            ? null
+            : this.findNextGridStepBFS(leader.pos, betterPos);
         if (step) {
           const w = this.levels.gridToWorld(step.gx, step.gz, 0);
           leader.target.set(w.x, leader.pos.y, w.z);
@@ -5357,6 +5389,42 @@ export class GameApp {
         }
         this.menuStatusBanner = `👀 途中で${switchedLabel}を発見！そっちへルート変更！`;
         this.menuStatusHoldTimer = 2.0;
+      }
+    }
+
+    // 3.3 スタック／無限ループ自動脱出（休憩中でもダウン中でもないのに壁・柱で引っかかったら即迂回！）
+    if (this.menuSafeRestTimer <= 0 && leader.downedTimer <= 0) {
+      this.menuStuckCheckTimer -= dt;
+      if (this.menuStuckCheckTimer <= 0) {
+        this.menuStuckCheckTimer = 1.6;
+        const moved = Math.hypot(
+          leader.pos.x - this.menuStuckLastPos.x,
+          leader.pos.z - this.menuStuckLastPos.z,
+        );
+        this.menuStuckLastPos.copy(leader.pos);
+        if (moved < 0.55) {
+          if (this.levels.isLevel1Stage2Parking || this.levels.isLevel1MultiStoryParking) {
+            // オープン駐車場で柱や安全地帯壁に引っかかったら、進行方向に対して90°横へ回り込む！
+            const dx = leader.target.x - leader.pos.x;
+            const dz = leader.target.z - leader.pos.z;
+            const len = Math.hypot(dx, dz) || 1;
+            const side = Math.random() < 0.5 ? 1 : -1;
+            leader.target.set(
+              leader.pos.x + (-dz / len) * 3.8 * side,
+              leader.pos.y,
+              leader.pos.z + (dx / len) * 3.8 * side,
+            );
+          } else {
+            // 迷路グリッドで引っかかったら、現在のグリッド中心に戻しつつBFS経路を再計算！
+            const curG = this.levels.worldToGrid(leader.pos.x, leader.pos.z);
+            if (this.levels.isWalkableGrid(curG.gx, curG.gz)) {
+              const center = this.levels.gridToWorld(curG.gx, curG.gz, 0);
+              leader.pos.x += (center.x - leader.pos.x) * 0.65;
+              leader.pos.z += (center.z - leader.pos.z) * 0.65;
+            }
+            this.pickMenuObjectiveTarget(leader, underThreat ? nearestEnemyPos : null);
+          }
+        }
       }
     }
 
