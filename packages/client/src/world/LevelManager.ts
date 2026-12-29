@@ -1122,6 +1122,11 @@ export class LevelManager {
     return false;
   }
 
+  /** Level 0 でゴール（ノークリップ壁）と同じ扱いとして目指せるワープ壁の中心座標一覧 */
+  getLevel0WarpWallPositions(): THREE.Vector3[] {
+    return this.noclipWarpWalls.map((ww) => new THREE.Vector3(ww.gx * CELL_SIZE, 0, ww.gz * CELL_SIZE));
+  }
+
   /**
    * 固定されたノークリップ用の「荒くバグった壁」のすぐ前にいるか判定する
    */

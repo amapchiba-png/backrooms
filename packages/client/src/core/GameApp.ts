@@ -260,6 +260,8 @@ export class GameApp {
   private menuGoalSwitchCooldown = 0;
   private menuStuckCheckTimer = 0;
   private readonly menuStuckLastPos = new THREE.Vector3();
+  /** 狭い通路で縦一列になるためのリーダーの移動軌跡 */
+  private menuLeaderTrail: THREE.Vector3[] = [];
   private menuConversationQueue: Array<{
     speaker: string;
     text: string;
@@ -4141,6 +4143,7 @@ export class GameApp {
     this.menuGoalSwitchCooldown = 0;
     this.menuStuckCheckTimer = 1.6;
     this.menuStuckLastPos.set(spawn.x, spawnFloorY, spawn.z);
+    this.menuLeaderTrail = [new THREE.Vector3(spawn.x, spawnFloorY, spawn.z)];
     this.menuLastAnnouncedFloor = Math.round(spawnFloorY / 4.2);
     const offsets: Array<[number, number]> = [
       [0, 0],
@@ -4924,7 +4927,56 @@ export class GameApp {
     return goalPos;
   }
 
-  /** 実際のプレイと同じ攻略目標（色紙→パスワード→ブレーカー→出口）へ向かう次のターゲットを設定 */
+  /** 狭い通路（迷路廊下・扉付近・Level 2配管・スロープ等）にいるか判定し、縦一列フォーメーションへ切り替える */
+  private isMenuInNarrowPassage(pos: THREE.Vector3, yaw: number): boolean {
+    if (this.levels.isLevel2Corridor) return true;
+    // 安全地帯の扉のすぐ近くは必ず縦一列で抜ける
+    for (const s of this.levels.shelterRooms) {
+      if (Math.hypot(pos.x - s.doorPos.x, pos.z - s.doorPos.z) < 3.4) {
+        return true;
+      }
+    }
+    // 多層駐車場のスロープ上は縦一列
+    if (this.levels.isLevel1MultiStoryParking) {
+      const onRamp =
+        ((pos.x >= 15.5 && pos.x <= 26.5) || (pos.x >= -26.5 && pos.x <= -15.5)) &&
+        pos.z >= -13 &&
+        pos.z <= 16;
+      return onRamp;
+    }
+    if (this.levels.isLevel1Stage2Parking || Boolean(this.levels.level7)) {
+      return false;
+    }
+    // 迷路グリッド：進行方向の左右どちらか1マス隣が壁なら狭い通路と判定！
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    const leftG = this.levels.worldToGrid(pos.x - rightX * 3.0, pos.z - rightZ * 3.0);
+    const rightG = this.levels.worldToGrid(pos.x + rightX * 3.0, pos.z + rightZ * 3.0);
+    return !this.levels.isWalkableGrid(leftG.gx, leftG.gz) || !this.levels.isWalkableGrid(rightG.gx, rightG.gz);
+  }
+
+  /** リーダーの移動軌跡から、指定距離だけ後ろの座標を取り出す（縦一列追従用） */
+  private getMenuTrailPointBehind(distBehind: number, fallback: THREE.Vector3): THREE.Vector3 {
+    if (this.menuLeaderTrail.length === 0) return fallback;
+    let accum = 0;
+    for (let i = this.menuLeaderTrail.length - 1; i > 0; i--) {
+      const a = this.menuLeaderTrail[i];
+      const b = this.menuLeaderTrail[i - 1];
+      const seg = Math.hypot(a.x - b.x, a.z - b.z);
+      if (accum + seg >= distBehind && seg > 0.001) {
+        const t = (distBehind - accum) / seg;
+        return new THREE.Vector3(
+          a.x + (b.x - a.x) * t,
+          a.y + (b.y - a.y) * t,
+          a.z + (b.z - a.z) * t,
+        );
+      }
+      accum += seg;
+    }
+    return this.menuLeaderTrail[0];
+  }
+
+  /** 実際のプレイと同じ攻略目標（色紙→パスワード→ブレーカー→出口／Level 0はワープ壁もゴールと同じ候補！）へ向かう次のターゲットを設定 */
   private pickMenuObjectiveTarget(
     member: { pos: THREE.Vector3; target: THREE.Vector3; lastGrid: { gx: number; gz: number } },
     nearestEnemyPos: THREE.Vector3 | null,
@@ -5016,8 +5068,21 @@ export class GameApp {
       }
       goalPos = best.position;
     } else {
-      // 3. 出口（解錠済みまたはキーパッド位置）
-      goalPos = this.levels.getExitPosition();
+      // 3. 出口（解錠済みまたはキーパッド位置）。Level 0 はワープ壁（そこに飛ぶところ）もゴールと同じ目的地候補として一番近い方へ向かう！
+      const candidates: THREE.Vector3[] = [this.levels.getExitPosition()];
+      if (this.levels.levelId === 'level-0') {
+        candidates.push(...this.levels.getLevel0WarpWallPositions());
+      }
+      let bestGoal = candidates[0];
+      let bestD = Infinity;
+      for (const c of candidates) {
+        const d = Math.hypot(c.x - member.pos.x, c.z - member.pos.z);
+        if (d < bestD) {
+          bestD = d;
+          bestGoal = c;
+        }
+      }
+      goalPos = bestGoal;
     }
 
     this.menuLockedGoalPos = goalPos.clone();
@@ -5312,6 +5377,29 @@ export class GameApp {
       }
     }
 
+    // (c-2) Level 0 のワープ壁（ゴールへ飛ぶところ）に入ったら、実際のプレイと同じようにゴール部屋へワープ！
+    if (this.levels.levelId === 'level-0' && this.levels.isInsideWarpNoclipPocket(leader.pos)) {
+      const pocket = this.levels.getNoclipPocketEntry();
+      if (pocket) {
+        this.menuExplorers.forEach((m, idx) => {
+          m.pos.set(pocket.pos.x, 0, pocket.pos.z);
+          m.yaw = pocket.yaw;
+          if (idx === 0) m.target.copy(this.levels.getExitPosition());
+        });
+        this.menuLeaderTrail = [new THREE.Vector3(pocket.pos.x, 0, pocket.pos.z)];
+        this.menuStatusBanner = `🌀 バグった壁をノークリップで突き抜けた！ゴールへワープ！`;
+        this.menuStatusHoldTimer = 2.6;
+        this.startMenuConversation(
+          [
+            { speaker: leader.name, text: 'うわっ、壁すり抜けてゴールの目の前にワープしたぞ！！', tone: 'item', emotion: 'excited' },
+            { speaker: 'Hazmat-2', text: 'ナイスショートカット！そのままゴール飛び込もう！！', tone: 'normal', emotion: 'excited' },
+          ],
+          false,
+          false,
+        );
+      }
+    }
+
     // (d) 出口が解錠済みで、実際に歩いて出口（ノークリップ壁・エレベーターかご含む）に到達した時だけ次のステージへ！
     if (
       !this.levels.exitLocked &&
@@ -5459,12 +5547,16 @@ export class GameApp {
             break;
           }
         }
-      } else if (!this.levels.exitLocked && this.levels.extraExitPositions.length > 0) {
-        for (const ex of this.levels.extraExitPositions) {
+      } else if (!this.levels.exitLocked) {
+        const altExits = [
+          ...this.levels.extraExitPositions,
+          ...(this.levels.levelId === 'level-0' ? this.levels.getLevel0WarpWallPositions() : []),
+        ];
+        for (const ex of altExits) {
           const d = Math.hypot(ex.x - leader.pos.x, ex.z - leader.pos.z);
           if (d < 9.5 && d + 3.5 < curFinalDist) {
             betterPos = ex;
-            switchedLabel = '別の出口';
+            switchedLabel = this.levels.levelId === 'level-0' ? 'ゴールへ飛べる壁' : '別の出口';
             break;
           }
         }
@@ -5771,6 +5863,17 @@ export class GameApp {
         return;
       }
 
+      // リーダーの足跡軌跡を更新（狭い通路で仲間が綺麗に縦一列追従するため）
+      if (idx === 0) {
+        const lastTrail = this.menuLeaderTrail[this.menuLeaderTrail.length - 1];
+        if (!lastTrail || Math.hypot(m.pos.x - lastTrail.x, m.pos.z - lastTrail.z) >= 0.25) {
+          this.menuLeaderTrail.push(m.pos.clone());
+          if (this.menuLeaderTrail.length > 36) {
+            this.menuLeaderTrail.shift();
+          }
+        }
+      }
+
       // 蘇生担当に選ばれている仲間は、うずくまっている仲間のすぐ隣へ駆け寄って蘇生する！
       const reviveTarget = m.revivingTargetName
         ? this.menuExplorers.find((o) => o.name === m.revivingTargetName && o.downedTimer > 0)
@@ -5789,8 +5892,12 @@ export class GameApp {
             }
           }
         } else {
-          // 仲間2人は、逃走中は敵の反対側へ回避しつつリーダーに追従
-          if (underThreat && nearestEnemyPos) {
+          // 仲間2人：狭い通路・扉・スロープでは綺麗に縦一列で追従！広い場所では横並びに展開！
+          const narrow = this.isMenuInNarrowPassage(leader.pos, leader.yaw);
+          if (narrow) {
+            const trailPt = this.getMenuTrailPointBehind(idx === 1 ? 1.15 : 2.25, leader.pos);
+            m.target.set(trailPt.x, leader.pos.y, trailPt.z);
+          } else if (underThreat && nearestEnemyPos) {
             const awayX = leader.pos.x - nearestEnemyPos.x;
             const awayZ = leader.pos.z - nearestEnemyPos.z;
             const awayLen = Math.hypot(awayX, awayZ) || 1;
