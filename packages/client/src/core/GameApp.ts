@@ -216,6 +216,8 @@ export class GameApp {
     itemFlashTimer: number;
     itemUseAnimTimer: number;
     itemUseAnimKind: 'none' | 'drink' | 'heal' | 'plush' | 'battery';
+    itemUseBottleColor: number;
+    revivingTargetName: string | null;
     speedBoostTimer: number;
     sanity: number;
     stamina: number;
@@ -827,6 +829,8 @@ export class GameApp {
         itemFlashTimer: 0,
         itemUseAnimTimer: 0,
         itemUseAnimKind: 'none',
+        itemUseBottleColor: 0x38bdf8,
+        revivingTargetName: null,
         speedBoostTimer: 0,
         sanity: 92,
         stamina: 95,
@@ -4213,16 +4217,16 @@ export class GameApp {
   ): void {
     if (turns.length === 0) return;
     // 会話は絶対に上から下へ順番通り・1行も飛ばさずに言い切る！
-    // 今まさに画面に出して喋っている行がある場合は途中でキャンセルせず、その行を言い切ってから次へ進む
     if (this.menuConversationActive) {
       if (interruptCurrent || this.menuConversationIsChatter) {
-        // まだ画面に出ていない雑談キューだけを新しい話題へ差し替える（現在発話中の行は飛ばさない）
         this.menuConversationQueue = turns.map((t) => ({ ...t }));
         this.menuConversationIsChatter = isChatter;
+        this.syncMenuUpcomingDialogueUI();
         return;
       }
       if (this.menuConversationQueue.length < 6) {
         this.menuConversationQueue.push(...turns.map((t) => ({ ...t })));
+        this.syncMenuUpcomingDialogueUI();
       }
       return;
     }
@@ -4234,8 +4238,17 @@ export class GameApp {
     this.speakNextMenuConversationTurn(false);
   }
 
+  private syncMenuUpcomingDialogueUI(): void {
+    const upcoming = this.menuConversationQueue.map((q) => ({
+      speaker: this.formatMenuSpeakerName(q.speaker),
+      text: q.text,
+    }));
+    this.mainMenu.setUpcomingMovieDialogue(upcoming, upcoming.length >= 2);
+  }
+
   private speakNextMenuConversationTurn(interruptAudio: boolean): void {
     const next = this.menuConversationQueue.shift();
+    this.syncMenuUpcomingDialogueUI();
     if (!next) {
       this.menuConversationActive = false;
       this.menuConversationIsChatter = false;
@@ -4249,11 +4262,11 @@ export class GameApp {
     const displaySpeaker = this.formatMenuSpeakerName(next.speaker);
     this.mainMenu.pushMovieDialogue(displaySpeaker, next.text, next.tone);
 
-    // 話している時に新しい会話が2つ以上溜まっていたら少し早口でテンポよく喋る！
+    // 今話している行の下に2つ以上待機セリフがあるときはしっかり早く喋る！
     const queuedCount = this.menuConversationQueue.length;
-    const rateBoost = queuedCount >= 2 ? Math.min(0.32, 0.18 + (queuedCount - 2) * 0.05) : 0;
+    const rateBoost = queuedCount >= 2 ? Math.min(0.42, 0.28 + (queuedCount - 2) * 0.06) : 0;
     const speedFactor = 1 / (1 + rateBoost);
-    const estSec = Math.max(1.8, Math.min(7.8, (next.text.length * 0.145 + 1.1) * speedFactor));
+    const estSec = Math.max(1.6, Math.min(7.8, (next.text.length * 0.14 + 1.0) * speedFactor));
     this.menuNextTurnTimer = estSec;
 
     const member = this.menuExplorers.find((m) => m.name === next.speaker);
@@ -5343,29 +5356,35 @@ export class GameApp {
       }
 
       if (m.downedTimer > 0) {
-        // 仲間が医療キットを持っていれば即座に使用して治療する！
-        if (m.downedTimer > 1.2 && this.menuItemUseCooldown <= 0) {
-          const healer = this.menuExplorers.find((o) => o !== m && o.downedTimer <= 0 && o.bag.includes('medkit'));
-          if (healer) {
-            const mi = healer.bag.indexOf('medkit');
-            if (mi !== -1) healer.bag.splice(mi, 1);
-            this.menuItemUseCooldown = 6.0;
-            m.downedTimer = 0.4;
-            m.sanity = 100;
-            m.stamina = 100;
-            healer.itemFlashTimer = 1.6;
-            healer.itemUseAnimTimer = 2.1;
+        // 仲間が駆け寄ってしゃがみ込み、3D医療キット＆緑の回復リングで蘇生しているシーンをしっかり見せる！
+        const healer = this.menuExplorers.find((o) => o !== m && o.downedTimer <= 0);
+        if (healer) {
+          healer.revivingTargetName = m.name;
+          const distHealer = Math.hypot(healer.pos.x - m.pos.x, healer.pos.z - m.pos.z);
+          if (distHealer < 1.7) {
+            healer.itemUseAnimTimer = Math.max(healer.itemUseAnimTimer, 0.6);
             healer.itemUseAnimKind = 'heal';
-            this.menuStatusBanner = `🏥 ${healer.name} が「医療キット」を使用！${m.name} を即座に治療！`;
-            this.menuStatusHoldTimer = 2.6;
-            this.startMenuConversation(
-              [
-                { speaker: healer.name, text: `メディキット使ったぞ！${m.name}、これで一瞬で治るからな！`, tone: 'item', emotion: 'excited' },
-                { speaker: m.name, text: 'うわ、マジで一瞬で楽になった！ありがとう！', tone: 'item', emotion: 'excited' },
-              ],
-              false,
-              true,
-            );
+            if (m.downedTimer > 1.8 && this.menuItemUseCooldown <= 0 && healer.bag.includes('medkit')) {
+              const mi = healer.bag.indexOf('medkit');
+              if (mi !== -1) healer.bag.splice(mi, 1);
+              this.menuItemUseCooldown = 6.0;
+              m.downedTimer = 1.6;
+              m.sanity = 100;
+              m.stamina = 100;
+              healer.itemFlashTimer = 1.8;
+              healer.itemUseAnimTimer = 2.2;
+              healer.itemUseAnimKind = 'heal';
+              this.menuStatusBanner = `🏥 ${healer.name} が「医療キット」で ${m.name} を蘇生中！`;
+              this.menuStatusHoldTimer = 2.6;
+              this.startMenuConversation(
+                [
+                  { speaker: healer.name, text: `メディキット当ててるぞ！${m.name}、あとちょっとで蘇生完了だ！`, tone: 'item', emotion: 'excited' },
+                  { speaker: m.name, text: 'うわ、マジで楽になってきた！ありがとう！', tone: 'item', emotion: 'excited' },
+                ],
+                false,
+                true,
+              );
+            }
           }
         }
         m.downedTimer = Math.max(0, m.downedTimer - dt);
@@ -5380,8 +5399,19 @@ export class GameApp {
         r.rightShin.rotation.x = 2.15;
         r.leftArm.rotation.x = -1.2;
         r.rightArm.rotation.x = -1.2;
+        if (r.drinkBottle) r.drinkBottle.visible = false;
+        if (r.medkitBox) r.medkitBox.visible = false;
+        if (r.reviveHalo) {
+          r.reviveHalo.visible = true;
+          const s = 0.92 + Math.sin(this.elapsed * 8) * 0.14;
+          r.reviveHalo.scale.set(s, s, 1);
+        }
         if (m.downedTimer <= 0) {
-          this.menuStatusBanner = `💖 ${m.name} が仲間の治療で復活！攻略を再開！`;
+          if (r.reviveHalo) r.reviveHalo.visible = false;
+          for (const o of this.menuExplorers) {
+            if (o.revivingTargetName === m.name) o.revivingTargetName = null;
+          }
+          this.menuStatusBanner = `💖 ${m.name} が仲間の蘇生で復活！攻略を再開！`;
           this.menuStatusHoldTimer = 2.0;
           const buddy = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-1';
           this.startMenuConversation(
@@ -5396,31 +5426,40 @@ export class GameApp {
         return;
       }
 
-      if (idx === 0) {
-        // 敵が近くにいない時だけ近くのアイテムに寄り道
-        if (!underThreat && m.panicTimer <= 0) {
-          const nearPickup = this.levels.checkPickup(m.pos, 3.0);
-          if (nearPickup) {
-            m.target.set(nearPickup.position.x, 0, nearPickup.position.z);
-          }
-        }
+      // 蘇生担当に選ばれている仲間は、うずくまっている仲間のすぐ隣へ駆け寄って蘇生する！
+      const reviveTarget = m.revivingTargetName
+        ? this.menuExplorers.find((o) => o.name === m.revivingTargetName && o.downedTimer > 0)
+        : null;
+      if (reviveTarget) {
+        m.target.set(reviveTarget.pos.x + 0.85, reviveTarget.pos.y, reviveTarget.pos.z + 0.45);
       } else {
-        // 仲間2人は、逃走中は敵の反対側へ回避しつつリーダーに追従
-        if (underThreat && nearestEnemyPos) {
-          const awayX = leader.pos.x - nearestEnemyPos.x;
-          const awayZ = leader.pos.z - nearestEnemyPos.z;
-          const awayLen = Math.hypot(awayX, awayZ) || 1;
-          const sideSign = idx === 1 ? 1 : -1;
-          m.target.set(
-            leader.pos.x + (awayX / awayLen) * 1.1 + (-awayZ / awayLen) * 0.85 * sideSign,
-            0,
-            leader.pos.z + (awayZ / awayLen) * 1.1 + (awayX / awayLen) * 0.85 * sideSign,
-          );
+        m.revivingTargetName = null;
+        if (idx === 0) {
+          // 敵が近くにいない時だけ近くのアイテムに寄り道
+          if (!underThreat && m.panicTimer <= 0) {
+            const nearPickup = this.levels.checkPickup(m.pos, 3.0);
+            if (nearPickup) {
+              m.target.set(nearPickup.position.x, 0, nearPickup.position.z);
+            }
+          }
         } else {
-          const followAngle = leader.yaw + (idx === 1 ? 0.65 : -0.65);
-          const desiredX = leader.pos.x + Math.sin(followAngle) * 1.45;
-          const desiredZ = leader.pos.z + Math.cos(followAngle) * 1.45;
-          m.target.set(desiredX, 0, desiredZ);
+          // 仲間2人は、逃走中は敵の反対側へ回避しつつリーダーに追従
+          if (underThreat && nearestEnemyPos) {
+            const awayX = leader.pos.x - nearestEnemyPos.x;
+            const awayZ = leader.pos.z - nearestEnemyPos.z;
+            const awayLen = Math.hypot(awayX, awayZ) || 1;
+            const sideSign = idx === 1 ? 1 : -1;
+            m.target.set(
+              leader.pos.x + (awayX / awayLen) * 1.1 + (-awayZ / awayLen) * 0.85 * sideSign,
+              leader.pos.y,
+              leader.pos.z + (awayZ / awayLen) * 1.1 + (awayX / awayLen) * 0.85 * sideSign,
+            );
+          } else {
+            const followAngle = leader.yaw + (idx === 1 ? 0.65 : -0.65);
+            const desiredX = leader.pos.x + Math.sin(followAngle) * 1.45;
+            const desiredZ = leader.pos.z + Math.cos(followAngle) * 1.45;
+            m.target.set(desiredX, leader.pos.y, desiredZ);
+          }
         }
       }
 
@@ -5463,8 +5502,9 @@ export class GameApp {
             m.stamina = 100;
             this.menuItemUseCooldown = 7.0;
             m.itemFlashTimer = 1.6;
-            m.itemUseAnimTimer = 2.2;
+            m.itemUseAnimTimer = 2.5;
             m.itemUseAnimKind = 'drink';
+            m.itemUseBottleColor = 0xfb923c; // オレンジジュース色
             this.menuStatusBanner = `🍊 ${m.name} が「ジュース」を使用！速度UP＆スタミナ無限！`;
             this.menuStatusHoldTimer = 2.6;
             this.startMenuConversation(
@@ -5481,8 +5521,9 @@ export class GameApp {
           m.sanity = 100;
           this.menuItemUseCooldown = 8.0;
           m.itemFlashTimer = 1.4;
-          m.itemUseAnimTimer = 2.2;
+          m.itemUseAnimTimer = 2.5;
           m.itemUseAnimKind = 'drink';
+          m.itemUseBottleColor = 0x38bdf8; // アーモンドウォーター色
           this.menuStatusBanner = `🧴 ${m.name} が「アーモンドウォーター」を使用！正気度全回復！`;
           this.menuStatusHoldTimer = 2.4;
           this.startMenuConversation(
@@ -5498,8 +5539,9 @@ export class GameApp {
           m.stamina = 100;
           this.menuItemUseCooldown = 8.0;
           m.itemFlashTimer = 1.4;
-          m.itemUseAnimTimer = 2.1;
+          m.itemUseAnimTimer = 2.3;
           m.itemUseAnimKind = 'drink';
+          m.itemUseBottleColor = 0xf43f5e; // エネルギーバー色
           this.menuStatusBanner = `🍫 ${m.name} が「エネルギーバー」を使用！スタミナ回復！`;
           this.menuStatusHoldTimer = 2.4;
           this.startMenuConversation(
@@ -5608,22 +5650,42 @@ export class GameApp {
         ? this.menuExplorers.find((o) => o.name === this.menuSpeakingName)
         : null;
 
+      if (r.reviveHalo) r.reviveHalo.visible = false;
+      if (r.drinkBottle) r.drinkBottle.visible = false;
+      if (r.medkitBox) r.medkitBox.visible = false;
+
       if (m.itemUseAnimTimer > 0) {
-        // アイテム使用中の分かりやすい手と顔のアニメーション！
+        // アイテム使用中の分かりやすい3Dプロップ＆手・顔アニメーション！
         if (m.itemUseAnimKind === 'drink') {
-          // 飲食（アーモンド水・ジュース・エネバー）：左手を口元へ上げて顔を上向きにゴクゴク飲む／食べる！
-          r.leftArm.rotation.x = 1.32 + Math.sin(this.elapsed * 12) * 0.1;
-          r.leftArm.rotation.z = -0.18;
-          r.leftForearm.rotation.x = 1.25;
-          r.headGroup.rotation.x = -0.28 + Math.sin(this.elapsed * 14) * 0.1;
-          r.headGroup.rotation.y = Math.sin(this.elapsed * 3) * 0.12;
+          // 飲食（アーモンド水・ジュース・エネバー）：左手に3Dボトルが出現し、口元へ傾けてゴクゴク飲む！
+          if (r.drinkBottle) {
+            r.drinkBottle.visible = true;
+            if (r.drinkBottleBodyMat) r.drinkBottleBodyMat.color.setHex(m.itemUseBottleColor);
+          }
+          r.leftArm.rotation.x = 1.42 + Math.sin(this.elapsed * 12) * 0.12;
+          r.leftArm.rotation.z = -0.22;
+          r.leftForearm.rotation.x = 1.32;
+          r.headGroup.rotation.x = -0.32 + Math.sin(this.elapsed * 14) * 0.12;
+          r.headGroup.rotation.y = Math.sin(this.elapsed * 3) * 0.1;
           r.headGroup.rotation.z = 0;
         } else if (m.itemUseAnimKind === 'heal') {
-          // 医療キット手当て：左手を前に差し出して顔を下げ、丁寧に処置する動作！
-          r.leftArm.rotation.x = 0.95 + Math.sin(this.elapsed * 10) * 0.16;
-          r.leftArm.rotation.z = -0.12;
-          r.leftForearm.rotation.x = 0.65;
-          r.headGroup.rotation.x = 0.25 + Math.sin(this.elapsed * 9) * 0.08;
+          // 蘇生・医療キット手当て：しゃがみ込んで左手に3D医療キットを持ち、緑の回復リングで蘇生！
+          if (r.medkitBox) r.medkitBox.visible = true;
+          if (r.reviveHalo) {
+            r.reviveHalo.visible = true;
+            const s = 0.9 + Math.sin(this.elapsed * 9) * 0.15;
+            r.reviveHalo.scale.set(s, s, 1);
+          }
+          r.bodyPivot.position.y = 0.62;
+          r.bodyPivot.rotation.x = 0.42;
+          r.leftLeg.rotation.x = -0.85;
+          r.rightLeg.rotation.x = -0.85;
+          r.leftShin.rotation.x = 1.45;
+          r.rightShin.rotation.x = 1.45;
+          r.leftArm.rotation.x = 1.05 + Math.sin(this.elapsed * 10) * 0.18;
+          r.leftArm.rotation.z = -0.15;
+          r.leftForearm.rotation.x = 0.68;
+          r.headGroup.rotation.x = 0.3 + Math.sin(this.elapsed * 9) * 0.08;
           r.headGroup.rotation.y = 0;
           r.headGroup.rotation.z = 0;
         } else {

@@ -57,6 +57,7 @@ export class MainMenu {
   private readonly povSanityEl: HTMLDivElement;
   private readonly povStaminaEl: HTMLDivElement;
   private readonly speechBoxEl: HTMLDivElement;
+  private readonly speechQueueEl: HTMLDivElement;
   private readonly playPanelEl: HTMLDivElement;
   private readonly funPanelEl: HTMLDivElement;
   private readonly settingsPanelEl: HTMLDivElement;
@@ -145,6 +146,7 @@ export class MainMenu {
                 <div class="menu-pov-crosshair" data-pov-crosshair>+</div>
               </div>
               <div class="menu-speech-feed" data-speech-feed></div>
+              <div class="menu-speech-queue" data-speech-queue></div>
               <div class="menu-hero-title">
                 <h1>BACKROOMS <span>3999</span></h1>
                 <p>中央を長押し＆ドラッグで視点回転 ／ 熟練コース順でチーム探索中</p>
@@ -273,6 +275,7 @@ export class MainMenu {
     this.povSanityEl = this.root.querySelector('[data-pov-sanity]')!;
     this.povStaminaEl = this.root.querySelector('[data-pov-stamina]')!;
     this.speechBoxEl = this.root.querySelector('[data-speech-feed]')!;
+    this.speechQueueEl = this.root.querySelector('[data-speech-queue]')!;
     this.playPanelEl = this.root.querySelector('[data-view-play]')!;
     this.funPanelEl = this.root.querySelector('[data-view-fun]')!;
     this.settingsPanelEl = this.root.querySelector('[data-view-settings]')!;
@@ -492,9 +495,31 @@ export class MainMenu {
     line.className = `menu-speech-line tone-${tone} is-speaking`;
     line.innerHTML = `<span class="menu-speech-speaker">🔊 ${speaker}</span><span class="menu-speech-text">「${text}」</span>`;
     this.speechBoxEl.appendChild(line);
-    while (this.speechBoxEl.children.length > 4) {
+    while (this.speechBoxEl.children.length > 3) {
       this.speechBoxEl.removeChild(this.speechBoxEl.firstElementChild!);
     }
+  }
+
+  /** 今話している行の下に「これから話す予定のセリフ」を表示（2つ以上なら早口モード表示） */
+  setUpcomingMovieDialogue(
+    upcoming: Array<{ speaker: string; text: string }>,
+    fastMode: boolean,
+  ): void {
+    if (upcoming.length === 0) {
+      this.speechQueueEl.innerHTML = '';
+      return;
+    }
+    const preview = upcoming.slice(0, 3);
+    const badge = fastMode
+      ? `<span class="menu-speech-fast-badge">⏩ 早口モード（待機 ${upcoming.length}件）</span>`
+      : `<span class="menu-speech-wait-badge">⏳ 次の会話（待機 ${upcoming.length}件）</span>`;
+    const rows = preview
+      .map(
+        (u) =>
+          `<div class="menu-speech-upcoming-line"><span>${u.speaker}</span>「${u.text}」</div>`,
+      )
+      .join('');
+    this.speechQueueEl.innerHTML = `${badge}${rows}`;
   }
 
   private async checkForUpdate(manual: boolean): Promise<void> {

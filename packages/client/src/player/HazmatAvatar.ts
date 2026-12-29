@@ -17,6 +17,13 @@ export interface HazmatRig {
   speakVisorBar?: THREE.Mesh;
   /** 喋っている時に頭上で光る無線通話リング */
   speakRing?: THREE.Mesh;
+  /** 飲む／食べる時に左手に現れる3Dボトル・バー */
+  drinkBottle?: THREE.Group;
+  drinkBottleBodyMat?: THREE.MeshStandardMaterial;
+  /** 蘇生・治療時に左手に現れる3D医療キット箱 */
+  medkitBox?: THREE.Group;
+  /** 蘇生中／治療中に足元で光る緑の回復オーラリング */
+  reviveHalo?: THREE.Mesh;
 }
 
 const TAPE_ACCENT_COLORS = [0x111827, 0xdc2626, 0x2563eb, 0x059669, 0x7c3aed, 0xea580c];
@@ -262,6 +269,58 @@ export function buildHazmatPlayerAvatar(opts?: {
   const lArm = makeArm(-1);
   const rArm = makeArm(1);
 
+  // 左手用3Dプロップ：飲むボトル（アーモンド水／ジュース／エネバー）＆ 医療キット（蘇生用）
+  const drinkBottle = new THREE.Group();
+  const drinkBottleBodyMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    roughness: 0.25,
+    metalness: 0.1,
+    emissive: 0x0284c7,
+    emissiveIntensity: 0.22,
+  });
+  const bottleBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.042, 0.044, 0.2, 10),
+    drinkBottleBodyMat,
+  );
+  const bottleCap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.024, 0.028, 0.045, 8),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }),
+  );
+  bottleCap.position.y = 0.12;
+  drinkBottle.add(bottleBody, bottleCap);
+  drinkBottle.position.set(0, -0.34, -0.04);
+  drinkBottle.rotation.x = Math.PI * 0.42;
+  drinkBottle.visible = false;
+  lArm.elbow.add(drinkBottle);
+
+  const medkitBox = new THREE.Group();
+  const kitBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.16, 0.14),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 }),
+  );
+  const crossMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.032, 0.148), crossMat);
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.11, 0.148), crossMat);
+  medkitBox.add(kitBody, crossH, crossV);
+  medkitBox.position.set(0, -0.35, -0.06);
+  medkitBox.visible = false;
+  lArm.elbow.add(medkitBox);
+
+  // 蘇生中・治療中に足元で光る緑の回復オーラリング
+  const reviveHalo = new THREE.Mesh(
+    new THREE.RingGeometry(0.45, 0.65, 24),
+    new THREE.MeshBasicMaterial({
+      color: 0x4ade80,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    }),
+  );
+  reviveHalo.rotation.x = -Math.PI / 2;
+  reviveHalo.position.set(0, 0.06, 0);
+  reviveHalo.visible = false;
+  group.add(reviveHalo);
+
   // オプション：右手に懐中電灯＆スポットライトを装備（肘を曲げて前方を自然に照らす向き）
   let flashlightLight: THREE.SpotLight | undefined;
   let flashlightTarget: THREE.Object3D | undefined;
@@ -330,6 +389,10 @@ export function buildHazmatPlayerAvatar(opts?: {
       flashlightTarget,
       speakVisorBar,
       speakRing,
+      drinkBottle,
+      drinkBottleBodyMat,
+      medkitBox,
+      reviveHalo,
     },
   };
 }

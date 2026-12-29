@@ -3186,6 +3186,55 @@ html.motion-sickness-mode .crosshair {
   outline: 1px solid rgba(250, 204, 21, 0.35);
 }
 
+.menu-speech-queue {
+  width: min(500px, 94%);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  pointer-events: none;
+  margin-bottom: 6px;
+}
+
+.menu-speech-fast-badge,
+.menu-speech-wait-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.menu-speech-fast-badge {
+  background: rgba(234, 179, 8, 0.25);
+  border: 1px solid rgba(250, 204, 21, 0.65);
+  color: #fde047;
+}
+
+.menu-speech-wait-badge {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+.menu-speech-upcoming-line {
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.72);
+  background: rgba(10, 15, 28, 0.56);
+  border-left: 2px solid rgba(148, 163, 184, 0.45);
+  border-radius: 6px;
+  padding: 3px 8px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-speech-upcoming-line span {
+  font-weight: 700;
+  color: #93c5fd;
+  margin-right: 4px;
+}
+
 @keyframes speechPop {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
