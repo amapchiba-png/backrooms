@@ -256,7 +256,11 @@ export class AmbientAudio {
     speaker: string,
     text: string,
     tone: 'normal' | 'alert' | 'item' = 'normal',
-    opts?: { interrupt?: boolean; onEnd?: () => void },
+    opts?: {
+      interrupt?: boolean;
+      onEnd?: () => void;
+      emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+    },
   ): void {
     const finishOnce = (() => {
       let called = false;
@@ -288,22 +292,35 @@ export class AmbientAudio {
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'ja-JP';
       utter.volume = Math.max(0.05, Math.min(1, this.volumeScale * 0.88));
-      // 3人の隊員ごとに声の高さ・速さを変えて掛け合い感を演出
-      if (speaker === 'Hazmat-1') {
-        utter.pitch = tone === 'alert' ? 1.04 : 0.9;
-        utter.rate = tone === 'alert' ? 1.24 : 1.12;
-      } else if (speaker === 'Hazmat-2') {
-        utter.pitch = tone === 'alert' ? 1.28 : 1.18;
-        utter.rate = tone === 'alert' ? 1.28 : 1.16;
-      } else {
-        utter.pitch = tone === 'alert' ? 1.14 : 1.02;
-        utter.rate = tone === 'alert' ? 1.22 : 1.1;
+      // 3人の隊員ごとの声色＋感情・性格（疑問・ビビり・興奮・冷静・緊急）に応じてピッチと速さを変化
+      const baseSpeaker = speaker.startsWith('Hazmat-1')
+        ? 1
+        : speaker.startsWith('Hazmat-2')
+          ? 2
+          : 3;
+      let pitch = baseSpeaker === 1 ? 0.9 : baseSpeaker === 2 ? 1.18 : 1.03;
+      let rate = baseSpeaker === 1 ? 1.1 : baseSpeaker === 2 ? 1.15 : 1.12;
+      const emo = opts?.emotion ?? (tone === 'alert' ? 'alert' : 'normal');
+      if (emo === 'alert' || emo === 'scared') {
+        pitch += 0.14;
+        rate += 0.14;
+      } else if (emo === 'question') {
+        pitch += 0.1;
+        rate += 0.04;
+      } else if (emo === 'excited') {
+        pitch += 0.08;
+        rate += 0.12;
+      } else if (emo === 'calm') {
+        pitch -= 0.06;
+        rate -= 0.05;
       }
+      utter.pitch = Math.max(0.65, Math.min(1.55, pitch));
+      utter.rate = Math.max(0.85, Math.min(1.42, rate));
+
       const voices = synth.getVoices();
       const jaVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith('ja'));
       if (jaVoices.length > 0) {
-        const idx = speaker === 'Hazmat-1' ? 0 : speaker === 'Hazmat-2' ? 1 : 2;
-        utter.voice = jaVoices[idx % jaVoices.length];
+        utter.voice = jaVoices[(baseSpeaker - 1) % jaVoices.length];
       }
       utter.onend = () => finishOnce();
       utter.onerror = () => finishOnce();

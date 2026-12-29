@@ -1,5 +1,6 @@
 import {
   DIFFICULTIES,
+  getLevelDefinition,
   ITEM_DEFINITIONS,
   LEVEL_CATALOG,
   type DifficultyConfig,
@@ -202,6 +203,7 @@ export class GameApp {
   private readonly menuSquadRoot = new THREE.Group();
   private readonly menuExplorers: Array<{
     name: string;
+    personality: 'calm' | 'scared' | 'slang' | 'hot' | 'curious';
     group: THREE.Group;
     rig: HazmatRig;
     pos: THREE.Vector3;
@@ -224,7 +226,13 @@ export class GameApp {
   private menuIsPov = false;
   private menuChatTimer = 1.6;
   private menuPanicSpokenCooldown = 0;
-  private menuConversationQueue: Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }> = [];
+  private menuPersonalityShiftTimer = 18;
+  private menuConversationQueue: Array<{
+    speaker: string;
+    text: string;
+    tone: 'normal' | 'alert' | 'item';
+    emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+  }> = [];
   private menuConversationIsChatter = false;
   private menuConversationActive = false;
   private menuNextTurnTimer = 0;
@@ -747,8 +755,10 @@ export class GameApp {
         withFlashlight: true,
       });
       this.menuSquadRoot.add(av.group);
+      const defaultPersonalities: Array<'calm' | 'scared' | 'slang'> = ['calm', 'scared', 'slang'];
       this.menuExplorers.push({
         name: sp.name,
+        personality: defaultPersonalities[this.menuExplorers.length % 3],
         group: av.group,
         rig: av.rig,
         pos: new THREE.Vector3(4, 0, 4),
@@ -3911,26 +3921,107 @@ export class GameApp {
     }
   };
 
+  private getMenuPersonalityLabel(p: 'calm' | 'scared' | 'slang' | 'hot' | 'curious'): string {
+    switch (p) {
+      case 'calm':
+        return '冷静';
+      case 'scared':
+        return 'ビビり';
+      case 'slang':
+        return '略語系';
+      case 'hot':
+        return '熱血';
+      case 'curious':
+        return '疑問系';
+    }
+  }
+
+  private formatMenuSpeakerName(baseName: string): string {
+    const member = this.menuExplorers.find((m) => m.name === baseName);
+    if (!member) return baseName;
+    return `${member.name}(${this.getMenuPersonalityLabel(member.personality)})`;
+  }
+
+  private shiftRandomMemberPersonality(): {
+    memberName: string;
+    newPersonality: 'calm' | 'scared' | 'slang' | 'hot' | 'curious';
+    line: string;
+    emotion: 'normal' | 'question' | 'scared' | 'excited' | 'calm';
+  } | null {
+    if (this.menuExplorers.length === 0) return null;
+    const member = this.menuExplorers[Math.floor(Math.random() * this.menuExplorers.length)];
+    const pool: Array<'calm' | 'scared' | 'slang' | 'hot' | 'curious'> = [
+      'calm',
+      'scared',
+      'slang',
+      'hot',
+      'curious',
+    ].filter((p) => p !== member.personality) as Array<'calm' | 'scared' | 'slang' | 'hot' | 'curious'>;
+    const nextP = pool[Math.floor(Math.random() * pool.length)];
+    member.personality = nextP;
+
+    const shiftLines: Record<
+      'calm' | 'scared' | 'slang' | 'hot' | 'curious',
+      { line: string; emotion: 'normal' | 'question' | 'scared' | 'excited' | 'calm' }
+    > = {
+      calm: {
+        line: 'ふぅ…ちょっと深呼吸したわ。ここからは冷静に攻略していこう',
+        emotion: 'calm',
+      },
+      scared: {
+        line: 'うぅ…なんか急にめっちゃ怖くなってきたんだけど…みんな離れないでよ？',
+        emotion: 'scared',
+      },
+      slang: {
+        line: 'なんか急にテンション上がってきたわｗ サクッとクリアしてこーぜ！',
+        emotion: 'excited',
+      },
+      hot: {
+        line: 'よし、気合入れ直すぞ！！どんな階層だろうが全員で突破してやる！！',
+        emotion: 'excited',
+      },
+      curious: {
+        line: 'あれ…ちょっと待って？この空間の仕組みってどうなってるんだろ、気になってきた',
+        emotion: 'question',
+      },
+    };
+    return {
+      memberName: member.name,
+      newPersonality: nextP,
+      ...shiftLines[nextP],
+    };
+  }
+
   /**
-   * メインメニュー背景用：複数人の防護服プレイヤーチームが一緒に探索・アイテム取得・敵の襲撃＆逃走・仲間救助・次ステージ移動を行うライブ3Dムービー
+   * メインメニュー背景用：複数人の防護服プレイヤーチームが実際のプレイと同じルールで攻略・探索・敵回避・会話を行うライブ3Dムービー
    */
   private initMenuMovieStage(stageIdx: number): void {
-    const MENU_STAGE_ROUTE: Array<{ levelId: LevelId; label: string; enemy: 'bacteria' | 'skin_stealer' | 'hound' | 'deathmoth' | 'partygoer' }> = [
-      { levelId: 'level-0', label: 'LEVEL 0 (THE LOBBY)', enemy: 'bacteria' },
-      { levelId: 'level-1', label: 'LEVEL 1 (HABITABLE ZONE)', enemy: 'skin_stealer' },
-      { levelId: 'level-3', label: 'LEVEL 3 (ELECTRICAL STATION)', enemy: 'hound' },
-      { levelId: 'level-5', label: 'LEVEL 5 (TERROR HOTEL)', enemy: 'deathmoth' },
-      { levelId: 'level-40', label: 'LEVEL 40 (ARCADE)', enemy: 'partygoer' },
-      { levelId: 'level-11', label: 'LEVEL 11 (ENDLESS CITY)', enemy: 'bacteria' },
+    const MENU_STAGE_ROUTE: Array<{ levelId: LevelId; label: string }> = [
+      { levelId: 'level-0', label: 'LEVEL 0 (THE LOBBY)' },
+      { levelId: 'level-1', label: 'LEVEL 1 (色パスワード駐車場)' },
+      { levelId: 'level-3', label: 'LEVEL 3 (電気ステーション)' },
+      { levelId: 'level-5', label: 'LEVEL 5 (テラーホテル)' },
+      { levelId: 'level-40', label: 'LEVEL 40 (アーケード)' },
+      { levelId: 'level-11', label: 'LEVEL 11 (エンドレスシティ)' },
     ];
     this.menuStageIndex = stageIdx % MENU_STAGE_ROUTE.length;
     const spec = MENU_STAGE_ROUTE[this.menuStageIndex];
+    const def = getLevelDefinition(spec.levelId);
     this.menuStageTimer = 0;
 
     this.levels.load(spec.levelId, this.menuStageIndex + 1, 1, 'menu_demo');
     this.levels.setCeilingVisible(false);
-    // 敵を2体配置して襲撃＆逃走ドラマを演出（安全階層でもライブ感が出るよう1〜2体配置）
-    this.enemies.spawnForLevel(this.levels, 2, 2.75, spec.enemy, false);
+
+    // 実際のプレイと完全に同じ敵設定を使用！（本来敵がいない階層には絶対に敵を出さない）
+    const actualEnemyCount = spec.levelId === 'level-1' ? 0 : def.enemyCount;
+    const actualEnemyStyle = spec.levelId === 'level-3' ? 'hound' : def.enemyStyle;
+    this.enemies.spawnForLevel(
+      this.levels,
+      actualEnemyCount,
+      def.enemySpeed,
+      actualEnemyStyle,
+      false,
+    );
 
     const spawn = this.levels.getSpawnPosition();
     const offsets: Array<[number, number]> = [
@@ -3947,26 +4038,54 @@ export class GameApp {
       m.panicTimer = 0;
       m.itemFlashTimer = 0;
       if (idx === 0) {
-        this.pickNextMenuExplorerTarget(m);
+        this.pickMenuObjectiveTarget(m, null);
       }
     });
     this.menuLeaderWorld.set(spawn.x, 1.6, spawn.z);
     this.levels.updateLightCulling(this.menuLeaderWorld, 1.0);
-    this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${spec.label} — チーム3人で探索中`;
+    this.menuStatusBanner = `🎥 CAM-0${this.menuStageIndex + 1} // ${spec.label} — 本格攻略中`;
     this.menuStatusHoldTimer = 2.6;
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
-    const enterConvos: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
+
+    const hasEnemies = actualEnemyCount > 0;
+    const objectiveHint =
+      this.levels.colorClues.length > 0
+        ? '色紙4枚を見つけてパスポ解除するステージだね'
+        : this.levels.breakerPanels.length > 0
+          ? `ブレーカー${this.levels.breakerPanels.length}個全部直さないとエレベ開かないやつだ！`
+          : '出口を見つけて自力で脱出するエリアだね';
+
+    const enterConvos: Array<
+      Array<{
+        speaker: string;
+        text: string;
+        tone: 'normal' | 'alert' | 'item';
+        emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+      }>
+    > = [
       [
-        { speaker: 'Hazmat-1', text: `次のエリア「${spec.label}」に入ったぞ！みんな固まって進もう`, tone: 'normal' },
-        { speaker: 'Hazmat-2', text: '了解！ライトの電池もまだ余裕あるよ', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: `「${spec.label}」に入ったぞ！${objectiveHint}`, tone: 'normal', emotion: 'calm' },
+        {
+          speaker: 'Hazmat-2',
+          text: hasEnemies
+            ? 'えっ、ここってエンティティいるんだっけ…？ちょっと緊張するな'
+            : 'ここは敵いない安全エリアだよね？なら落ち着いて攻略できるね！',
+          tone: 'normal',
+          emotion: hasEnemies ? 'question' : 'excited',
+        },
+        {
+          speaker: 'Hazmat-3',
+          text: hasEnemies
+            ? 'りょ！もし見つけたら絶対突っ込まずに反対側へダッシュな！'
+            : 'それな〜！サクッとギミック解いて次の階層行こっ！',
+          tone: 'normal',
+          emotion: 'normal',
+        },
       ],
       [
-        { speaker: 'Hazmat-2', text: `うわ、空気変わったね…ここが「${spec.label}」か`, tone: 'normal' },
-        { speaker: 'Hazmat-3', text: '気を引き締めて出口を探そう。後ろは俺が見張るよ', tone: 'normal' },
-      ],
-      [
-        { speaker: 'Hazmat-3', text: `「${spec.label}」に到着！アイテム見つけたらすぐ共有してな`, tone: 'normal' },
-        { speaker: 'Hazmat-1', text: 'よし、手分けせず3人で声掛け合っていこうぜ', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: `わっ、ここが「${spec.label}」か…ちゃんとクリアできるかな？`, tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: `${objectiveHint}。順番にこなせば絶対いけるさ`, tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: '了解っす！ライトとスタミナ管理しつつ行こうぜ！', tone: 'normal', emotion: 'excited' },
       ],
     ];
     this.startMenuConversation(
@@ -3979,7 +4098,12 @@ export class GameApp {
   }
 
   private startMenuConversation(
-    turns: Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>,
+    turns: Array<{
+      speaker: string;
+      text: string;
+      tone: 'normal' | 'alert' | 'item';
+      emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+    }>,
     isChatter: boolean,
     interruptCurrent: boolean,
   ): void {
@@ -3992,7 +4116,6 @@ export class GameApp {
       this.speakNextMenuConversationTurn(true);
       return;
     }
-    // すでに別の話し合い中なら、その話をやめて新しい話題へ乗り移る
     if (this.menuConversationActive && this.menuConversationIsChatter) {
       this.menuConversationToken += 1;
       this.menuConversationQueue = turns.map((t) => ({ ...t }));
@@ -4018,89 +4141,116 @@ export class GameApp {
     }
 
     const token = this.menuConversationToken;
-    this.mainMenu.pushMovieDialogue(next.speaker, next.text, next.tone);
+    const displaySpeaker = this.formatMenuSpeakerName(next.speaker);
+    this.mainMenu.pushMovieDialogue(displaySpeaker, next.text, next.tone);
 
-    // 言い切るまでのフォールバック待ち時間（文字数に応じて自然に確保）
-    const estSec = Math.max(2.2, Math.min(7.5, next.text.length * 0.145 + 1.1));
+    const estSec = Math.max(2.2, Math.min(7.8, next.text.length * 0.145 + 1.1));
     this.menuNextTurnTimer = estSec;
 
     if (this.mode === 'menu' && !this.isFullscreenModalCovering3D()) {
+      const member = this.menuExplorers.find((m) => m.name === next.speaker);
+      const fallbackEmotion =
+        next.emotion ??
+        (next.text.includes('？') || next.text.includes('?')
+          ? 'question'
+          : member?.personality === 'scared'
+            ? 'scared'
+            : member?.personality === 'hot' || member?.personality === 'slang'
+              ? 'excited'
+              : member?.personality === 'calm'
+                ? 'calm'
+                : 'normal');
       this.audio.speakRadioLine(next.speaker, next.text, next.tone, {
         interrupt: interruptAudio,
+        emotion: fallbackEmotion,
         onEnd: () => {
           if (this.menuConversationToken !== token) return;
-          // 言い切ったら少し間（0.35秒）を置いて次の返答へ自然につなぐ
           this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, 0.35);
         },
       });
     }
   }
 
-  private pickRandomChatterConversation(): Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }> {
-    const conversations: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
+  private pickRandomChatterConversation(): Array<{
+    speaker: string;
+    text: string;
+    tone: 'normal' | 'alert' | 'item';
+    emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+  }> {
+    const conversations: Array<
+      Array<{
+        speaker: string;
+        text: string;
+        tone: 'normal' | 'alert' | 'item';
+        emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+      }>
+    > = [
       [
-        { speaker: 'Hazmat-1', text: 'この黄色い壁紙、どこまでも続いてて方向感覚が狂いそうだな', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: 'ほんとだよね…さっきと同じ角を曲がった気がするよ', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: '大丈夫、地図を確認しつつペンで壁に目印を書けば迷わないさ', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: 'よし、それなら安心だ。次の角も慎重にいこう', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'ねえ、さっきの角って前にも通らなかったっけ？ ちょっと迷ってない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: '大丈夫、地図と方向をちゃんと覚えてる。あと少しで目標地点に着くぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'りょ！もし不安ならペンで壁に目印書いとくのもアリっすね', tone: 'normal', emotion: 'normal' },
+        { speaker: 'Hazmat-2', text: 'あーそれいいね！迷子になるのマジで怖いから助かるよ', tone: 'normal', emotion: 'excited' },
       ],
       [
-        { speaker: 'Hazmat-2', text: 'ねえ、料理開発室で作る特製料理って本当に安全性に問題ないのかな？', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: '俺も最初はビビったけど、食べたら正気度もスタミナも全回復したぜ', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: 'しかも料理ごとに無敵や超加速やジャンプ力アップまで付くから最強だよな', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: 'へえー！帰ったら絶対みんなで作って食べようよ！', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'てかさ、料理開発室の特料って本当に安全性に問題ないの？ 敵から作ってるんだよ？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: 'それな〜俺も最初マジかよって思ったけど、食べたらサニティもスタミナも全快したわ', tone: 'normal', emotion: 'excited' },
+        { speaker: 'Hazmat-1', text: 'しかもステーキは無敵、シチューは正気度保護、激辛ラーメンはフルバフだからな', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-2', text: 'えっ、そんなに種類と効果あるの！？ じゃあ帰ったら絶対作ろうよ！', tone: 'normal', emotion: 'question' },
       ],
       [
-        { speaker: 'Hazmat-3', text: 'そういえば、パーティープーパーに特製料理を渡したって聞いたぞ？', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: 'ああ！そしたら一気にパーティーデストロイヤーへ覚醒進化したんだ！', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: 'えっ、あの悲しげな子が！？攻撃力もすごく上がったの？', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: '基本戦力が跳ね上がって、強敵相手でもガンガン倒せるようになったぜ', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: 'そういえば、パーティープーパーに特料あげるとヤバい進化するって知ってた？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-2', text: 'えっ、なに！？ あの悲しげな子がパワーアップすんの？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: 'パーティーデストロイヤーになって攻撃力が13から34まで跳ね上がるんだ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'マジで最強クラスじゃん！育成ゲームのリーダーにしたら無双できるっすね！', tone: 'normal', emotion: 'excited' },
       ],
       [
-        { speaker: 'Hazmat-2', text: 'クレーンゲームで取れるぬいぐるみ、どれを連れていくのが一番おすすめ？', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: '1回だけ助けてくれるウーパールーパーのぬいぐるみは外せないな', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: '移動を速くしたいなら猫のぬいぐるみだが、スタミナ消費が3倍だから気をつけろよ', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: 'なるほど！犬のぬいぐるみと使い分けるのが良さそうだね', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'ちょっと待って、ライトの電池あと何パー残ってる？ 暗くなったらマジ無理なんだけど…', tone: 'normal', emotion: 'scared' },
+        { speaker: 'Hazmat-1', text: '確認した、まだ余裕あるぞ。電池ケースにも予備がたっぷり入ってる', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'あとスマイラーの漆黒カレー食べれば懐中電灯フル充電できるからワンチャンそれもアリだな', tone: 'normal', emotion: 'normal' },
+        { speaker: 'Hazmat-2', text: 'カレーで電池充電できるの不思議すぎるｗ でもそれなら安心だね！', tone: 'normal', emotion: 'excited' },
       ],
       [
-        { speaker: 'Hazmat-1', text: '誰か医療キットはちゃんとカバンに入ってるか？', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: 'うん、ばっちり入れてるよ！うずくまってもすぐ治せるからね', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: '仲間だけじゃなく自分にも使えるのが本当に心強いよな', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: 'ぬい（ぬいぐるみ）って、ぶっちゃけどれ持つのが一番強いと思う？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: '1回だけ死亡を防いでくれるウーパーは鉄板だな。保険として最高だ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-2', text: '猫ぬいは爆速だけどスタミナ一気に溶けるから、私的には犬ぬいと併用したいな〜', tone: 'normal', emotion: 'normal' },
+        { speaker: 'Hazmat-3', text: 'なるほどね！ぬいにライト装着すれば手ぶらじゃなくても照らせるし神仕様っすね', tone: 'normal', emotion: 'excited' },
       ],
       [
-        { speaker: 'Hazmat-3', text: 'コインプッシャーで青いコインを落とした時の爽快感、たまらないよな', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: '赤いコインが12枚、通常コイン600枚分も一気に増えるんでしょ！？', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: 'エンティティ育成ゲームで青いコインを拾ってきたらすぐ挑戦しようぜ', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'あ、シリアルコードって使った？ 最初から1000コインもらえるやつ！', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: 'えっ、マジ！？ 何て入力すれば1000コインもらえるの？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: 'BACKROOMS1000だ。メインメニュー右のシリアルコードボタンから一発で受け取れるぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'うわ神特典じゃん！それでクレーンとプッシャー回しまくれるな！', tone: 'normal', emotion: 'excited' },
       ],
       [
-        { speaker: 'Hazmat-2', text: '武器開発室のフェイスリング、ずっと無言だけどすごくいい武器を作ってくれるよね', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: '電池ケースやライトケースを渡すと、かなり強力な装備に鍛えてくれるぞ', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: '作った武器は育成ゲームのリーダーに優先して装備させるのがコツだな', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: '誰かメディキット（医療キット）はカバンにちゃんと入ってるか？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-2', text: 'うん、入ってるよ！てかうずくまった時ってほっとくとどうなるんだっけ？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: '5分経つと高確率でやられちゃうから、メディキットで即治すのが一番安全っすよ', tone: 'normal', emotion: 'scared' },
+        { speaker: 'Hazmat-1', text: '自分にも仲間にも使えるからな。見つけたら絶対確保しておこう', tone: 'normal', emotion: 'calm' },
       ],
       [
-        { speaker: 'Hazmat-1', text: '最近ジャンプできるようになって、探索がだいぶ快適になったよな', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: 'うん！スペースキーでも左下のボタンでもぴょんって跳べるし楽しいよ', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: 'ケーキや羽チップを食べるとジャンプ力がさらに上がるから試してみてくれ', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'ねえ、ジャンプできるようになったのめっちゃ快適じゃない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: 'それな！スペースキーでも左下ボタンでもぴょんぴょん跳べて気持ちいいわ', tone: 'normal', emotion: 'excited' },
+        { speaker: 'Hazmat-1', text: 'しかも羽チップや特製ケーキを食べるとジャンプ力がさらに上がるから面白いぞ', tone: 'normal', emotion: 'calm' },
       ],
       [
-        { speaker: 'Hazmat-2', text: 'ねえ、新しく増えた真の攻略者コースって300階層近くあるんだって！', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: '298階層だぞ…熟練やベテラン、ラスボスを制覇してから挑む長旅だな', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: 'でも大きいカバンや入れ物を揃えて準備すれば、俺たちなら絶対クリアできるさ', tone: 'normal' },
+        { speaker: 'Hazmat-3', text: 'コインプッシャーで青いコイン落とすの、あれ重たくて難しくない？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: '確かに重いが、落とせば赤コイン12枚、つまり600コイン分だから見返りがデカいぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-2', text: '600コインはヤバいね！育成の冒険で青コイン拾ってきたら絶対チャレンジしよ！', tone: 'normal', emotion: 'excited' },
       ],
       [
-        { speaker: 'Hazmat-3', text: '育成ゲームでリーダーがやられると冒険失敗になっちゃうんだよな', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: 'でも代わりにアーモンドウォーターを1個くれるの、ちょっと優しいよね', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: '次は武器と料理でしっかり強化して、青い箱や段ボールを狙おうぜ', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'てか真の攻略者コースって298階層もあるんでしょ？ 本当にクリアできる人いるの？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-1', text: '大カバンや入れ物にアーモンド水とエネバーと特料を詰め込めば、きっと制覇できるさ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'まずは熟練・ベテラン・ラスボスと順に慣れてくのが現実的っすね！燃えてきた！', tone: 'normal', emotion: 'excited' },
       ],
       [
-        { speaker: 'Hazmat-1', text: '蛍光灯のジーッて音、ずっと聞いてると正気度がじわじわ削られるな', tone: 'normal' },
-        { speaker: 'Hazmat-2', text: 'そういう時は早めにアーモンドウォーターを飲もうね！ライトも点けておくと安心だよ', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: 'クランプの濃厚シチューがあれば60秒も正気度が減らなくなるからおすすめだぞ', tone: 'normal' },
+        { speaker: 'Hazmat-1', text: '武器開発室のフェイスリング、無言だけど頼りになるよな', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-2', text: 'ねえ、どのアイテム渡すのが一番強い武器になるのかな？', tone: 'normal', emotion: 'question' },
+        { speaker: 'Hazmat-3', text: 'ライトケースとか電池ケース、あとはぬいぐるみを渡すと攻も運も爆上がりっすよ！', tone: 'normal', emotion: 'excited' },
       ],
       [
-        { speaker: 'Hazmat-2', text: 'さっきから遠くでコツコツ足音が聞こえる気がするんだけど…', tone: 'normal' },
-        { speaker: 'Hazmat-1', text: '気のせいじゃないかもな。いつでもダッシュで逃げられるようにスタミナ残しておけ', tone: 'normal' },
-        { speaker: 'Hazmat-3', text: '了解、敵に追われたら角を曲がって一気に振り切ろう', tone: 'normal' },
+        { speaker: 'Hazmat-2', text: 'うう、蛍光灯のジーッて音ずっと聞いてるとサニティ減ってきそう…', tone: 'normal', emotion: 'scared' },
+        { speaker: 'Hazmat-1', text: '無理するなよ。アーモンド水飲めばすぐ回復するから早めに使っていいんだぞ', tone: 'normal', emotion: 'calm' },
+        { speaker: 'Hazmat-3', text: 'りょ！もし切れそうでも育成でリーダー負けた時にアーモンド水もらえるし安心だなｗ', tone: 'normal', emotion: 'normal' },
       ],
     ];
 
@@ -4110,6 +4260,185 @@ export class GameApp {
     }
     this.menuLastConversationIdx = idx;
     return conversations[idx];
+  }
+
+  /** グリッド上のBFS最短経路で、fromPosからgoalPosへ向かう次の1マスを返す */
+  private findNextGridStepBFS(
+    fromPos: THREE.Vector3,
+    goalPos: THREE.Vector3,
+  ): { gx: number; gz: number } | null {
+    const start = this.levels.worldToGrid(fromPos.x, fromPos.z);
+    let goal = this.levels.worldToGrid(goalPos.x, goalPos.z);
+
+    // ゴールが出口壁などの歩行不可セルなら、その隣接の歩行可能セルをゴールにする
+    if (!this.levels.isWalkableGrid(goal.gx, goal.gz)) {
+      const adj: Array<[number, number]> = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+      ];
+      let bestAdj: { gx: number; gz: number } | null = null;
+      let bestDist = Infinity;
+      for (const [dx, dz] of adj) {
+        const nx = goal.gx + dx;
+        const nz = goal.gz + dz;
+        if (this.levels.isWalkableGrid(nx, nz)) {
+          const d = Math.hypot(nx - start.gx, nz - start.gz);
+          if (d < bestDist) {
+            bestDist = d;
+            bestAdj = { gx: nx, gz: nz };
+          }
+        }
+      }
+      if (!bestAdj) return null;
+      goal = bestAdj;
+    }
+
+    if (start.gx === goal.gx && start.gz === goal.gz) return goal;
+
+    const key = (gx: number, gz: number) => `${gx},${gz}`;
+    const queue: Array<{ gx: number; gz: number }> = [start];
+    const parent = new Map<string, { gx: number; gz: number } | null>();
+    parent.set(key(start.gx, start.gz), null);
+
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    let found = false;
+    let expanded = 0;
+    while (queue.length > 0 && expanded < 900) {
+      const cur = queue.shift()!;
+      expanded++;
+      if (cur.gx === goal.gx && cur.gz === goal.gz) {
+        found = true;
+        break;
+      }
+      for (const [dx, dz] of dirs) {
+        const nx = cur.gx + dx;
+        const nz = cur.gz + dz;
+        const k = key(nx, nz);
+        if (parent.has(k) || !this.levels.isWalkableGrid(nx, nz)) continue;
+        parent.set(k, cur);
+        queue.push({ gx: nx, gz: nz });
+      }
+    }
+
+    if (!found) return null;
+    let step = goal;
+    let guard = 0;
+    while (guard < 400) {
+      guard++;
+      const p = parent.get(key(step.gx, step.gz));
+      if (!p) break;
+      if (p.gx === start.gx && p.gz === start.gz) {
+        return step;
+      }
+      step = p;
+    }
+    return step;
+  }
+
+  /** 敵から最も遠ざかる安全な隣接セルを選んで逃走ターゲットにする（絶対に敵に突き進まない！） */
+  private pickMenuFleeTarget(
+    member: { pos: THREE.Vector3; target: THREE.Vector3; lastGrid: { gx: number; gz: number } },
+    enemyPos: THREE.Vector3,
+  ): void {
+    const cur = this.levels.worldToGrid(member.pos.x, member.pos.z);
+    const dirs: Array<[number, number]> = [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ];
+    let bestCell: { gx: number; gz: number } | null = null;
+    let bestScore = -Infinity;
+
+    for (const [dx, dz] of dirs) {
+      const nx = cur.gx + dx;
+      const nz = cur.gz + dz;
+      if (!this.levels.isWalkableGrid(nx, nz)) continue;
+      const w = this.levels.gridToWorld(nx, nz, 0);
+      const distFromEnemy = Math.hypot(w.x - enemyPos.x, w.z - enemyPos.z);
+      // 行き止まりを避けるため、さらに先の逃げ道数も加点
+      let exits = 0;
+      for (const [dx2, dz2] of dirs) {
+        if (this.levels.isWalkableGrid(nx + dx2, nz + dz2)) exits++;
+      }
+      const score = distFromEnemy * 2.2 + exits * 0.9;
+      if (score > bestScore) {
+        bestScore = score;
+        bestCell = { gx: nx, gz: nz };
+      }
+    }
+
+    if (bestCell) {
+      member.lastGrid = cur;
+      const w = this.levels.gridToWorld(bestCell.gx, bestCell.gz, 0);
+      member.target.set(w.x, 0, w.z);
+    }
+  }
+
+  /** 実際のプレイと同じ攻略目標（色紙→パスワード→ブレーカー→出口）へ向かう次のターゲットを設定 */
+  private pickMenuObjectiveTarget(
+    member: { pos: THREE.Vector3; target: THREE.Vector3; lastGrid: { gx: number; gz: number } },
+    nearestEnemyPos: THREE.Vector3 | null,
+  ): void {
+    if (nearestEnemyPos && Math.hypot(member.pos.x - nearestEnemyPos.x, member.pos.z - nearestEnemyPos.z) < 8.5) {
+      this.pickMenuFleeTarget(member, nearestEnemyPos);
+      return;
+    }
+
+    // 1. 未発見の色紙（Level 1 Stage 1）
+    const unfoundClues = this.levels.colorClues.filter((c) => !c.discovered);
+    let goalPos: THREE.Vector3 | null = null;
+    if (unfoundClues.length > 0) {
+      let best = unfoundClues[0];
+      let bestD = Infinity;
+      for (const c of unfoundClues) {
+        const d = Math.hypot(c.position.x - member.pos.x, c.position.z - member.pos.z);
+        if (d < bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+      goalPos = best.position;
+    } else if (this.levels.breakerPanels.some((b) => !b.fixed)) {
+      // 2. 未修理のブレーカー（Level 3）
+      let best = this.levels.breakerPanels.find((b) => !b.fixed)!;
+      let bestD = Infinity;
+      for (const b of this.levels.breakerPanels) {
+        if (b.fixed) continue;
+        const d = Math.hypot(b.position.x - member.pos.x, b.position.z - member.pos.z);
+        if (d < bestD) {
+          bestD = d;
+          best = b;
+        }
+      }
+      goalPos = best.position;
+    } else {
+      // 3. 出口（解錠済みまたはキーパッド位置）
+      goalPos = this.levels.getExitPosition();
+    }
+
+    const nextCell = this.findNextGridStepBFS(member.pos, goalPos);
+    if (nextCell) {
+      const cur = this.levels.worldToGrid(member.pos.x, member.pos.z);
+      member.lastGrid = cur;
+      const w = this.levels.gridToWorld(nextCell.gx, nextCell.gz, 0);
+      member.target.set(w.x, 0, w.z);
+      return;
+    }
+
+    // BFSで見つからない場合のみ隣接セルへフォールバック
+    this.pickNextMenuExplorerTarget(member);
   }
 
   private updateMenuExplorerMovie(dt: number): void {
@@ -4125,12 +4454,36 @@ export class GameApp {
       this.menuPanicSpokenCooldown = Math.max(0, this.menuPanicSpokenCooldown - dt);
     }
 
+    // 時々3人の誰かの性格が自然に変化する！
+    this.menuPersonalityShiftTimer -= dt;
+    if (this.menuPersonalityShiftTimer <= 0 && !this.menuConversationActive) {
+      this.menuPersonalityShiftTimer = 20 + Math.random() * 14;
+      const shifted = this.shiftRandomMemberPersonality();
+      if (shifted) {
+        const mate = this.menuExplorers.find((m) => m.name !== shifted.memberName)?.name ?? 'Hazmat-1';
+        const reactMap: Record<typeof shifted.newPersonality, string> = {
+          calm: 'おお、頼もしいじゃん！じゃあリード頼んだぞ',
+          scared: 'えっ、急にどうしたのｗ 大丈夫、みんな一緒にいるから！',
+          slang: '急なノリの良さで草ｗ でもそのテンション助かるわ',
+          hot: 'うおっ、急に熱血になったな！その意気だぜ！',
+          curious: '確かに言われてみると気になるね…探索しながら調べてみよっか',
+        };
+        this.startMenuConversation(
+          [
+            { speaker: shifted.memberName, text: shifted.line, tone: 'normal', emotion: shifted.emotion },
+            { speaker: mate, text: reactMap[shifted.newPersonality], tone: 'normal', emotion: 'normal' },
+          ],
+          true,
+          false,
+        );
+      }
+    }
+
     // 会話（掛け合い）の進行：1セリフ言い切ったら次へ！また話し合い中ならたまに別の話題へ乗り移る！
     if (this.menuConversationActive) {
       this.menuNextTurnTimer -= dt;
       if (this.menuNextTurnTimer <= 0) {
-        if (this.menuConversationIsChatter && this.menuConversationQueue.length >= 2 && Math.random() < 0.24) {
-          // 話し合いの途中で「あ、それよりさ…」と別の話題へ乗り移る！
+        if (this.menuConversationIsChatter && this.menuConversationQueue.length >= 2 && Math.random() < 0.22) {
           const nextTopic = this.pickRandomChatterConversation();
           const pivotSpeaker = nextTopic[0]?.speaker ?? 'Hazmat-2';
           const pivotPrefix = [
@@ -4140,7 +4493,7 @@ export class GameApp {
           ];
           const bridge = pivotPrefix[Math.floor(Math.random() * pivotPrefix.length)];
           this.startMenuConversation(
-            [{ speaker: pivotSpeaker, text: bridge, tone: 'normal' }, ...nextTopic],
+            [{ speaker: pivotSpeaker, text: bridge, tone: 'normal', emotion: 'question' }, ...nextTopic],
             true,
             true,
           );
@@ -4164,59 +4517,177 @@ export class GameApp {
     const leader = this.menuExplorers[0];
     if (!leader) return;
 
-    // 約24秒ごとに次のステージへ突入！（または出口のすぐ近くに着いたら次のステージへ！）
+    // 1. 実際のプレイと同じ攻略ギミックの達成チェック！
+    // (a) Level 1 Stage 1 の色紙発見
+    for (const clue of this.levels.colorClues) {
+      if (clue.discovered) continue;
+      const d = Math.hypot(leader.pos.x - clue.position.x, leader.pos.z - clue.position.z);
+      if (d < 2.2) {
+        clue.discovered = true;
+        const foundCount = this.levels.colorClues.filter((c) => c.discovered).length;
+        const colJp: Record<string, string> = { red: '赤', blue: '青', yellow: '黄', green: '緑' };
+        this.menuStatusBanner = `📝 ${clue.order}番の色紙（${colJp[clue.color] ?? clue.color}）を発見！（${foundCount}/4）`;
+        this.menuStatusHoldTimer = 2.6;
+        this.startMenuConversation(
+          [
+            {
+              speaker: leader.name,
+              text: `おっ、${clue.order}番の色紙みっけ！色は「${colJp[clue.color] ?? clue.color}」だぞ！（${foundCount}/4）`,
+              tone: 'item',
+              emotion: 'excited',
+            },
+            {
+              speaker: 'Hazmat-2',
+              text:
+                foundCount >= 4
+                  ? 'やったー！4枚全部揃ったね！エレベ横のパスポ入力しに行こっ！'
+                  : `りょ！あと${4 - foundCount}枚、どんどん探そうぜ！`,
+              tone: 'normal',
+              emotion: 'excited',
+            },
+          ],
+          false,
+          this.menuConversationIsChatter,
+        );
+        this.pickMenuObjectiveTarget(leader, null);
+        break;
+      }
+    }
+
+    // (b) 色紙4枚揃った状態で出口横のキーパッドへ到達 → 色パスワード解錠！
     const exitPos = this.levels.getExitPosition();
     const distToExit = Math.hypot(leader.pos.x - exitPos.x, leader.pos.z - exitPos.z);
-    if (this.menuStageTimer >= 24 || distToExit < 2.2) {
-      const exitLines: Array<[string, string]> = [
-        ['Hazmat-2', '出口を見つけた！次のステージへ急ごう！'],
-        ['Hazmat-1', 'ここが次の階層への抜け道だ！全員ついてこい！'],
-        ['Hazmat-3', 'よし、突破口発見！後ろを確認してから飛び込むぞ！'],
-        ['Hazmat-2', 'やっと出られる！次のエリアも油断しないでいこう！'],
-      ];
-      const [eSpk, eTxt] = exitLines[Math.floor(Math.random() * exitLines.length)];
-      this.startMenuConversation([{ speaker: eSpk, text: eTxt, tone: 'item' }], false, true);
+    if (
+      this.levels.exitLocked &&
+      this.levels.colorClues.length > 0 &&
+      this.levels.colorClues.every((c) => c.discovered) &&
+      distToExit < 3.6
+    ) {
+      this.levels.unlockExit();
+      this.menuStatusBanner = `🔓 色パスワード解除成功！エレベーターが開いた！`;
+      this.menuStatusHoldTimer = 2.6;
+      this.startMenuConversation(
+        [
+          { speaker: 'Hazmat-1', text: 'パスポ入力完了！よし、エレベの扉が開いたぞ！', tone: 'item', emotion: 'excited' },
+          { speaker: 'Hazmat-3', text: 'ナイス攻略！全員で中に入ろうぜ！', tone: 'normal', emotion: 'excited' },
+        ],
+        false,
+        true,
+      );
+    }
+
+    // (c) Level 3 のブレーカー修理！
+    for (const panel of this.levels.breakerPanels) {
+      if (panel.fixed) continue;
+      const d = Math.hypot(leader.pos.x - panel.position.x, leader.pos.z - panel.position.z);
+      if (d < 2.2) {
+        const unlocked = this.levels.fixBreakerPanel(panel);
+        const total = this.levels.breakerPanels.length;
+        const fixed = this.levels.level3BreakersFixed;
+        this.menuStatusBanner = unlocked
+          ? `⚡ 全ブレーカー修理完了！エレベーター解錠！`
+          : `🔧 ブレーカー修理完了！（${fixed}/${total}）`;
+        this.menuStatusHoldTimer = 2.6;
+        this.startMenuConversation(
+          [
+            {
+              speaker: leader.name,
+              text: unlocked
+                ? '最後のブレーカー直したぞ！これでエレベが開いたはずだ！'
+                : `ブレーカー修理完了！（${fixed}/${total}）あと${total - fixed}個だな`,
+              tone: 'item',
+              emotion: unlocked ? 'excited' : 'calm',
+            },
+            {
+              speaker: 'Hazmat-2',
+              text: unlocked
+                ? 'うわやったー！ハウンドに気をつけて出口へ急ごう！'
+                : 'ナイス！じゃあ次のブレーカー向かおっか！',
+              tone: 'normal',
+              emotion: 'excited',
+            },
+          ],
+          false,
+          this.menuConversationIsChatter,
+        );
+        this.pickMenuObjectiveTarget(leader, null);
+        break;
+      }
+    }
+
+    // (d) 出口が解錠済みで、実際に歩いて出口に到達した時だけ次のステージへ！（時間飛ばし無し！）
+    if (!this.levels.exitLocked && distToExit < 2.15) {
+      this.startMenuConversation(
+        [
+          { speaker: 'Hazmat-2', text: 'やった、出口にたどり着いたよ！ちゃんとクリアできたね！', tone: 'item', emotion: 'excited' },
+          { speaker: 'Hazmat-1', text: 'よし、次のステージへ突入するぞ！', tone: 'normal', emotion: 'excited' },
+        ],
+        false,
+        true,
+      );
       this.initMenuMovieStage(this.menuStageIndex + 1);
       return;
     }
 
-    // 敵のAI＆アニメーションを更新（先頭メンバーを追跡させる！）
+    // 2. 敵のAI＆アニメーションを更新し、最も近い敵の位置を把握
     this.menuLeaderWorld.set(leader.pos.x, 1.6, leader.pos.z);
     const enemyRes = this.enemies.update(dt, this.elapsed, this.menuLeaderWorld, this.levels, {
       flashlightOn: true,
       playerYaw: leader.yaw,
     });
 
-    // 敵に襲われたらチーム全員がダッシュ逃走！
-    if (enemyRes.isChasing || enemyRes.nearestDist < 7.5) {
+    let nearestEnemyPos: THREE.Vector3 | null = null;
+    let nearestEnemyDist = Infinity;
+    for (const en of this.enemies.enemies) {
+      const d = Math.hypot(en.position.x - leader.pos.x, en.position.z - leader.pos.z);
+      if (d < nearestEnemyDist) {
+        nearestEnemyDist = d;
+        nearestEnemyPos = en.position;
+      }
+    }
+
+    // 3. 敵に襲われたら、絶対に敵へ突き進まず反対方向へ全力逃走！
+    const underThreat = Boolean(nearestEnemyPos && (enemyRes.isChasing || nearestEnemyDist < 8.5));
+    if (underThreat && nearestEnemyPos) {
       for (const m of this.menuExplorers) {
         m.panicTimer = Math.max(m.panicTimer, 2.2);
       }
+      // もし現在のターゲットが敵に近づく方向なら即座に反対側へ再設定！
+      const curTargetDistToEnemy = Math.hypot(
+        leader.target.x - nearestEnemyPos.x,
+        leader.target.z - nearestEnemyPos.z,
+      );
+      if (curTargetDistToEnemy <= nearestEnemyDist + 0.5) {
+        this.pickMenuFleeTarget(leader, nearestEnemyPos);
+      }
+
       if (this.menuStatusHoldTimer <= 0) {
-        this.menuStatusBanner = `⚠️ 敵に発見された！防護服チームが全力逃走中！`;
+        this.menuStatusBanner = `⚠️ 敵に発見された！反対方向へ全力逃走中！`;
         this.menuStatusHoldTimer = 2.2;
       }
       if (this.menuPanicSpokenCooldown <= 0) {
-        this.menuPanicSpokenCooldown = 7.0;
-        const panicConvos: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
+        this.menuPanicSpokenCooldown = 7.5;
+        const panicConvos: Array<
+          Array<{
+            speaker: string;
+            text: string;
+            tone: 'normal' | 'alert' | 'item';
+            emotion?: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert';
+          }>
+        > = [
           [
-            { speaker: 'Hazmat-1', text: 'うわっ、敵が来た！！話してる場合じゃない、全員ダッシュで逃げろ！！', tone: 'alert' },
-            { speaker: 'Hazmat-2', text: 'すぐ後ろにいる！角を曲がって視線を切ろう！', tone: 'alert' },
+            { speaker: 'Hazmat-1', text: 'うわっ、前方に敵だ！！突っ込むな、逆方向へダッシュしろ！！', tone: 'alert', emotion: 'alert' },
+            { speaker: 'Hazmat-2', text: 'きゃっ、マジで近いんだけど！？ 早く角曲がって撒こうよ！', tone: 'alert', emotion: 'scared' },
           ],
           [
-            { speaker: 'Hazmat-2', text: 'きゃっ、見つかっちゃった！こっちに向かってきてるよ！', tone: 'alert' },
-            { speaker: 'Hazmat-3', text: 'スタミナ温存して！こっちの通路に逃げ込むぞ！', tone: 'alert' },
+            { speaker: 'Hazmat-2', text: 'ヤバい、見つかっちゃった！！ こっち来てない！？', tone: 'alert', emotion: 'scared' },
+            { speaker: 'Hazmat-3', text: '来てる来てる！スタミナ切らすな、反対側の通路へ逃げ込むぞ！', tone: 'alert', emotion: 'alert' },
           ],
           [
-            { speaker: 'Hazmat-3', text: 'エンティティ接近中！やばい、めちゃくちゃ速いぞ！', tone: 'alert' },
-            { speaker: 'Hazmat-1', text: '振り返るな！ジュース飲むなら今だ、全力で振り切るぞ！！', tone: 'alert' },
-          ],
-          [
-            { speaker: 'Hazmat-1', text: '足音が近い！袋小路に入らないように気をつけて走れ！', tone: 'alert' },
-            { speaker: 'Hazmat-2', text: '心臓バクバクする…！お願い、このまま撒ききって！', tone: 'alert' },
+            { speaker: 'Hazmat-3', text: 'エンティティ接近中！絶対そっち行くな、引き返せ！！', tone: 'alert', emotion: 'alert' },
+            { speaker: 'Hazmat-1', text: 'りょ！距離を取って撒いてから攻略に戻るぞ！', tone: 'alert', emotion: 'alert' },
           ],
         ];
-        // 話し合い中なら即座に話をやめて敵襲撃の会話へ乗り移る！
         this.startMenuConversation(
           panicConvos[Math.floor(Math.random() * panicConvos.length)],
           false,
@@ -4234,28 +4705,26 @@ export class GameApp {
       this.menuStatusHoldTimer = 3.2;
       const downedLines = [
         'くっ…やられた、動けない…！誰か助けて！',
-        'ううっ、足が…うずくまっちゃった！助けてくれ！',
-        'ごめん、捕まった…！誰か医療キット持ってない！？',
-        'いてて…立ち上がれない！すぐ近くにいるから来てくれ！',
+        'ううっ、うずくまっちゃった！メディキット持ってない！？',
+        'ごめん、捕まった…！誰かすぐ助けに来てくれ！',
       ];
       const rescueLines = [
-        '今行く！医療キットで直ぐに治すから待ってて！',
+        '今行く！メディキットで即治すから待ってて！',
         'しっかりしろ！すぐそっちに駆けつけるぞ！',
-        '大丈夫、僕が助けるから動かないで待ってて！',
-        '敵は追い払ったぞ！今すぐ応急処置するからな！',
+        '敵は追い払った！今すぐ治療するからな！',
       ];
       const rescuer = this.menuExplorers.find((m) => m !== victim)?.name ?? 'Hazmat-3';
       this.startMenuConversation(
         [
-          { speaker: victim.name, text: downedLines[Math.floor(Math.random() * downedLines.length)], tone: 'alert' },
-          { speaker: rescuer, text: rescueLines[Math.floor(Math.random() * rescueLines.length)], tone: 'normal' },
+          { speaker: victim.name, text: downedLines[Math.floor(Math.random() * downedLines.length)], tone: 'alert', emotion: 'scared' },
+          { speaker: rescuer, text: rescueLines[Math.floor(Math.random() * rescueLines.length)], tone: 'normal', emotion: 'alert' },
         ],
         false,
         true,
       );
     }
 
-    // 各プレイヤーの移動・アイテム獲得・うずくまり/歩行アニメーション
+    // 4. 各プレイヤーの移動・アイテム獲得・うずくまり/歩行アニメーション
     this.menuExplorers.forEach((m, idx) => {
       if (m.panicTimer > 0) m.panicTimer = Math.max(0, m.panicTimer - dt);
       if (m.itemFlashTimer > 0) m.itemFlashTimer = Math.max(0, m.itemFlashTimer - dt);
@@ -4264,7 +4733,6 @@ export class GameApp {
         m.downedTimer = Math.max(0, m.downedTimer - dt);
         m.group.position.copy(m.pos);
         m.group.rotation.y = m.yaw;
-        // うずくまり姿勢
         const r = m.rig;
         r.bodyPivot.position.y = 0.42;
         r.bodyPivot.rotation.x = 0.72;
@@ -4275,21 +4743,14 @@ export class GameApp {
         r.leftArm.rotation.x = -1.2;
         r.rightArm.rotation.x = -1.2;
         if (m.downedTimer <= 0) {
-          this.menuStatusBanner = `💖 ${m.name} が仲間の治療で復活！探索を再開！`;
+          this.menuStatusBanner = `💖 ${m.name} が仲間の治療で復活！攻略を再開！`;
           this.menuStatusHoldTimer = 2.0;
           const buddy = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-1';
-          const reviveConvos: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
-            [
-              { speaker: m.name, text: 'ありがとう、助かったよ！もう立てる！', tone: 'item' },
-              { speaker: buddy, text: 'よかった！無理せず先へ進もうぜ！', tone: 'normal' },
-            ],
-            [
-              { speaker: m.name, text: '医療キット最高だな…！完全に復活したよ！', tone: 'item' },
-              { speaker: buddy, text: '無事で何よりだ。さあ隊列組んで行こう！', tone: 'normal' },
-            ],
-          ];
           this.startMenuConversation(
-            reviveConvos[Math.floor(Math.random() * reviveConvos.length)],
+            [
+              { speaker: m.name, text: 'ありがとう、マジで助かったよ！もう立てる！', tone: 'item', emotion: 'excited' },
+              { speaker: buddy, text: 'よかった！無理せず続きの攻略いこうぜ！', tone: 'normal', emotion: 'calm' },
+            ],
             false,
             this.menuConversationIsChatter,
           );
@@ -4297,27 +4758,42 @@ export class GameApp {
         return;
       }
 
-      // リーダーは迷路を探索（近くにアイテムがあれば取りに行く！）、仲間はリーダーに追従
       if (idx === 0) {
-        const nearPickup = this.levels.checkPickup(m.pos, 3.6);
-        if (nearPickup && m.panicTimer <= 0) {
-          m.target.set(nearPickup.position.x, 0, nearPickup.position.z);
+        // 敵が近くにいない時だけ近くのアイテムに寄り道
+        if (!underThreat && m.panicTimer <= 0) {
+          const nearPickup = this.levels.checkPickup(m.pos, 3.0);
+          if (nearPickup) {
+            m.target.set(nearPickup.position.x, 0, nearPickup.position.z);
+          }
         }
       } else {
-        const followAngle = leader.yaw + (idx === 1 ? 0.65 : -0.65);
-        const desiredX = leader.pos.x + Math.sin(followAngle) * 1.45;
-        const desiredZ = leader.pos.z + Math.cos(followAngle) * 1.45;
-        m.target.set(desiredX, 0, desiredZ);
+        // 仲間2人は、逃走中は敵の反対側へ回避しつつリーダーに追従
+        if (underThreat && nearestEnemyPos) {
+          const awayX = leader.pos.x - nearestEnemyPos.x;
+          const awayZ = leader.pos.z - nearestEnemyPos.z;
+          const awayLen = Math.hypot(awayX, awayZ) || 1;
+          const sideSign = idx === 1 ? 1 : -1;
+          m.target.set(
+            leader.pos.x + (awayX / awayLen) * 1.1 + (-awayZ / awayLen) * 0.85 * sideSign,
+            0,
+            leader.pos.z + (awayZ / awayLen) * 1.1 + (awayX / awayLen) * 0.85 * sideSign,
+          );
+        } else {
+          const followAngle = leader.yaw + (idx === 1 ? 0.65 : -0.65);
+          const desiredX = leader.pos.x + Math.sin(followAngle) * 1.45;
+          const desiredZ = leader.pos.z + Math.cos(followAngle) * 1.45;
+          m.target.set(desiredX, 0, desiredZ);
+        }
       }
 
       const toX = m.target.x - m.pos.x;
       const toZ = m.target.z - m.pos.z;
       const dist = Math.hypot(toX, toZ);
-      const speed = m.panicTimer > 0 ? 4.4 : idx === 0 ? 2.85 : 3.05;
+      const speed = m.panicTimer > 0 ? 4.6 : idx === 0 ? 3.2 : 3.35;
 
-      if (dist < 0.25) {
+      if (dist < 0.28) {
         if (idx === 0) {
-          this.pickNextMenuExplorerTarget(m);
+          this.pickMenuObjectiveTarget(m, underThreat ? nearestEnemyPos : null);
         }
       } else {
         const step = Math.min(dist, speed * dt);
@@ -4328,7 +4804,7 @@ export class GameApp {
         let diff = desiredYaw - m.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        m.yaw += diff * Math.min(1, dt * 7.5);
+        m.yaw += diff * Math.min(1, dt * 8.0);
       }
 
       // アイテム獲得判定！
@@ -4347,23 +4823,11 @@ export class GameApp {
         this.menuStatusBanner = `🎒 ${m.name} が「${label}」をゲット！`;
         this.menuStatusHoldTimer = 2.2;
         const mate = this.menuExplorers.find((o) => o !== m)?.name ?? 'Hazmat-2';
-        const itemConvos: Array<Array<{ speaker: string; text: string; tone: 'normal' | 'alert' | 'item' }>> = [
-          [
-            { speaker: m.name, text: `おっ、「${label}」を見つけたよ！回収しておくね`, tone: 'item' },
-            { speaker: mate, text: 'ナイス！それ絶対あとで役に立つよ！', tone: 'normal' },
-          ],
-          [
-            { speaker: m.name, text: `やった！「${label}」が落ちてた！ラッキー！`, tone: 'item' },
-            { speaker: mate, text: 'おおっ、いい収穫だな！どんどん集めようぜ', tone: 'normal' },
-          ],
-          [
-            { speaker: m.name, text: `見て見て、「${label}」発見！カバンにしまっておくぞ`, tone: 'item' },
-            { speaker: mate, text: 'ありがとう！まだ近くにも何か落ちてないかな？', tone: 'normal' },
-          ],
-        ];
-        // 雑談の話し合い中なら中断してアイテム発見の会話へ乗り移る！
         this.startMenuConversation(
-          itemConvos[Math.floor(Math.random() * itemConvos.length)],
+          [
+            { speaker: m.name, text: `おっ、「${label}」みっけ！回収しとくね！`, tone: 'item', emotion: 'excited' },
+            { speaker: mate, text: 'ナイス！それ後でマジで助かるやつじゃん！', tone: 'normal', emotion: 'excited' },
+          ],
           false,
           this.menuConversationIsChatter,
         );
@@ -4372,8 +4836,7 @@ export class GameApp {
       m.group.position.copy(m.pos);
       m.group.rotation.y = m.yaw;
 
-      // 歩行＆ダッシュ＆懐中電灯アニメーション
-      const animRate = m.panicTimer > 0 ? 11.5 : 6.8;
+      const animRate = m.panicTimer > 0 ? 11.5 : 7.0;
       m.walkPhase += dt * animRate;
       const moving = dist > 0.28;
       const swing = moving ? Math.sin(m.walkPhase) * (m.panicTimer > 0 ? 0.68 : 0.46) : 0;
@@ -4387,7 +4850,6 @@ export class GameApp {
       r.rightShin.rotation.x = Math.max(0, -swing) * 0.68;
       r.leftArm.rotation.x = swing * 0.75;
       r.leftForearm.rotation.x = 0.18 + Math.max(0, swing) * 0.42;
-      // 右腕：肩を軽く前へ出し、肘を自然に曲げて懐中電灯で前方を真っ直ぐ照らす
       r.rightArm.rotation.x = 0.4 + Math.sin(this.elapsed * 1.6 + idx) * 0.05;
       r.rightArm.rotation.y = Math.sin(this.elapsed * 1.1 + idx) * 0.22;
       r.rightForearm.rotation.x = 1.12;
@@ -4403,11 +4865,19 @@ export class GameApp {
     }
 
     if (this.menuStatusHoldTimer <= 0) {
-      const rem = Math.max(1, Math.ceil(24 - this.menuStageTimer));
       const lvlLabel = (this.levels.levelId ?? 'level-0').replace('level-', 'LEVEL ').toUpperCase();
+      let goalNote = '出口を探索中';
+      if (this.levels.colorClues.length > 0 && this.levels.exitLocked) {
+        const found = this.levels.colorClues.filter((c) => c.discovered).length;
+        goalNote = found < 4 ? `色紙捜索中 (${found}/4)` : 'キーパッド解除へ移動中';
+      } else if (this.levels.breakerPanels.length > 0 && this.levels.exitLocked) {
+        goalNote = `ブレーカー修理中 (${this.levels.level3BreakersFixed}/${this.levels.breakerPanels.length})`;
+      } else if (!this.levels.exitLocked) {
+        goalNote = '出口へ向かって移動中';
+      }
       this.menuStatusBanner = this.menuIsPov
-        ? `🎮 POV PLAY CAM // ${leader.name} のプレイ画面 (${lvlLabel})`
-        : `🎥 CAM-0${this.menuStageIndex + 1} // ${lvlLabel} — チーム3人で探索中（次エリアまで約${rem}秒）`;
+        ? `🎮 POV PLAY CAM // ${leader.name} (${lvlLabel}・${goalNote})`
+        : `🎥 CAM-0${this.menuStageIndex + 1} // ${lvlLabel} — ${goalNote}`;
     }
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
     this.mainMenu.setMoviePovMode(
@@ -4417,7 +4887,6 @@ export class GameApp {
     );
 
     if (this.menuIsPov) {
-      // 時々切り替わる一人称プレイ画面（ボディカム／実プレイ視点）
       const bobY = Math.abs(Math.cos(leader.walkPhase)) * 0.05;
       const lookX = -Math.sin(leader.yaw);
       const lookZ = -Math.cos(leader.yaw);
@@ -4428,7 +4897,6 @@ export class GameApp {
         leader.pos.z + lookZ * 6 + Math.cos(this.elapsed * 1.1) * 0.45,
       );
     } else {
-      // 上から見下ろす斜め俯瞰カメラ（チーム全体を映す高さ 11.4m）
       const desiredCamX = leader.pos.x + Math.sin(this.elapsed * 0.14) * 1.9;
       const desiredCamY = 11.4;
       const desiredCamZ = leader.pos.z + 5.0;
