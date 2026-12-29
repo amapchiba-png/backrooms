@@ -4256,8 +4256,9 @@ export class GameApp {
       speaker: this.formatMenuSpeakerName(q.speaker),
       text: q.text,
     }));
-    // 下の待機リストに1つでも控えていれば（少しでも離れていれば）追いつき早口モード！
-    this.mainMenu.setUpcomingMovieDialogue(upcoming, upcoming.length >= 1);
+    // 待機1件（次の話あり）= 少し早口(1)、待機2件以上（次の話の次の話あり）= しっかり早口(2)
+    const speedTier: 0 | 1 | 2 = upcoming.length >= 2 ? 2 : upcoming.length === 1 ? 1 : 0;
+    this.mainMenu.setUpcomingMovieDialogue(upcoming, speedTier);
   }
 
   private speakNextMenuConversationTurn(interruptAudio: boolean): void {
@@ -4276,11 +4277,17 @@ export class GameApp {
     const displaySpeaker = this.formatMenuSpeakerName(next.speaker);
     this.mainMenu.pushMovieDialogue(displaySpeaker, next.text, next.tone);
 
-    // 下の話具合と喋っているところが少しでも離れていたら（待機1件以上）すぐ早口で追いつく！
+    // 段階スピード制御：
+    // 待機0件 = 通常 ／ 待機1件（次の話あり）= 少し早く(+0.25) ／ 待機2件以上（次の話の次の話あり）= しっかり早く(+0.52〜+0.68)
     const queuedCount = this.menuConversationQueue.length;
-    const rateBoost = queuedCount >= 1 ? Math.min(0.48, 0.22 + (queuedCount - 1) * 0.1) : 0;
+    const rateBoost =
+      queuedCount >= 2
+        ? Math.min(0.68, 0.52 + (queuedCount - 2) * 0.08)
+        : queuedCount === 1
+          ? 0.25
+          : 0;
     const speedFactor = 1 / (1 + rateBoost);
-    const estSec = Math.max(1.4, Math.min(7.8, (next.text.length * 0.135 + 0.95) * speedFactor));
+    const estSec = Math.max(1.1, Math.min(7.0, (next.text.length * 0.13 + 0.85) * speedFactor));
     this.menuNextTurnTimer = estSec;
 
     const member = this.menuExplorers.find((m) => m.name === next.speaker);
@@ -4307,7 +4314,8 @@ export class GameApp {
         onEnd: () => {
           if (this.menuConversationToken !== token) return;
           this.menuSpeakingName = null;
-          this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, queuedCount >= 1 ? 0.14 : 0.32);
+          const postGap = queuedCount >= 2 ? 0.04 : queuedCount === 1 ? 0.1 : 0.25;
+          this.menuNextTurnTimer = Math.min(this.menuNextTurnTimer, postGap);
         },
       });
     }
@@ -5966,29 +5974,35 @@ export class GameApp {
       if (m.itemUseAnimTimer > 0) {
         // アイテム使用中・安全地帯での整理／遊ぶ中の分かりやすい3Dプロップ＆手・顔アニメーション！
         if (m.itemUseAnimKind === 'organize') {
-          // 🎒 カバン＆かご整理：しゃがみ気味に前かがみになって両手でカバンの中身を整理する動作！
+          // 🎒 カバン＆かご整理：体を真っ直ぐ保ったまま、両手を前に出してカバンを整理！
           if (r.playPad) r.playPad.visible = true;
-          r.bodyPivot.position.y = 0.72;
-          r.bodyPivot.rotation.x = 0.28;
-          r.leftLeg.rotation.x = -0.45;
-          r.rightLeg.rotation.x = -0.45;
-          r.leftShin.rotation.x = 0.85;
-          r.rightShin.rotation.x = 0.85;
-          r.leftArm.rotation.x = 0.88 + Math.sin(this.elapsed * 8 + idx) * 0.16;
-          r.leftArm.rotation.z = -0.1;
-          r.leftForearm.rotation.x = 0.95 + Math.cos(this.elapsed * 9) * 0.15;
-          r.headGroup.rotation.x = 0.34 + Math.sin(this.elapsed * 5) * 0.06;
-          r.headGroup.rotation.y = Math.sin(this.elapsed * 2.5 + idx) * 0.22;
+          r.bodyPivot.position.y = 0.86;
+          r.bodyPivot.rotation.set(0, 0, 0);
+          r.leftLeg.rotation.x = 0;
+          r.rightLeg.rotation.x = 0;
+          r.leftShin.rotation.x = 0;
+          r.rightShin.rotation.x = 0;
+          r.leftArm.rotation.x = 0.82 + Math.sin(this.elapsed * 8 + idx) * 0.12;
+          r.leftArm.rotation.z = -0.08;
+          r.leftForearm.rotation.x = 0.92 + Math.cos(this.elapsed * 9) * 0.1;
+          r.headGroup.rotation.x = 0.24;
+          r.headGroup.rotation.y = Math.sin(this.elapsed * 2.5 + idx) * 0.14;
           r.headGroup.rotation.z = 0;
         } else if (m.itemUseAnimKind === 'play') {
-          // 🎮 安全地帯で「遊ぶ」中：光る携帯端末を手元に構えてピコピコ操作＆楽しそうに揺れる！
+          // 🎮 安全地帯で「遊ぶ（スマホ／携帯端末）」中：体を真っ直ぐ真っ直ぐ立てたまま手元の端末を操作！
           if (r.playPad) r.playPad.visible = true;
-          r.leftArm.rotation.x = 0.92;
-          r.leftArm.rotation.z = -0.22;
-          r.leftForearm.rotation.x = 1.05 + Math.sin(this.elapsed * 14) * 0.06;
-          r.headGroup.rotation.x = 0.24 + Math.sin(this.elapsed * 7) * 0.07;
-          r.headGroup.rotation.y = Math.sin(this.elapsed * 3.5 + idx) * 0.16;
-          r.headGroup.rotation.z = Math.sin(this.elapsed * 4) * 0.08;
+          r.bodyPivot.position.y = 0.86;
+          r.bodyPivot.rotation.set(0, 0, 0);
+          r.leftLeg.rotation.x = 0;
+          r.rightLeg.rotation.x = 0;
+          r.leftShin.rotation.x = 0;
+          r.rightShin.rotation.x = 0;
+          r.leftArm.rotation.x = 0.88;
+          r.leftArm.rotation.z = -0.14;
+          r.leftForearm.rotation.x = 1.05 + Math.sin(this.elapsed * 14) * 0.05;
+          r.headGroup.rotation.x = 0.22;
+          r.headGroup.rotation.y = Math.sin(this.elapsed * 2.2 + idx) * 0.08;
+          r.headGroup.rotation.z = 0;
         } else if (m.itemUseAnimKind === 'drink') {
           // 飲食（アーモンド水・ジュース・エネバー）：左手に3Dボトルが出現し、口元へ傾けてゴクゴク飲む！
           if (r.drinkBottle) {

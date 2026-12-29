@@ -500,19 +500,22 @@ export class MainMenu {
     }
   }
 
-  /** 今話している行の下に「これから話す予定のセリフ」を表示（2つ以上なら早口モード表示） */
+  /** 今話している行の下に「これから話す予定のセリフ」を表示（1件=少し早口 / 2件以上=早口モード） */
   setUpcomingMovieDialogue(
     upcoming: Array<{ speaker: string; text: string }>,
-    fastMode: boolean,
+    speedTier: 0 | 1 | 2,
   ): void {
     if (upcoming.length === 0) {
       this.speechQueueEl.innerHTML = '';
       return;
     }
     const preview = upcoming.slice(0, 3);
-    const badge = fastMode
-      ? `<span class="menu-speech-fast-badge">⏩ 追いつき早口中（待機 ${upcoming.length}件）</span>`
-      : `<span class="menu-speech-wait-badge">⏳ 次の会話（待機 ${upcoming.length}件）</span>`;
+    const badge =
+      speedTier >= 2
+        ? `<span class="menu-speech-fast-badge">⏩⏩ 早口モード（待機 ${upcoming.length}件・追いつき中）</span>`
+        : speedTier === 1
+          ? `<span class="menu-speech-wait-badge">⏩ 少し早口（次の話あり）</span>`
+          : `<span class="menu-speech-wait-badge">⏳ 次の会話（待機 ${upcoming.length}件）</span>`;
     const rows = preview
       .map(
         (u) =>

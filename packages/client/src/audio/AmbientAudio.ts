@@ -336,11 +336,14 @@ export class AmbientAudio {
         return;
       }
 
-      // 句読点・疑問符・感嘆符でフレーズ分割し、語尾ごとに音程と抑揚を変える！
-      const rawChunks = normalized
-        .split(/(?<=[。！？!?])/)
-        .map((c) => c.trim())
-        .filter((c) => c.length > 0);
+      // 待機が2件以上（早口モード）の時はフレーズ分割の無音ポーズを省いて一気にテンポよく読む！
+      const isFastCatchup = (opts?.rateBoost ?? 0) >= 0.4;
+      const rawChunks = isFastCatchup
+        ? [normalized]
+        : normalized
+            .split(/(?<=[。！？!?])/)
+            .map((c) => c.trim())
+            .filter((c) => c.length > 0);
       const chunks = rawChunks.length > 0 ? rawChunks : [normalized];
 
       const baseSpeaker = speaker.startsWith('Hazmat-1')
@@ -413,7 +416,7 @@ export class AmbientAudio {
         }
 
         utter.pitch = Math.max(0.62, Math.min(1.65, p));
-        utter.rate = Math.max(0.82, Math.min(1.68, r));
+        utter.rate = Math.max(0.85, Math.min(2.05, r));
         if (chosenVoice) {
           utter.voice = chosenVoice;
         }
