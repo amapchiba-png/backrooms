@@ -228,6 +228,8 @@ export class GameApp {
   private menuStatusHoldTimer = 0;
   private menuPovCycleTimer = 0;
   private menuIsPov = false;
+  private menuCamMode: 'auto' | 'overview' | 'p0' | 'p1' | 'p2' = 'auto';
+  private menuPovMemberIdx = 0;
   private menuChatTimer = 1.6;
   private menuPanicSpokenCooldown = 0;
   private menuPersonalityShiftTimer = 18;
@@ -293,6 +295,12 @@ export class GameApp {
       onOpenSerialCode: () => this.serialCodeModal.open(),
       onOpenAdminWarp: () => this.adminWarpModal.open(),
       onOpenSettings: () => this.openSettings(),
+      onMenuCamModeChange: (mode) => {
+        this.menuCamMode = mode;
+        if (mode === 'p0') this.menuPovMemberIdx = 0;
+        else if (mode === 'p1') this.menuPovMemberIdx = 1;
+        else if (mode === 'p2') this.menuPovMemberIdx = 2;
+      },
       onShowUpdateModal: (hasUpdate, changelog) => {
         this.updateNotesModal.open({
           hasUpdate,
@@ -4628,16 +4636,30 @@ export class GameApp {
       }
     }
 
-    // 13.5秒周期：前半9秒は俯瞰カメラ、後半4.5秒はプレイヤーの一人称プレイ画面(POV)へ自動切替！
-    const povPhase = this.menuPovCycleTimer % 13.5;
-    const nextPov = povPhase >= 9.0;
+    // カメラモード（自動：俯瞰⇄1視点→2視点→3視点ローテーション ／ 手動：俯瞰・1視点・2視点・3視点）
+    let nextPov = false;
+    if (this.menuCamMode === 'auto') {
+      const povPhase = this.menuPovCycleTimer % 13.5;
+      nextPov = povPhase >= 8.0;
+      if (nextPov && !this.menuIsPov && this.menuExplorers.length > 0) {
+        // 自動でPOVに切り替わるたびに3人の視点を順番にローテーション！
+        this.menuPovMemberIdx = (this.menuPovMemberIdx + 1) % this.menuExplorers.length;
+      }
+    } else if (this.menuCamMode === 'overview') {
+      nextPov = false;
+    } else {
+      nextPov = true;
+      this.menuPovMemberIdx =
+        this.menuCamMode === 'p0' ? 0 : this.menuCamMode === 'p1' ? 1 : 2;
+    }
+
     if (nextPov !== this.menuIsPov) {
       this.menuIsPov = nextPov;
       this.levels.setCeilingVisible(nextPov);
-      if (this.menuExplorers[0]) {
-        this.menuExplorers[0].group.visible = !nextPov;
-      }
     }
+    this.menuExplorers.forEach((m, i) => {
+      m.group.visible = !this.menuIsPov || i !== this.menuPovMemberIdx;
+    });
 
     const leader = this.menuExplorers[0];
     if (!leader) return;
@@ -5120,6 +5142,7 @@ export class GameApp {
       }
     }
 
+    const activePovMember = this.menuExplorers[this.menuPovMemberIdx] ?? leader;
     if (this.menuStatusHoldTimer <= 0) {
       const lvlLabel = (this.levels.levelId ?? 'level-0').replace('level-', 'LEVEL ').toUpperCase();
       let goalNote = '出口を探索中';
@@ -5132,25 +5155,27 @@ export class GameApp {
         goalNote = '出口へ向かって移動中';
       }
       this.menuStatusBanner = this.menuIsPov
-        ? `🎮 POV PLAY CAM // ${leader.name} (${lvlLabel}・${goalNote})`
+        ? `🎮 POV // ${this.formatMenuSpeakerName(activePovMember.name)} (${lvlLabel}・${goalNote})`
         : `🎥 CAM-0${this.menuStageIndex + 1} // ${lvlLabel} — ${goalNote}`;
     }
     this.mainMenu.setMovieStatus(this.menuStatusBanner);
     this.mainMenu.setMoviePovMode(
       this.menuIsPov,
-      Math.round(leader.sanity),
-      Math.round(leader.stamina),
+      Math.round(activePovMember.sanity),
+      Math.round(activePovMember.stamina),
     );
 
     if (this.menuIsPov) {
-      const bobY = Math.abs(Math.cos(leader.walkPhase)) * 0.05;
-      const lookX = -Math.sin(leader.yaw);
-      const lookZ = -Math.cos(leader.yaw);
-      this.camera.position.set(leader.pos.x, 1.62 + bobY, leader.pos.z);
+      const isDownedPov = activePovMember.downedTimer > 0;
+      const bobY = isDownedPov ? 0 : Math.abs(Math.cos(activePovMember.walkPhase)) * 0.05;
+      const eyeY = isDownedPov ? 0.62 : 1.62 + bobY;
+      const lookX = -Math.sin(activePovMember.yaw);
+      const lookZ = -Math.cos(activePovMember.yaw);
+      this.camera.position.set(activePovMember.pos.x, eyeY, activePovMember.pos.z);
       this.camera.lookAt(
-        leader.pos.x + lookX * 6 + Math.sin(this.elapsed * 1.1) * 0.45,
-        1.56 + Math.sin(this.elapsed * 1.8) * 0.06,
-        leader.pos.z + lookZ * 6 + Math.cos(this.elapsed * 1.1) * 0.45,
+        activePovMember.pos.x + lookX * 6 + Math.sin(this.elapsed * 1.1 + this.menuPovMemberIdx) * 0.45,
+        (isDownedPov ? 0.58 : 1.56) + Math.sin(this.elapsed * 1.8) * 0.06,
+        activePovMember.pos.z + lookZ * 6 + Math.cos(this.elapsed * 1.1 + this.menuPovMemberIdx) * 0.45,
       );
     } else {
       const desiredCamX = leader.pos.x + Math.sin(this.elapsed * 0.14) * 1.9;

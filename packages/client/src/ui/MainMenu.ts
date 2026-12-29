@@ -24,6 +24,7 @@ export interface MainMenuCallbacks {
   onOpenSerialCode: () => void;
   onOpenAdminWarp: () => void;
   onOpenSettings: () => void;
+  onMenuCamModeChange: (mode: 'auto' | 'overview' | 'p0' | 'p1' | 'p2') => void;
   onShowUpdateModal: (hasUpdate: boolean, changelog: UpdateChangelog | null) => void;
   onProfileChange: (playerName: string, roomId: string, serverUrl: string) => void;
 }
@@ -127,6 +128,13 @@ export class MainMenu {
           <main class="menu-center-stage">
             <div class="menu-home-center" data-view-home>
               <div class="menu-movie-badge" data-movie-badge>🎥 CAM-01 // HAZMAT TEAM LIVE</div>
+              <div class="menu-cam-switcher" data-cam-switcher>
+                <button type="button" class="menu-cam-btn active" data-cam-mode="auto">🔄 自動</button>
+                <button type="button" class="menu-cam-btn" data-cam-mode="overview">🎥 俯瞰</button>
+                <button type="button" class="menu-cam-btn" data-cam-mode="p0">👤 1視点</button>
+                <button type="button" class="menu-cam-btn" data-cam-mode="p1">👤 2視点</button>
+                <button type="button" class="menu-cam-btn" data-cam-mode="p2">👤 3視点</button>
+              </div>
               <!-- 時々切り替わる一人称プレイ画面風の軽量HUDオーバーレイ -->
               <div class="menu-pov-hud hidden" data-pov-hud>
                 <div class="menu-pov-bars">
@@ -384,6 +392,15 @@ export class MainMenu {
     this.root.querySelector('[data-action="serial-code"]')?.addEventListener('click', () => this.callbacks.onOpenSerialCode());
     this.root.querySelector('[data-action="serial-code-settings"]')?.addEventListener('click', () => this.callbacks.onOpenSerialCode());
     this.root.querySelector('[data-action="settings-modal"]')?.addEventListener('click', () => this.callbacks.onOpenSettings());
+
+    const camBtns = Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-cam-mode]'));
+    camBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.camMode as 'auto' | 'overview' | 'p0' | 'p1' | 'p2';
+        camBtns.forEach((b) => b.classList.toggle('active', b === btn));
+        this.callbacks.onMenuCamModeChange(mode);
+      });
+    });
 
     this.updateBtn.addEventListener('click', () => {
       if (this.updateAvailable) {
