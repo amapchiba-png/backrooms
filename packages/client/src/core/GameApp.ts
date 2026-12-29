@@ -1123,7 +1123,24 @@ export class GameApp {
     }
     const playerMapPos =
       this.mode === 'playing' ? this.levels.getPlayerMapGridPos(this.player.position) : null;
-    this.mapViewerModal.open(playerMapPos);
+    const allyMarkers = this.mode === 'playing' ? this.getAllyMapMarkers() : [];
+    this.mapViewerModal.open(playerMapPos, allyMarkers);
+  }
+
+  private getAllyMapMarkers(): Array<{ levelKey: string; gx: number; gz: number; name: string }> {
+    const curKey = this.getCurrentLevelKey();
+    const result: Array<{ levelKey: string; gx: number; gz: number; name: string }> = [];
+    for (const p of this.lastServerPlayers) {
+      if (p.id === this.myServerPlayerId) continue;
+      if ((p.levelKey ?? 'menu') !== curKey) continue;
+      const g = this.levels.getPlayerMapGridPos(
+        new THREE.Vector3(p.position.x, p.position.y, p.position.z),
+      );
+      if (g) {
+        result.push({ levelKey: g.levelKey, gx: g.gx, gz: g.gz, name: p.name });
+      }
+    }
+    return result;
   }
 
   private openShop(): void {
@@ -2989,7 +3006,8 @@ export class GameApp {
     if (ownedCurrentMap) {
       const liveSnap = this.levels.exportCurrentMapSnapshot();
       const playerMapPos = this.levels.getPlayerMapGridPos(this.player.position);
-      this.hud.updateMiniMap(liveSnap ?? ownedCurrentMap, playerMapPos, this.player.yaw);
+      const allyMarkers = this.getAllyMapMarkers();
+      this.hud.updateMiniMap(liveSnap ?? ownedCurrentMap, playerMapPos, this.player.yaw, allyMarkers);
     } else {
       this.hud.updateMiniMap(null, null, this.player.yaw);
     }

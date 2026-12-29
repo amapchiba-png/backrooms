@@ -10,6 +10,7 @@ export class MapViewerModal {
   private readonly infoEl: HTMLDivElement;
   private selectedLevelId: string | null = null;
   private currentPlayerPos: { levelKey: string; gx: number; gz: number } | null = null;
+  private allyMarkers: Array<{ levelKey: string; gx: number; gz: number; name: string }> = [];
 
   constructor(inventory: InventoryManager, onClose: () => void) {
     this.inventory = inventory;
@@ -53,8 +54,12 @@ export class MapViewerModal {
     });
   }
 
-  open(playerPos?: { levelKey: string; gx: number; gz: number } | null): void {
+  open(
+    playerPos?: { levelKey: string; gx: number; gz: number } | null,
+    allies: Array<{ levelKey: string; gx: number; gz: number; name: string }> = [],
+  ): void {
     this.currentPlayerPos = playerPos ?? null;
+    this.allyMarkers = allies;
     if (this.currentPlayerPos && this.inventory.unlockedMaps[this.currentPlayerPos.levelKey]) {
       this.selectedLevelId = this.currentPlayerPos.levelKey;
     }
@@ -107,7 +112,7 @@ export class MapViewerModal {
         active.breakers && active.breakers.length > 0
           ? `<br/>⚡ 配電盤: 残り <strong>${active.breakers.filter((b) => !b.fixed).length}</strong> / ${active.breakers.length}個（🟡 未修理 ／ 🟢 修理済）`
           : '';
-      this.infoEl.innerHTML = `<strong>${active.levelNumber}: ${active.name}</strong><br/>${active.hint}${breakerNote}<br/>🔴 現在地 ／ 🟦 スタート ／ 🟩 出口 ／ 💧 プール・海 ／ 🟧 安全地帯・家`;
+      this.infoEl.innerHTML = `<strong>${active.levelNumber}: ${active.name}</strong><br/>${active.hint}${breakerNote}<br/>🔴 自分 ／ 🩵 味方 ／ 🟦 スタート ／ 🟩 出口 ／ 💧 プール・海 ／ 🟧 安全地帯・家`;
     }
   }
 
@@ -180,6 +185,33 @@ export class MapViewerModal {
         ctx.fill();
         ctx.stroke();
       }
+    }
+
+    // Teammate / ally markers (bright cyan dot + white ring + name label)
+    for (const ally of this.allyMarkers) {
+      if (ally.levelKey !== map.levelId) continue;
+      const ax = Math.max(0, Math.min(cols - 1, ally.gx));
+      const az = Math.max(0, Math.min(rows - 1, ally.gz));
+      const cx = (ax + 0.5) * cellW;
+      const cy = (az + 0.5) * cellH;
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.35)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(7, cellW * 0.62), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#06b6d4';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(4.2, cellW * 0.38), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(ally.name.slice(0, 10), cx + 1, cy - 8);
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillText(ally.name.slice(0, 10), cx, cy - 9);
     }
 
     // Current player position marker (pulsing red dot with crisp white ring)

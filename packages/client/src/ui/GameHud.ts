@@ -643,6 +643,7 @@ export class GameHud {
     } | null,
     playerPos: { levelKey: string; gx: number; gz: number } | null,
     playerYaw: number,
+    allies: Array<{ levelKey: string; gx: number; gz: number; name: string }> = [],
   ): void {
     if (!this.miniMapEnabled || !map || !map.grid || map.grid.length === 0) {
       this.miniMapWrapEl.classList.add('hidden');
@@ -706,6 +707,22 @@ export class GameHud {
         ctx.arc((b.gx + 0.5) * cellW, (b.gz + 0.5) * cellH, Math.max(2, cellW * 0.28), 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    // Teammates / allies live markers (bright cyan dots)
+    for (const ally of allies) {
+      if (ally.levelKey !== map.levelId) continue;
+      const ax = Math.max(0, Math.min(cols - 1, ally.gx));
+      const az = Math.max(0, Math.min(rows - 1, ally.gz));
+      const cx = (ax + 0.5) * cellW;
+      const cy = (az + 0.5) * cellH;
+      ctx.fillStyle = '#06b6d4';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(3, cellW * 0.36), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
     // Player live marker + facing direction cone
