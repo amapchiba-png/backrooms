@@ -708,7 +708,7 @@ export class BagModal {
         <img class="info-icon" src="${getItemIconDataUrl(selected.typeId)}" alt="${def.name}" />
         <div>
           <h3>${selected.isMiniPlush ? '【小】小さい' : ''}${def.name}${selected.hasLightAttached ? ' 🔦ライト装着済' : ''}</h3>
-          <div class="info-meta">サイズ: ${w}×${h} ${selected.isMiniPlush ? '（小さいぬい・効果半減・気配軽減）' : def.twoHanded ? '（両手持ち）' : ''} ｜ ${locLabel} ｜ 所持: ${maxQty}個</div>
+          <div class="info-meta">サイズ: ${w}×${h} ${selected.isMiniPlush ? '（小さいぬい・片手持ち・効果半減・気配軽減）' : def.twoHanded ? '（両手持ち）' : ''} ｜ ${locLabel} ｜ 所持: ${maxQty}個</div>
         </div>
       </div>
       <p class="info-desc">${def.description}</p>
@@ -722,7 +722,7 @@ export class BagModal {
         ${
           inSubHand
             ? `<button class="btn btn-secondary" data-item-action="unequip-sub">サブハンドから戻す</button>`
-            : !def.twoHanded
+            : !this.inventory.isItemTwoHanded(selected)
               ? `<button class="btn btn-secondary" data-item-action="equip-sub">サブハンドに持つ</button>`
               : ''
         }

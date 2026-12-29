@@ -877,7 +877,8 @@ export class GameHud {
     }
   }
 
-  private getItemSizeClass(typeId: ItemTypeId): 'small' | 'medium' | 'large' {
+  private getItemSizeClass(typeId: ItemTypeId, isMiniPlush = false): 'small' | 'medium' | 'large' {
+    if (isMiniPlush) return 'small';
     const def = ITEM_DEFINITIONS[typeId];
     if (def.twoHanded) return 'large';
     const area = def.width * def.height;
@@ -993,7 +994,7 @@ export class GameHud {
       // Left hand (Sub Hand)
       if (sh) {
         const def = ITEM_DEFINITIONS[sh.typeId];
-        const sz = this.getItemSizeClass(sh.typeId);
+        const sz = this.getItemSizeClass(sh.typeId, Boolean(sh.isMiniPlush));
         html += `
           <div class="fp-hand-left">
             <div class="fp-arm fp-arm-${sz}">
@@ -1006,7 +1007,7 @@ export class GameHud {
       // Right hand (Main Hand or Flashlight)
       if (mh) {
         const def = ITEM_DEFINITIONS[mh.typeId];
-        const sz = this.getItemSizeClass(mh.typeId);
+        const sz = this.getItemSizeClass(mh.typeId, Boolean(mh.isMiniPlush));
         html += `
           <div class="fp-hand-right">
             <div class="fp-arm fp-arm-${sz}">

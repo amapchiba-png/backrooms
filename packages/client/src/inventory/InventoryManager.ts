@@ -664,9 +664,14 @@ export class InventoryManager {
     return removed;
   }
 
+  isItemTwoHanded(item: InventoryItem): boolean {
+    if (item.isMiniPlush) return false;
+    return Boolean(ITEM_DEFINITIONS[item.typeId].twoHanded);
+  }
+
   isHoldingTwoHanded(): boolean {
     if (!this.mainHand) return false;
-    return Boolean(ITEM_DEFINITIONS[this.mainHand.typeId].twoHanded);
+    return this.isItemTwoHanded(this.mainHand);
   }
 
   isHoldingPaperAndPen(): boolean {
@@ -779,7 +784,7 @@ export class InventoryManager {
       this.tempTray.splice(trayIdx, 1);
     }
 
-    if (ITEM_DEFINITIONS[targetItem.typeId].twoHanded && this.subHand) {
+    if (this.isItemTwoHanded(targetItem) && this.subHand) {
       this.returnItemToStorage(this.subHand);
       this.subHand = null;
     }
@@ -816,11 +821,11 @@ export class InventoryManager {
           ? this.basket[basketIdx]
           : this.tempTray[trayIdx];
 
-    if (ITEM_DEFINITIONS[targetItem.typeId].twoHanded) {
+    if (this.isItemTwoHanded(targetItem)) {
       return this.equipToMainHand(instanceId);
     }
 
-    if (this.mainHand && ITEM_DEFINITIONS[this.mainHand.typeId].twoHanded && !fromMain) {
+    if (this.mainHand && this.isItemTwoHanded(this.mainHand) && !fromMain) {
       if (!this.unequipMainHand()) return false;
     }
 
