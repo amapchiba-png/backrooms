@@ -2674,7 +2674,7 @@ html.motion-sickness-mode .crosshair {
   border: 1px solid rgba(250, 204, 21, 0.34);
   border-radius: 14px;
   padding: 10px 14px;
-  backdrop-filter: blur(8px);
+  background: rgba(10, 15, 28, 0.86);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2757,8 +2757,7 @@ html.motion-sickness-mode .crosshair {
   font-size: 15px;
   font-weight: 800;
   cursor: pointer;
-  backdrop-filter: blur(8px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
   transition: transform 0.14s ease, border-color 0.15s ease, background 0.15s ease;
   text-align: left;
 }
@@ -2864,7 +2863,6 @@ html.motion-sickness-mode .crosshair {
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 16px;
   padding: 12px 22px;
-  backdrop-filter: blur(4px);
 }
 
 .menu-hero-title h1 {
@@ -2894,8 +2892,7 @@ html.motion-sickness-mode .crosshair {
   border: 1px solid rgba(250, 204, 21, 0.42);
   border-radius: 16px;
   padding: 18px;
-  backdrop-filter: blur(10px);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -3151,8 +3148,7 @@ html.motion-sickness-mode .crosshair {
   padding: 5px 10px;
   font-size: 12.5px;
   color: #f8fafc;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.42);
   animation: speechPop 0.22s ease-out;
 }
 

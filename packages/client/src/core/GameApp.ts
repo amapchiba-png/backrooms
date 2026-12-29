@@ -284,6 +284,9 @@ export class GameApp {
   private menuRecentConversationIds: number[] = [];
   private menuSpeakingName: string | null = null;
   private menuSpeakingEmotion: 'normal' | 'question' | 'scared' | 'excited' | 'calm' | 'alert' = 'normal';
+  private menuRenderAccum = 0;
+  private menuLightCullTimer = 0;
+  private menuAllyBfsTimer = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -828,10 +831,12 @@ export class GameApp {
       { name: 'Hazmat-2', seed: 'ScoutBravo' },
       { name: 'Hazmat-3', seed: 'MedicCharlie' },
     ];
-    for (const sp of squadSpecs) {
+    for (let spIdx = 0; spIdx < squadSpecs.length; spIdx++) {
+      const sp = squadSpecs[spIdx];
       const av = buildHazmatPlayerAvatar({
         seedName: sp.seed,
-        withFlashlight: true,
+        // 動的SpotLightはリーダー1本のみにしてメインメニューのGPU負荷を大幅に軽減
+        withFlashlight: spIdx === 0,
       });
       this.menuSquadRoot.add(av.group);
       const defaultPersonalities: Array<'calm' | 'scared' | 'slang'> = ['calm', 'scared', 'slang'];
@@ -3086,7 +3091,23 @@ export class GameApp {
       this.time.reset(now);
       return;
     }
-    const dt = this.time.tick(now);
+    const dtRaw = this.time.tick(now);
+    // メインメニュー時は更新・描画を約30fpsに間引いてCPU/GPU負荷を大幅に軽減
+    if (this.mode === 'menu') {
+      this.menuRenderAccum += dtRaw;
+      if (this.menuRenderAccum < 0.032) {
+        return;
+      }
+      const dtMenu = Math.min(0.08, this.menuRenderAccum);
+      this.menuRenderAccum = 0;
+      this.elapsed += dtMenu;
+      this.update(dtMenu);
+      if (!this.isFullscreenModalCovering3D()) {
+        this.renderer.render(this.scene, this.camera);
+      }
+      return;
+    }
+    const dt = dtRaw;
     this.elapsed += dt;
     this.update(dt);
     // 全画面モーダル（育成2Dバトル・コインプッシャー・図鑑・カバン等）の裏側での無駄な二重3Dレンダリングを停止してラグを解消
@@ -5383,6 +5404,16 @@ export class GameApp {
     }
     this.menuStageTimer += dt;
     this.menuPovCycleTimer += dt;
+    if (this.menuLightCullTimer > 0) {
+      this.menuLightCullTimer = Math.max(0, this.menuLightCullTimer - dt);
+    }
+    if (this.menuAllyBfsTimer > 0) {
+      this.menuAllyBfsTimer = Math.max(0, this.menuAllyBfsTimer - dt);
+    }
+    const canRunAllyBfs = this.menuAllyBfsTimer <= 0;
+    if (canRunAllyBfs) {
+      this.menuAllyBfsTimer = 0.45;
+    }
     if (this.menuStatusHoldTimer > 0) {
       this.menuStatusHoldTimer = Math.max(0, this.menuStatusHoldTimer - dt);
     }
@@ -5501,7 +5532,10 @@ export class GameApp {
         this.camera.lookAt(leader.pos.x, leader.pos.y + 1.15, leader.pos.z);
         this.mainMenu.setMovieStatus(this.menuStatusBanner);
         this.mainMenu.setMoviePovMode(false, 100, 100);
-        this.levels.updateLightCulling(this.menuLeaderWorld, dt);
+        if (this.menuLightCullTimer <= 0) {
+          this.menuLightCullTimer = 0.2;
+          this.levels.updateLightCulling(this.menuLeaderWorld, 0.2);
+        }
       }
 
       if (this.menuMoviePhaseTimer <= 0) {
@@ -6317,7 +6351,7 @@ export class GameApp {
           } else {
             const distToLeader = Math.hypot(m.pos.x - leader.pos.x, m.pos.z - leader.pos.z);
             if (distToLeader > 9.5) {
-              // (C) リーダーと離れすぎたら自分でBFS／扉経由で戻ってくる！
+              // (C) リーダーと離れすぎたら自分でBFS／扉経由で戻ってくる！（0.45秒間隔で軽量化）
               if (
                 this.levels.isLevel1Stage2Parking ||
                 this.levels.isLevel1MultiStoryParking ||
@@ -6326,7 +6360,7 @@ export class GameApp {
               ) {
                 const back = this.routeThroughShelterDoors(m.pos, leader.pos);
                 m.target.set(back.x, leader.pos.y, back.z);
-              } else {
+              } else if (canRunAllyBfs) {
                 const backStep = this.findNextGridStepBFS(m.pos, leader.pos);
                 if (backStep) {
                   const bw = this.levels.gridToWorld(backStep.gx, backStep.gz, 0);
@@ -6812,7 +6846,10 @@ export class GameApp {
       this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 6.0));
       this.camera.lookAt(leader.pos.x, leader.pos.y + 1.0, leader.pos.z);
     }
-    this.levels.updateLightCulling(this.menuLeaderWorld, dt);
+    if (this.menuLightCullTimer <= 0) {
+      this.menuLightCullTimer = 0.2;
+      this.levels.updateLightCulling(this.menuLeaderWorld, 0.2);
+    }
   }
 
   private pickNextMenuExplorerTarget(member: {
