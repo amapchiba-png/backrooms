@@ -144,7 +144,14 @@ const DARK_PHYSICS_LEVELS = new Set(['level-6', 'level-8', 'level-9', 'level-94'
 export class LevelManager {
   readonly root = new THREE.Group();
   readonly wallMeshes: THREE.Mesh[] = [];
-  private scenePointLights: THREE.PointLight[] = [];
+  private scenePointLights: Array<{
+    source: THREE.PointLight;
+    wx: number;
+    wy: number;
+    wz: number;
+    maxRangeSq: number;
+  }> = [];
+  private pooledPointLights: THREE.PointLight[] = [];
   private lightsIndexed = false;
   private lightCullTimer = 0;
   private readonly lightWorldPos = new THREE.Vector3();
@@ -6328,6 +6335,7 @@ export class LevelManager {
     this.extraExitMeshes = [];
     this.extraExitLights = [];
     this.scenePointLights = [];
+    this.pooledPointLights = [];
     this.lightsIndexed = false;
     this.lightCullTimer = 0;
     this.pickups = [];
@@ -6354,48 +6362,95 @@ export class LevelManager {
   }
 
   /**
-   * プレイヤーから遠く霧に隠れた PointLight を自動カリングし、
-   * 見た目を一切落とさずに WebGL フラグメントシェーダーの光源計算負荷を大幅削減する。
+   * 固定8本の再利用 PointLight プールにプレイヤー近傍の最大8光源を流し込むことで、
+   * 見た目を一切落とさずに「light.visible切替によるWebGLシェーダー再コンパイルラグ」を完全ゼロにする。
    */
   updateLightCulling(playerPos: THREE.Vector3, dt: number): void {
     if (!this.lightsIndexed) {
-      this.scenePointLights = [];
+      const rawLights: THREE.PointLight[] = [];
+      this.root.updateMatrixWorld(true);
       this.root.traverse((obj) => {
         if (obj instanceof THREE.PointLight) {
-          this.scenePointLights.push(obj);
+          rawLights.push(obj);
         }
       });
+
+      this.scenePointLights = [];
+      this.pooledPointLights = [];
+
+      if (rawLights.length > 8) {
+        // 元の多数のPointLightを仮想光源データとして登録し、シーンからは外して固定8本プールへ統合
+        for (const l of rawLights) {
+          l.getWorldPosition(this.lightWorldPos);
+          const reach = (l.distance > 0 ? l.distance : 22) + 14;
+          this.scenePointLights.push({
+            source: l,
+            wx: this.lightWorldPos.x,
+            wy: this.lightWorldPos.y,
+            wz: this.lightWorldPos.z,
+            maxRangeSq: reach * reach,
+          });
+          l.removeFromParent();
+        }
+        for (let i = 0; i < 8; i++) {
+          const slot = new THREE.PointLight(0xffffff, 0, 22, 1.5);
+          slot.visible = true;
+          this.root.add(slot);
+          this.pooledPointLights.push(slot);
+        }
+      }
       this.lightsIndexed = true;
-      this.lightCullTimer = 0.2;
+      this.lightCullTimer = 1.0;
     }
 
-    if (this.scenePointLights.length <= 8) return;
+    if (this.pooledPointLights.length === 0) return;
 
     this.lightCullTimer += dt;
-    if (this.lightCullTimer < 0.14) return;
+    if (this.lightCullTimer < 0.12) return;
     this.lightCullTimer = 0;
 
-    const scored: Array<{ light: THREE.PointLight; distSq: number; maxRangeSq: number }> = [];
+    // プレイヤーに最も近い最大8個の有効光源をO(N)で選出（ソートや配列アロケーションを最小化）
+    const topIdx: number[] = [];
+    const topDist: number[] = [];
     for (let i = 0; i < this.scenePointLights.length; i++) {
-      const light = this.scenePointLights[i];
-      light.getWorldPosition(this.lightWorldPos);
-      const dx = this.lightWorldPos.x - playerPos.x;
-      const dy = (this.lightWorldPos.y - playerPos.y) * 2.0; // 別階層の光源を優先的にカリング
-      const dz = this.lightWorldPos.z - playerPos.z;
+      const item = this.scenePointLights[i];
+      if (item.source.intensity <= 0.001) continue;
+      const dx = item.wx - playerPos.x;
+      const dy = (item.wy - playerPos.y) * 2.0;
+      const dz = item.wz - playerPos.z;
       const distSq = dx * dx + dy * dy + dz * dz;
-      const reach = (light.distance > 0 ? light.distance : 22) + 14;
-      scored.push({ light, distSq, maxRangeSq: reach * reach });
+      if (distSq > item.maxRangeSq) continue;
+
+      let insertPos = topDist.length;
+      for (let k = 0; k < topDist.length; k++) {
+        if (distSq < topDist[k]) {
+          insertPos = k;
+          break;
+        }
+      }
+      if (insertPos < 8) {
+        topIdx.splice(insertPos, 0, i);
+        topDist.splice(insertPos, 0, distSq);
+        if (topIdx.length > 8) {
+          topIdx.pop();
+          topDist.pop();
+        }
+      }
     }
 
-    scored.sort((a, b) => a.distSq - b.distSq);
-    let activeCount = 0;
-    for (let i = 0; i < scored.length; i++) {
-      const item = scored[i];
-      const shouldShow = activeCount < 8 && item.distSq <= item.maxRangeSq;
-      if (item.light.visible !== shouldShow) {
-        item.light.visible = shouldShow;
+    // 固定8本のプールへ位置・色・強度をコピー（visibleは常にtrueのままなのでシェーダー再コンパイル0回！）
+    for (let s = 0; s < 8; s++) {
+      const slot = this.pooledPointLights[s];
+      if (s < topIdx.length) {
+        const src = this.scenePointLights[topIdx[s]];
+        slot.position.set(src.wx, src.wy, src.wz);
+        slot.color.copy(src.source.color);
+        slot.intensity = src.source.intensity;
+        slot.distance = src.source.distance;
+        slot.decay = src.source.decay;
+      } else {
+        slot.intensity = 0;
       }
-      if (shouldShow) activeCount++;
     }
   }
 }

@@ -178,8 +178,6 @@ export class GameApp {
   private lastMiniMapOwned = false;
   private maxDpr = 1.5;
   private currentDpr = 1.5;
-  private avgFrameMs = 16.7;
-  private dprCheckAccum = 0;
   private footstepAccum = 0;
   private readonly lastFootPos = new THREE.Vector3();
 
@@ -188,6 +186,7 @@ export class GameApp {
   private readonly menuExplorerRig: HazmatRig;
   private readonly menuExplorerPos = new THREE.Vector3(4, 0, 4);
   private readonly menuExplorerTarget = new THREE.Vector3(4, 0, 4);
+  private readonly menuCamGoal = new THREE.Vector3();
   private menuExplorerLastGrid = { gx: 1, gz: 1 };
   private menuExplorerYaw = 0;
   private menuExplorerWalkPhase = 0;
@@ -1034,7 +1033,8 @@ export class GameApp {
     this.playlist.startLevelMusic(levelId);
     this.lastFootPos.copy(this.player.position);
     this.footstepAccum = 0;
-    // ステージ切替直後のシェーダー初回コンパイルによるカクつきを事前コンパイル＋フレーム時間リセットで防止
+    // 先にライトプールを初期化してから事前シェーダーコンパイルを行うことで、プレイ中の再コンパイルラグをゼロにする
+    this.levels.updateLightCulling(this.player.position, 1.0);
     try {
       this.renderer.compile(this.scene, this.camera);
     } catch {
@@ -2766,6 +2766,22 @@ export class GameApp {
     }
   };
 
+  private isFullscreenModalCovering3D(): boolean {
+    return (
+      !this.cutsceneModal.root.classList.contains('hidden') ||
+      !this.entityBreedingModal.root.classList.contains('hidden') ||
+      !this.coinPusherModal.root.classList.contains('hidden') ||
+      !this.craneModal.root.classList.contains('hidden') ||
+      !this.encyclopediaModal.root.classList.contains('hidden') ||
+      !this.bagModal.root.classList.contains('hidden') ||
+      !this.shopModal.root.classList.contains('hidden') ||
+      !this.mapViewerModal.root.classList.contains('hidden') ||
+      !this.exchangeModal.root.classList.contains('hidden') ||
+      !this.weaponLabModal.root.classList.contains('hidden') ||
+      !this.cookingLabModal.root.classList.contains('hidden')
+    );
+  }
+
   private readonly loop = (now: number): void => {
     this.animationFrameId = requestAnimationFrame(this.loop);
     if (document.hidden) {
@@ -2775,24 +2791,9 @@ export class GameApp {
     const dt = this.time.tick(now);
     this.elapsed += dt;
     this.update(dt);
-    // カットシーン再生中は背景の二重3DレンダリングをスキップしてGPU負荷を削減
-    if (this.cutsceneModal.root.classList.contains('hidden')) {
+    // カットシーンや全画面モーダル（育成2Dバトル・コインプッシャー・図鑑・カバン等）の裏側での無駄な二重3Dレンダリングを停止してラグを解消
+    if (!this.isFullscreenModalCovering3D()) {
       this.renderer.render(this.scene, this.camera);
-      // フレーム負荷に応じた自動動的解像度スケーリング（ラグ発生時だけ自動で解像度を微調整して60FPSを維持）
-      if (this.mode === 'playing' && dt > 0 && dt < 0.25) {
-        this.avgFrameMs = this.avgFrameMs * 0.92 + dt * 1000 * 0.08;
-        this.dprCheckAccum += dt;
-        if (this.dprCheckAccum >= 1.2) {
-          this.dprCheckAccum = 0;
-          if (this.avgFrameMs > 26 && this.currentDpr > 0.85) {
-            this.currentDpr = Math.max(0.85, Math.round((this.currentDpr - 0.15) * 100) / 100);
-            this.renderer.setPixelRatio(this.currentDpr);
-          } else if (this.avgFrameMs < 18.5 && this.currentDpr < this.maxDpr) {
-            this.currentDpr = Math.min(this.maxDpr, Math.round((this.currentDpr + 0.1) * 100) / 100);
-            this.renderer.setPixelRatio(this.currentDpr);
-          }
-        }
-      }
     }
   };
 
@@ -3701,11 +3702,11 @@ export class GameApp {
     const desiredCamX = this.menuExplorerPos.x + Math.sin(this.elapsed * 0.14) * 1.8;
     const desiredCamY = 10.2;
     const desiredCamZ = this.menuExplorerPos.z + 4.4;
-    this.camera.position.lerp(
-      new THREE.Vector3(desiredCamX, desiredCamY, desiredCamZ),
-      Math.min(1, dt * 3.2),
-    );
+    this.menuCamGoal.set(desiredCamX, desiredCamY, desiredCamZ);
+    this.camera.position.lerp(this.menuCamGoal, Math.min(1, dt * 3.2));
     this.camera.lookAt(this.menuExplorerPos.x, 1.0, this.menuExplorerPos.z);
+    // メニュー背景でもライトプールをプレイヤー位置に合わせて更新
+    this.levels.updateLightCulling(this.menuExplorerPos, dt);
   }
 
   private pickNextMenuExplorerTarget(): void {
