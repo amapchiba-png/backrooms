@@ -798,12 +798,14 @@ export class EnemyManager {
       mask.position.set(0, -0.01, 0.08);
       const lEye = new THREE.Mesh(eyeGeo, blueGlowMat);
       lEye.scale.setScalar(0.8);
-      lEye.position.set(-0.08, 0.05, 0.28);
+      lEye.position.set(-0.08, 0.055, 0.295);
       const rEye = new THREE.Mesh(eyeGeo, blueGlowMat);
       rEye.scale.setScalar(0.8);
-      rEye.position.set(0.08, 0.05, 0.28);
+      rEye.position.set(0.08, 0.055, 0.295);
       const frown = new THREE.Mesh(frownGeo, blueGlowMat);
-      frown.position.set(0, -0.1, 0.28);
+      // 仮面の球面最前面 (z≈0.31) より手前に出し、曲面に沿わせて真ん中が埋まらないように配置
+      frown.position.set(0, -0.115, 0.316);
+      frown.rotation.x = 0.2;
       headGroup.add(hood, mask, lEye, rEye, frown);
       group.add(headGroup);
 
