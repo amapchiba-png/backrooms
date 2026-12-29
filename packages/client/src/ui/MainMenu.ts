@@ -35,6 +35,11 @@ export class MainMenu {
   private readonly serverUrlInput: HTMLInputElement;
   private readonly onlineStatusEl: HTMLSpanElement;
   private readonly updateBtn: HTMLButtonElement;
+  private readonly installAppBtn: HTMLButtonElement;
+  private deferredInstallPrompt: {
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null = null;
   private updateAvailable = false;
 
   constructor(inventory: InventoryManager, callbacks: MainMenuCallbacks) {
@@ -87,6 +92,7 @@ export class MainMenu {
           <button class="btn btn-secondary btn-lg" data-action="settings">⚙️ 設定・音楽</button>
           <button class="btn btn-accent btn-lg" data-action="backup-code">💾 セーブデータの読み込み・引継ぎ</button>
           <button class="btn btn-secondary btn-lg" data-action="admin-warp">🔐 管理者ワープ</button>
+          <button class="btn btn-accent btn-lg" data-action="install-app">📲 ホーム画面 / デスクトップに追加</button>
           <button class="btn btn-secondary btn-lg" data-action="check-update">🔄 更新確認</button>
         </div>
 
@@ -105,6 +111,35 @@ export class MainMenu {
     this.serverUrlInput = this.root.querySelector('[data-server-url]')!;
     this.onlineStatusEl = this.root.querySelector('[data-online-status]')!;
     this.updateBtn = this.root.querySelector('[data-action="check-update"]')!;
+    this.installAppBtn = this.root.querySelector('[data-action="install-app"]')!;
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.deferredInstallPrompt = e as unknown as {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+      };
+      this.installAppBtn.textContent = '📲 アプリとしてアイコンを追加（1タップ）';
+    });
+
+    this.installAppBtn.addEventListener('click', () => {
+      if (this.deferredInstallPrompt) {
+        void this.deferredInstallPrompt.prompt().then(() => {
+          this.deferredInstallPrompt = null;
+        });
+      } else {
+        const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        if (isIos) {
+          window.alert(
+            '📱 iPhone / iPad でホーム画面にアイコンを出す方法：\n\n1. 画面下の「共有ボタン（□に↑）」をタップ\n2.「ホーム画面に追加」をタップして「追加」を押す\n\nこれでホーム画面に Backrooms 3999 のアイコンが出ます！',
+          );
+        } else {
+          window.alert(
+            '💻 PC / Android で画面にアイコンを出す方法：\n\n・PC（Chrome / Edge）：アドレスバー右端の「インストール（🖥️↓）」アイコン、またはメニュー「保存して共有 → ショートカットを作成」をクリック！\n・Android（Chrome）：右上の「︙」メニュー →「ホーム画面に追加（アプリをインストール）」をタップ！',
+          );
+        }
+      }
+    });
 
     this.nameInput.value = this.inventory.playerName;
     this.roomInput.value = this.inventory.roomId;

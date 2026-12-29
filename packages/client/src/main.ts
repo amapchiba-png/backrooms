@@ -9,6 +9,15 @@ if (!container) {
 const app = new GameApp(container);
 app.start();
 
+// Register lightweight Service Worker so Android/PC browsers allow installing as a Home Screen / Desktop app icon
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      // Ignore registration failure on unsupported origins
+    });
+  });
+}
+
 // Optional WebSocket multiplayer connection (gracefully ignored on static GitHub Pages)
 if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
   app.network.onOpen(() => {
