@@ -552,6 +552,7 @@ export class LevelManager {
     spawnGz: number;
     exitGx: number;
     exitGz: number;
+    extraExits?: Array<{ gx: number; gz: number }>;
   } | null {
     if (!this.currentLevel || !this.currentDef) return null;
     const meta = this.getStageMapMeta(this.currentLevel, this.level1Stage);
@@ -565,18 +566,35 @@ export class LevelManager {
         ...sch,
       };
     }
+    if (this.currentLevel === 'level-2' || this.currentLevel === 'level-7') {
+      return this.buildLiveMapSnapshot(this.currentLevel, 1, 'default');
+    }
     const spawnG = this.worldToGrid(this.spawnPos.x, this.spawnPos.z);
     const exitG = this.worldToGrid(this.exitPos.x, this.exitPos.z);
+    const gridCopy = this.grid.map((row) => [...row]);
+    if (this.currentLevel === 'level-37' && this.poolBasins.length > 0) {
+      for (const b of this.poolBasins) {
+        const minG = this.worldToGrid(b.minX, b.minZ);
+        const maxG = this.worldToGrid(b.maxX, b.maxZ);
+        for (let gz = Math.max(1, minG.gz); gz <= Math.min(gridCopy.length - 2, maxG.gz); gz++) {
+          for (let gx = Math.max(1, minG.gx); gx <= Math.min(gridCopy[0].length - 2, maxG.gx); gx++) {
+            if (gridCopy[gz][gx] === 0) gridCopy[gz][gx] = 2;
+          }
+        }
+      }
+    }
+    const extraExits = this.extraExitPositions.map((p) => this.worldToGrid(p.x, p.z));
     return {
       levelId: meta.mapKey,
       levelNumber: meta.levelNumber,
       name: meta.name,
       hint: meta.hint,
-      grid: this.grid.map((row) => [...row]),
+      grid: gridCopy,
       spawnGx: spawnG.gx,
       spawnGz: spawnG.gz,
       exitGx: exitG.gx,
       exitGz: exitG.gz,
+      extraExits,
     };
   }
 
@@ -597,6 +615,7 @@ export class LevelManager {
     spawnGz: number;
     exitGx: number;
     exitGz: number;
+    extraExits?: Array<{ gx: number; gz: number }>;
   } {
     const meta = this.getStageMapMeta(levelId, level1Stage);
     if (levelId === 'level-1' && level1Stage >= 2) {
@@ -609,17 +628,58 @@ export class LevelManager {
         ...sch,
       };
     }
-    if (levelId === 'level-7' || levelId === 'level-2') {
+    if (levelId === 'level-2') {
+      // Level 2（Pipe Dreams）：配管通路＋途中の真っ暗追跡ゾーン(4)＋出口
+      const W = 11;
+      const H = 22;
+      const g = Array.from({ length: H }, (_, z) =>
+        Array.from({ length: W }, (__, x) => {
+          if (x === 0 || x === W - 1 || z === 0 || z === H - 1) return 1;
+          if (x >= 4 && x <= 6) {
+            if (z >= 8 && z <= 13) return 4; // 真っ暗ゾーン（抜けると背後からスマイラー追跡！）
+            return 0;
+          }
+          if ((z === 5 || z === 16) && (x === 3 || x === 7)) return 3; // 退避アルコーブ
+          return 1;
+        }),
+      );
       return {
         levelId: meta.mapKey,
         levelNumber: meta.levelNumber,
         name: meta.name,
         hint: meta.hint,
-        grid: [],
-        spawnGx: 0,
-        spawnGz: 0,
-        exitGx: 0,
-        exitGz: 0,
+        grid: g,
+        spawnGx: 5,
+        spawnGz: 1,
+        exitGx: 5,
+        exitGz: H - 2,
+      };
+    }
+    if (levelId === 'level-7') {
+      // Level 7（Thalassophobia）：スタート家(3)→海(2)→途中の家(3・潜水ヘルメット)→濃霧海域(4)→水中洞窟→乾いた出口
+      const W = 13;
+      const H = 22;
+      const g = Array.from({ length: H }, (_, z) =>
+        Array.from({ length: W }, (__, x) => {
+          if (x === 0 || x === W - 1 || z === 0 || z === H - 1) return 1;
+          if (z <= 3 && x >= 4 && x <= 8) return 3; // スタートの家＆桟橋
+          if (z >= 8 && z <= 10 && x >= 4 && x <= 8) return 3; // 途中の家（物資・潜水用ヘルメット）
+          if (z >= 13 && z <= 17) return 4; // 濃霧の危険海域（ボート必須！）
+          if (z >= 18 && x >= 5 && x <= 7) return 0; // 水中洞窟〜乾いた脱出空間
+          if (z >= 18) return 1;
+          return 2; // 海域
+        }),
+      );
+      return {
+        levelId: meta.mapKey,
+        levelNumber: meta.levelNumber,
+        name: meta.name,
+        hint: meta.hint,
+        grid: g,
+        spawnGx: 6,
+        spawnGz: 2,
+        exitGx: 6,
+        exitGz: H - 2,
       };
     }
 
@@ -627,6 +687,16 @@ export class LevelManager {
       levelId === 'test-room' ? 7 : levelId === 'level-1' && level1Stage === 1 ? 10 : 30;
     const seed = this.hashString(`${roomSeedKey || 'default'}_${levelId}_${level1Stage}`);
     const grid = this.generateThemedGrid(levelId, size, seed, level1Stage);
+
+    // Level 37（プールルーム）の中央大型プールを地図上に水色(2)で表示
+    if (levelId === 'level-37') {
+      const mid = Math.floor(size / 2);
+      for (let gz = mid - 2; gz <= mid + 2; gz++) {
+        for (let gx = mid - 2; gx <= mid + 2; gx++) {
+          if (grid[gz]?.[gx] === 0) grid[gz][gx] = 2;
+        }
+      }
+    }
 
     const openCells: Array<{ gx: number; gz: number }> = [];
     for (let gz = 0; gz < size; gz++) {

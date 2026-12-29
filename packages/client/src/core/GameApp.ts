@@ -1,6 +1,7 @@
 import {
   DIFFICULTIES,
   ITEM_DEFINITIONS,
+  LEVEL_CATALOG,
   type DifficultyConfig,
   type DifficultyId,
   type ItemTypeId,
@@ -1103,12 +1104,20 @@ export class GameApp {
   }
 
   private openMaps(): void {
-    // 世界のサイズ・構造が変わった場合も、解放済みの地図（Level 1の4種類含む）をすべて最新の地形へ自動更新する
+    // 昔の古い地図（統合前の 'level-1' や古い地形キャッシュ等）を完全削除し、すべて最新の最新地形へ刷新する！
+    const currentSnap = this.mode === 'playing' ? this.levels.exportCurrentMapSnapshot() : null;
+    const rebuilt: Record<string, ReturnType<typeof this.levels.buildLiveMapSnapshot>> = {};
     for (const mapKey of Object.keys(this.inventory.unlockedMaps)) {
+      if (mapKey === 'level-1' || mapKey === 'test-room') continue;
       const { levelId, stage } = this.parseMapKey(mapKey);
-      const fresh = this.levels.buildLiveMapSnapshot(levelId, stage, this.inventory.roomId);
-      this.inventory.unlockLevelMap(fresh);
+      if (!LEVEL_CATALOG[levelId]) continue;
+      const fresh =
+        currentSnap && currentSnap.levelId === mapKey
+          ? currentSnap
+          : this.levels.buildLiveMapSnapshot(levelId, stage, this.inventory.roomId);
+      rebuilt[fresh.levelId] = fresh;
     }
+    this.inventory.replaceAllUnlockedMaps(rebuilt);
     if (this.mode === 'playing') {
       this.player.setActive(false);
     }

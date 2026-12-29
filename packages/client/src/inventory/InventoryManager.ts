@@ -69,6 +69,8 @@ export interface InventoryItem {
   isMiniPlush?: boolean;
 }
 
+export const CURRENT_MAP_SCHEMA_VERSION = 2;
+
 export interface DiscoveredLevelMap {
   levelId: string;
   levelNumber: string;
@@ -79,6 +81,8 @@ export interface DiscoveredLevelMap {
   spawnGz: number;
   exitGx: number;
   exitGz: number;
+  extraExits?: Array<{ gx: number; gz: number }>;
+  mapSchemaVersion?: number;
 }
 
 export interface SerializedInventoryState {
@@ -275,8 +279,26 @@ export class InventoryManager {
   }
 
   unlockLevelMap(map: DiscoveredLevelMap): void {
-    this.unlockedMaps[map.levelId] = map;
+    this.unlockedMaps[map.levelId] = {
+      ...map,
+      mapSchemaVersion: CURRENT_MAP_SCHEMA_VERSION,
+    };
     this.emit();
+  }
+
+  replaceAllUnlockedMaps(maps: Record<string, DiscoveredLevelMap>): void {
+    this.unlockedMaps = {};
+    for (const [k, v] of Object.entries(maps)) {
+      this.unlockedMaps[k] = { ...v, mapSchemaVersion: CURRENT_MAP_SCHEMA_VERSION };
+    }
+    this.emit();
+  }
+
+  deleteLevelMap(mapKey: string): void {
+    if (this.unlockedMaps[mapKey]) {
+      delete this.unlockedMaps[mapKey];
+      this.emit();
+    }
   }
 
   getBagDimensions(bag: BagKind): { cols: number; rows: number } {
@@ -1730,7 +1752,13 @@ export class InventoryManager {
           this.plushInsertedBatteries = { ...data.plushInsertedBatteries };
         }
         if (data.unlockedMaps && typeof data.unlockedMaps === 'object') {
-          this.unlockedMaps = { ...data.unlockedMaps };
+          const cleaned: Record<string, DiscoveredLevelMap> = {};
+          for (const [k, v] of Object.entries(data.unlockedMaps)) {
+            // 昔の古い地図キー（統合前の 'level-1' や 'test-room' など）を削除する
+            if (k === 'level-1' || k === 'test-room' || !v) continue;
+            cleaned[k] = v;
+          }
+          this.unlockedMaps = cleaned;
         }
         if (typeof data.serverUrl === 'string' && data.serverUrl.trim()) {
           this.serverUrl = data.serverUrl.trim().slice(0, 120);

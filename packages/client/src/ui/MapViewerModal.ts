@@ -20,10 +20,13 @@ export class MapViewerModal {
       <div class="modal-card shop-modal-card">
         <div class="modal-header">
           <div>
-            <h2>🗺️ 発見したレベルの地図</h2>
-            <p class="modal-sub">道中で低確率ドロップする地図を拾うと、ここから各階層の構造を確認できます</p>
+            <h2>🗺️ 発見したレベルの地図（最新地形）</h2>
+            <p class="modal-sub">現在の最新マップ構造を反映しています（昔の古い地図は自動削除されます）</p>
           </div>
-          <button class="btn btn-secondary" data-action="close">閉じる</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button type="button" class="btn btn-danger btn-small" data-action="delete-map">🗑️ この地図を消す</button>
+            <button class="btn btn-secondary" data-action="close">閉じる</button>
+          </div>
         </div>
 
         <div class="map-tabs" data-map-tabs></div>
@@ -40,6 +43,13 @@ export class MapViewerModal {
     this.infoEl = this.root.querySelector('[data-map-info]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.close());
+    this.root.querySelector('[data-action="delete-map"]')?.addEventListener('click', () => {
+      if (this.selectedLevelId && this.inventory.unlockedMaps[this.selectedLevelId]) {
+        this.inventory.deleteLevelMap(this.selectedLevelId);
+        this.selectedLevelId = null;
+        this.render();
+      }
+    });
   }
 
   open(): void {
@@ -88,7 +98,7 @@ export class MapViewerModal {
     const active = this.inventory.unlockedMaps[this.selectedLevelId];
     if (active) {
       this.drawMap(active);
-      this.infoEl.innerHTML = `<strong>${active.levelNumber}: ${active.name}</strong><br/>${active.hint}<br/>🟦 スタート ／ 🟩 出口`;
+      this.infoEl.innerHTML = `<strong>${active.levelNumber}: ${active.name}</strong><br/>${active.hint}<br/>🟦 スタート ／ 🟩 出口 ／ 💧 プール・海 ／ 🟧 安全地帯・家 ／ 🟥 危険ゾーン`;
     }
   }
 
@@ -116,7 +126,17 @@ export class MapViewerModal {
 
     for (let z = 0; z < rows; z++) {
       for (let x = 0; x < cols; x++) {
-        ctx.fillStyle = grid[z][x] === 1 ? '#334155' : '#cbd5e1';
+        const cell = grid[z][x];
+        ctx.fillStyle =
+          cell === 1
+            ? '#334155'
+            : cell === 2
+              ? '#38bdf8'
+              : cell === 3
+                ? '#f59e0b'
+                : cell === 4
+                  ? '#991b1b'
+                  : '#cbd5e1';
         ctx.fillRect(x * cellW, z * cellH, cellW - 0.5, cellH - 0.5);
       }
     }
@@ -124,13 +144,20 @@ export class MapViewerModal {
     // Spawn marker (blue)
     ctx.fillStyle = '#2563eb';
     ctx.beginPath();
-    ctx.arc((map.spawnGx + 0.5) * cellW, (map.spawnGz + 0.5) * cellH, cellW * 0.35, 0, Math.PI * 2);
+    ctx.arc((map.spawnGx + 0.5) * cellW, (map.spawnGz + 0.5) * cellH, Math.max(3.5, cellW * 0.35), 0, Math.PI * 2);
     ctx.fill();
 
-    // Exit marker (green)
+    // Primary & extra exit markers (green)
     ctx.fillStyle = '#22c55e';
     ctx.beginPath();
-    ctx.arc((map.exitGx + 0.5) * cellW, (map.exitGz + 0.5) * cellH, cellW * 0.38, 0, Math.PI * 2);
+    ctx.arc((map.exitGx + 0.5) * cellW, (map.exitGz + 0.5) * cellH, Math.max(4, cellW * 0.38), 0, Math.PI * 2);
     ctx.fill();
+    if (map.extraExits) {
+      for (const ex of map.extraExits) {
+        ctx.beginPath();
+        ctx.arc((ex.gx + 0.5) * cellW, (ex.gz + 0.5) * cellH, Math.max(3.5, cellW * 0.34), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
 }
