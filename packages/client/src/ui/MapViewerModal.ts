@@ -187,31 +187,49 @@ export class MapViewerModal {
       }
     }
 
-    // Spawn marker (blue)
+    // Spawn marker (blue with white ring)
     const sGx = floorLayer ? floorLayer.spawnGx : map.spawnGx;
     const sGz = floorLayer ? floorLayer.spawnGz : map.spawnGz;
     if (sGx !== undefined && sGz !== undefined) {
       ctx.fillStyle = '#2563eb';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc((sGx + 0.5) * cellW, (sGz + 0.5) * cellH, Math.max(3.5, cellW * 0.35), 0, Math.PI * 2);
+      ctx.arc((sGx + 0.5) * cellW, (sGz + 0.5) * cellH, Math.max(4, cellW * 0.36), 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
 
-    // Primary & extra exit markers (green)
+    // Primary & extra exit markers (glowing emerald green with white ring + G badge!)
+    const drawGoalPin = (gx: number, gz: number) => {
+      const cx = (gx + 0.5) * cellW;
+      const cy = (gz + 0.5) * cellH;
+      ctx.fillStyle = 'rgba(34, 197, 94, 0.35)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(7.5, cellW * 0.65), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#22c55e';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(4.8, cellW * 0.42), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('G', cx, cy + 0.5);
+    };
+
     const eGx = floorLayer ? floorLayer.exitGx : map.exitGx;
     const eGz = floorLayer ? floorLayer.exitGz : map.exitGz;
     if (eGx !== undefined && eGz !== undefined) {
-      ctx.fillStyle = '#22c55e';
-      ctx.beginPath();
-      ctx.arc((eGx + 0.5) * cellW, (eGz + 0.5) * cellH, Math.max(4, cellW * 0.38), 0, Math.PI * 2);
-      ctx.fill();
+      drawGoalPin(eGx, eGz);
     }
     if (!floorLayer && map.extraExits) {
-      ctx.fillStyle = '#22c55e';
       for (const ex of map.extraExits) {
-        ctx.beginPath();
-        ctx.arc((ex.gx + 0.5) * cellW, (ex.gz + 0.5) * cellH, Math.max(3.5, cellW * 0.34), 0, Math.PI * 2);
-        ctx.fill();
+        drawGoalPin(ex.gx, ex.gz);
       }
     }
 

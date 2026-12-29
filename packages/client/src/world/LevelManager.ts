@@ -728,6 +728,15 @@ export class LevelManager {
     }
 
     // ステージ4（2階建て停電駐車場）：1F(0) / 2F(1) の2階層別マップ！
+    const realDoor =
+      this.currentLevel === 'level-1' && this.level1Stage === 4
+        ? this.randomDoors.find((d) => d.isRealExit)
+        : undefined;
+    const realDoorFloor = realDoor ? (realDoor.position.y >= 3.0 ? 1 : 0) : -1;
+    const realDoorGz = realDoor
+      ? Math.max(1, Math.min(13, Math.round(((realDoor.position.z + 30) / 60) * 14)))
+      : 7;
+
     const buildS4Floor = (fl: 0 | 1) => {
       const g = makeBase();
       // 東側スロープ（1F⇔2F）：x=11..12, z=5..10
@@ -745,6 +754,8 @@ export class LevelManager {
         grid: g,
         spawnGx: fl === 0 ? 7 : undefined,
         spawnGz: fl === 0 ? 1 : undefined,
+        exitGx: fl === realDoorFloor ? 2 : undefined,
+        exitGz: fl === realDoorFloor ? realDoorGz : undefined,
       };
     };
     const floors = [buildS4Floor(0), buildS4Floor(1)];
@@ -753,7 +764,7 @@ export class LevelManager {
       spawnGx: 7,
       spawnGz: 1,
       exitGx: 2,
-      exitGz: 7,
+      exitGz: realDoorGz,
       floors,
     };
   }
@@ -770,6 +781,14 @@ export class LevelManager {
     exitGz: number;
     extraExits?: Array<{ gx: number; gz: number }>;
     breakers?: Array<{ gx: number; gz: number; fixed: boolean }>;
+    floors?: Array<{
+      label: string;
+      grid: number[][];
+      spawnGx?: number;
+      spawnGz?: number;
+      exitGx?: number;
+      exitGz?: number;
+    }>;
   } | null {
     if (!this.currentLevel || !this.currentDef) return null;
     const meta = this.getStageMapMeta(this.currentLevel, this.level1Stage);
@@ -958,7 +977,7 @@ export class LevelManager {
     const openCells: Array<{ gx: number; gz: number }> = [];
     for (let gz = 0; gz < size; gz++) {
       for (let gx = 0; gx < size; gx++) {
-        if (grid[gz][gx] === 0) openCells.push({ gx, gz });
+        if (grid[gz][gx] === 0 || grid[gz][gx] === 2) openCells.push({ gx, gz });
       }
     }
     const sorted = [...openCells].sort(
@@ -971,6 +990,34 @@ export class LevelManager {
       grid[gz]?.[gx + 1] === 1;
     const best = sorted.find((c) => hasWall(c.gx, c.gz)) ?? sorted[0] ?? { gx: size - 2, gz: size - 2 };
 
+    // 30×30階層の複数出口（全5箇所）もロード時と同じシード計算で正確に地図へ反映する！
+    const targetExits = levelId === 'test-room' || size <= 10 ? 1 : size <= 20 ? 3 : 5;
+    const extraExits: Array<{ gx: number; gz: number }> = [];
+    if (targetExits > 1) {
+      let s = this.hashString(`${roomSeedKey || 'default'}_${levelId}_${level1Stage}_extra_exits`) || 1337;
+      const randEx = () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 0xffffffff;
+      };
+      const used: Array<{ wx: number; wz: number }> = [
+        { wx: CELL_SIZE, wz: CELL_SIZE },
+        { wx: best.gx * CELL_SIZE, wz: best.gz * CELL_SIZE },
+      ];
+      const cands = openCells.filter((c) => Math.hypot(c.gx - 1, c.gz - 1) >= 6 && hasWall(c.gx, c.gz));
+      for (let i = cands.length - 1; i > 0; i--) {
+        const j = Math.floor(randEx() * (i + 1));
+        [cands[i], cands[j]] = [cands[j], cands[i]];
+      }
+      for (const c of cands) {
+        if (extraExits.length >= targetExits - 1) break;
+        const wx = c.gx * CELL_SIZE;
+        const wz = c.gz * CELL_SIZE;
+        if (used.some((p) => Math.hypot(p.wx - wx, p.wz - wz) < 16)) continue;
+        used.push({ wx, wz });
+        extraExits.push({ gx: c.gx, gz: c.gz });
+      }
+    }
+
     return {
       levelId: meta.mapKey,
       levelNumber: meta.levelNumber,
@@ -981,6 +1028,7 @@ export class LevelManager {
       spawnGz: 1,
       exitGx: best.gx,
       exitGz: best.gz,
+      extraExits,
     };
   }
 

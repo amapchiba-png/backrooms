@@ -768,21 +768,24 @@ export class GameHud {
       }
     }
 
-    // Exits (green)
+    // Exits (bright emerald green with crisp white ring)
+    const drawMiniGoal = (gx: number, gz: number) => {
+      ctx.fillStyle = '#22c55e';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc((gx + 0.5) * cellW, (gz + 0.5) * cellH, Math.max(3.2, cellW * 0.42), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    };
     const eGx = floorLayer ? floorLayer.exitGx : map.exitGx;
     const eGz = floorLayer ? floorLayer.exitGz : map.exitGz;
     if (eGx !== undefined && eGz !== undefined) {
-      ctx.fillStyle = '#22c55e';
-      ctx.beginPath();
-      ctx.arc((eGx + 0.5) * cellW, (eGz + 0.5) * cellH, Math.max(2.5, cellW * 0.36), 0, Math.PI * 2);
-      ctx.fill();
+      drawMiniGoal(eGx, eGz);
     }
     if (!floorLayer && map.extraExits) {
-      ctx.fillStyle = '#22c55e';
       for (const ex of map.extraExits) {
-        ctx.beginPath();
-        ctx.arc((ex.gx + 0.5) * cellW, (ex.gz + 0.5) * cellH, Math.max(2.2, cellW * 0.32), 0, Math.PI * 2);
-        ctx.fill();
+        drawMiniGoal(ex.gx, ex.gz);
       }
     }
 
