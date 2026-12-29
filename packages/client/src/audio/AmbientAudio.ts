@@ -145,22 +145,101 @@ export class AmbientAudio {
     this.playTone(1050, 0.035, 'square', 0.045);
   }
 
-  /** エレベーターの重厚な電動スライド扉音（約1.9秒） */
+  /** 三菱製エレベーター風の澄んだ電子ベル音を鳴らすヘルパー（倍音＋上品な余韻） */
+  private playMitsubishiBellNote(freq: number, duration: number, gainPeak: number, delaySec = 0): void {
+    if (this.muted || this.volumeScale <= 0.001) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime + delaySec;
+
+    // 基音（サイン波）＋透明感を出す2倍音・3倍音
+    const harmonics: Array<[number, number, number]> = [
+      [1, gainPeak, duration],
+      [2, gainPeak * 0.24, duration * 0.62],
+      [3, gainPeak * 0.08, duration * 0.35],
+    ];
+    for (const [mul, gPeak, dur] of harmonics) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * mul, t0);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(gPeak * this.volumeScale, t0 + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
+    }
+  }
+
+  /** 三菱製エレベーターの滑らかなVVVFインバーター制御ドアモーター音（約1.85秒） */
+  private playMitsubishiInverterSweep(closing: boolean, delaySec = 0): void {
+    if (this.muted || this.volumeScale <= 0.001) return;
+    this.ensureContext();
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime + delaySec;
+
+    // 静かで上品に加減速するインバーター音（ウィィーーン…スッ）
+    const osc = this.ctx.createOscillator();
+    const sub = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    sub.type = 'triangle';
+
+    const fStart = closing ? 260 : 240;
+    const fPeak = closing ? 465 : 495;
+    const fEnd = closing ? 185 : 210;
+
+    osc.frequency.setValueAtTime(fStart, t0);
+    osc.frequency.linearRampToValueAtTime(fPeak, t0 + 0.55);
+    osc.frequency.setValueAtTime(fPeak, t0 + 1.15);
+    osc.frequency.linearRampToValueAtTime(fEnd, t0 + 1.72);
+
+    sub.frequency.setValueAtTime(fStart * 0.5, t0);
+    sub.frequency.linearRampToValueAtTime(fPeak * 0.5, t0 + 0.55);
+    sub.frequency.setValueAtTime(fPeak * 0.5, t0 + 1.15);
+    sub.frequency.linearRampToValueAtTime(fEnd * 0.5, t0 + 1.72);
+
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(0.042 * this.volumeScale, t0 + 0.18);
+    gain.gain.setValueAtTime(0.036 * this.volumeScale, t0 + 1.35);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.76);
+
+    osc.connect(gain);
+    sub.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(t0);
+    sub.start(t0);
+    osc.stop(t0 + 1.8);
+    sub.stop(t0 + 1.8);
+  }
+
+  /** 三菱製エレベーターの電動スライド扉音（到着チャイム／閉扉確認音＋インバーター静音モーター＋ソフト着床音） */
   playElevatorDoor(closing: boolean): void {
-    // 機械モーターの低いうなり＋金属レールのスライド摩擦音
-    this.playFilteredNoise(1.85, 'bandpass', closing ? 420 : 320, closing ? 210 : 520, 0.13, 1.8);
-    this.playTone(closing ? 135 : 115, 1.75, 'sawtooth', 0.028);
-    // 閉まりきり / 開ききりのガチャン音
+    if (!closing) {
+      // 開扉時：三菱製の澄んだ到着チャイム「ポーン・ポーーーン♪」
+      this.playElevatorChime();
+    } else {
+      // 閉扉時：三菱製の戸閉め確認電子音「ピッ♪」
+      this.playMitsubishiBellNote(1046.5, 0.16, 0.085, 0);
+    }
+
+    // 滑らかなVVVFインバーター制御ドアモーター音＋静かなレールの滑り音
+    this.playMitsubishiInverterSweep(closing, 0.08);
+    this.playFilteredNoise(1.75, 'bandpass', closing ? 620 : 520, closing ? 320 : 680, 0.065, 2.4);
+
+    // 閉まりきり / 開ききりの三菱らしい柔らかいソフトストップ音「コトッ／トンッ」
     setTimeout(() => {
-      this.playFilteredNoise(0.14, 'lowpass', 520, 110, 0.22, 0.8);
-      this.playTone(closing ? 88 : 112, 0.15, 'triangle', 0.11);
+      this.playFilteredNoise(0.11, 'lowpass', 380, 95, 0.14, 0.9);
+      this.playTone(closing ? 96 : 118, 0.11, 'sine', 0.075);
     }, 1780);
   }
 
-  /** エレベーターの到着・解錠チャイム「ピンポーン♪」 */
+  /** 三菱製エレベーターの到着・解錠チャイム（澄んだ「ポーン・ポーーーン♪」E5→C5電子ベル） */
   playElevatorChime(): void {
-    this.playTone(880, 0.32, 'sine', 0.11);
-    setTimeout(() => this.playTone(659.25, 0.48, 'sine', 0.11), 220);
+    this.playMitsubishiBellNote(659.25, 0.65, 0.125, 0);
+    this.playMitsubishiBellNote(523.25, 1.15, 0.13, 0.27);
   }
 
   /** 避難部屋（シェルター）の重い金属扉の開閉音 */
