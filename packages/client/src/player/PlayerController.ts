@@ -100,6 +100,33 @@ export class PlayerController {
     this.syncCamera();
   }
 
+  getStandingEyeHeight(levels: LevelManager): number {
+    if (levels.level7) {
+      if (levels.level7.submerged) return -3.2;
+      return levels.level7.inBoat ? 1.75 : 1.45;
+    }
+    if (levels.poolBasins.length > 0) {
+      return levels.isPositionInPool(this.position) ? 1.04 : 1.6;
+    }
+    if (levels.isLevel1MultiStoryParking) {
+      const floorBase = Math.max(0, Math.round((this.position.y - 0.8) / 4.2)) * 4.2;
+      return floorBase + 1.6;
+    }
+    return 1.6;
+  }
+
+  standUp(levels: LevelManager): void {
+    this.isDowned = false;
+    this.jumpOffset = 0;
+    this.verticalVelocity = 0;
+    this.isGrounded = true;
+    this.position.y = this.getStandingEyeHeight(levels);
+    if (levels.isLevel1MultiStoryParking) {
+      levels.resolveCollision(this.position, 0.48);
+    }
+    this.syncCamera();
+  }
+
   resetRunStats(): void {
     this.sanity = 100;
     this.stamina = 100;
@@ -471,6 +498,32 @@ export class PlayerController {
       this.position.y += (targetY - this.position.y) * Math.min(1, dt * 8);
     } else {
       this.inPool = false;
+      if (levels.level7) {
+        const targetY =
+          (levels.level7.submerged ? -3.2 : levels.level7.inBoat ? 1.75 : 1.45) + this.jumpOffset;
+        if (Math.abs(this.position.y - targetY) > 0.001) {
+          this.position.y += (targetY - this.position.y) * Math.min(1, dt * 10);
+          if (Math.abs(this.position.y - targetY) <= 0.002) {
+            this.position.y = targetY;
+          }
+        }
+      } else if (levels.isLevel1MultiStoryParking) {
+        if (this.position.y - this.jumpOffset < 1.05) {
+          const targetY = 1.6 + this.jumpOffset;
+          this.position.y += (targetY - this.position.y) * Math.min(1, dt * 10);
+          if (Math.abs(this.position.y - targetY) <= 0.002) {
+            this.position.y = targetY;
+          }
+        }
+      } else {
+        const targetY = 1.6 + this.jumpOffset;
+        if (Math.abs(this.position.y - targetY) > 0.001) {
+          this.position.y += (targetY - this.position.y) * Math.min(1, dt * 10);
+          if (Math.abs(this.position.y - targetY) <= 0.002) {
+            this.position.y = targetY;
+          }
+        }
+      }
     }
 
     this.syncCamera();

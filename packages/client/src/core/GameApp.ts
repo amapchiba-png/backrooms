@@ -2501,6 +2501,7 @@ export class GameApp {
       const nearDowned = this.levels.getNearestDownedAlly(this.player.position, 4.0);
       if (nearDowned && !this.player.isDowned) {
         this.inventory.removeItem(item.instanceId);
+        this.remotePlayers.setPlayerDowned(nearDowned.id, false);
         this.levels.removeDownedAlly(nearDowned.id);
         this.broadcastWorldEvent('player_revived', nearDowned.id);
         this.revivingAllyId = null;
@@ -3596,6 +3597,7 @@ export class GameApp {
           const prog = Math.min(1, this.revivingAllyTimer / 6.0);
           this.hud.setReviveAllyPrompt(nearDowned.name, prog, hasMedkit);
           if (this.revivingAllyTimer >= 6.0) {
+            this.remotePlayers.setPlayerDowned(nearDowned.id, false);
             this.levels.removeDownedAlly(nearDowned.id);
             this.broadcastWorldEvent('player_revived', nearDowned.id);
             this.revivingAllyId = null;
@@ -3962,6 +3964,7 @@ export class GameApp {
     const kit = this.findAnyMedkitItem();
     if (kit) {
       this.inventory.removeItem(kit.instanceId);
+      this.remotePlayers.setPlayerDowned(nearDowned.id, false);
       this.levels.removeDownedAlly(nearDowned.id);
       this.broadcastWorldEvent('player_revived', nearDowned.id);
       this.revivingAllyId = null;
@@ -3977,7 +3980,7 @@ export class GameApp {
   }
 
   private completeReviveSelf(message: string): void {
-    this.player.isDowned = false;
+    this.player.standUp(this.levels);
     this.selfReviveTimer = 0;
     this.downedElapsedSec = 0;
     this.player.sanity = Math.max(45, this.player.sanity);
@@ -3985,6 +3988,7 @@ export class GameApp {
     this.hud.setDownedUi({ isDowned: false, canSelfRevive: false, reviveProgress: 0, revivingNow: false });
     const myId = this.myServerPlayerId || this.inventory.playerName;
     this.broadcastWorldEvent('player_revived', myId);
+    this.pushNetworkStateNow();
     this.audio.playPickup();
     this.hud.showToast(message, 3200);
   }
